@@ -13,6 +13,8 @@ ORIGIN = "https://tj-strataig.github.io"
 # De hostnaam van bovenstaand adres. Dit is de "Relying Party ID" voor passkeys.
 RP_ID = "tj-strataig.github.io"
 RP_NAME = "Wijnkelder van Angela & Tije"
+# Koppeling met de app Wijnnotities: het exacte terugkeeradres na toestemming (zie src/links.js).
+WIJNNOTITIES_REDIRECT = "https://wijnnotities.pages.dev/#/wijnkelder-koppeling"
 # AI is standaard in te stellen IN DE APP (Instellingen â†’ AI-sommelier, alleen beheerder):
 # daar kies je Anthropic (Claude) of OpenAI, het model en voer je de API-sleutel in.
 # De onderstaande waarden zijn optioneel en dienen alleen als terugvaloptie als er in de app niets is ingesteld.

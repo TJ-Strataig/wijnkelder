@@ -38,10 +38,10 @@ test('invalid quantities and consumption data leave no partial wine, bottles or 
   assert.deepEqual(rows('bottles'), before);
 });
 
-test('database failures roll back all wine, bottle and tasting writes', async (t) => {
+test('database failures roll back all wine, bottle and activity writes', async (t) => {
   const { env, run, rows } = await fixture(t);
-  env.DB.raw.exec("CREATE TRIGGER fail_tasting BEFORE INSERT ON tasting_notes BEGIN SELECT RAISE(ABORT, 'forced failure'); END");
-  await assert.rejects(run(createWine, { name: 'Reserva', quantity: 2, consumed: { tasting: { rating: 85 } } }), /forced failure/);
+  env.DB.raw.exec("CREATE TRIGGER fail_activity BEFORE INSERT ON activity BEGIN SELECT RAISE(ABORT, 'forced failure'); END");
+  await assert.rejects(run(createWine, { name: 'Reserva', quantity: 2, consumed: { reason: 'consumed', date: '2026-09-01' } }), /forced failure/);
   for (const table of ['wines', 'bottles', 'tasting_notes', 'activity']) assert.equal(rows(table).length, 0, table);
 });
 
@@ -76,14 +76,16 @@ test('intake failure leaves the item retryable and oversized JSON never replaces
   assert.equal(rows('bottles').length, 2);
 });
 
-test('concurrent bottle removal creates only one tasting and removal', async (t) => {
+test('concurrent bottle removal removes once; a tasting note is refused without side effects', async (t) => {
   const { run, rows } = await fixture(t);
   const created = await run(createWine, { name: 'Reserva' });
   const params = { id: created.wine.id, bottleId: created.bottles[0].id };
-  const results = await Promise.allSettled([0, 1].map(() => run(removeBottle, { reason: 'consumed', tasting: { rating: 85 } }, params)));
+  await assert.rejects(run(removeBottle, { reason: 'consumed', tasting: { rating: 85 } }, params), (e) => e.status === 400 && /Wijnnotities/.test(e.message));
+  assert.equal(rows('bottles')[0].status, 'in_cellar');
+  const results = await Promise.allSettled([0, 1].map(() => run(removeBottle, { reason: 'consumed' }, params)));
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
   assert.equal(results.find((r) => r.status === 'rejected').reason.status, 409);
-  assert.equal(rows('tasting_notes').length, 1);
+  assert.equal(rows('tasting_notes').length, 0);
   assert.equal(rows('bottles')[0].status, 'consumed');
 });
 

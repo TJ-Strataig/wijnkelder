@@ -74,18 +74,19 @@ test('sommelier weigert niet-wijn onderwerpen zonder het model te raadplegen; wi
   assert.ok(hist.json.activity.some((a) => a.action === 'chat.offtopic'));
 });
 
-test('agent gebruikt gereedschappen: kelder zoeken, fles afboeken met proefnotitie, verlanglijst', async () => {
+test('agent gebruikt gereedschappen: kelder zoeken, fles afboeken (zonder proefnotitie), verlanglijst', async () => {
   const { env, u, w } = await setup();
   mockModel([
     (b) => tool('zoek_kelder', { zoekterm: 'muga' }),
     (b) => { const last = b.messages[b.messages.length - 1].content[0]; assert.equal(last.type, 'tool_result'); const res = JSON.parse(last.content); assert.equal(res.aantal, 1); return tool('fles_afboeken', { wine_id: res.wijnen[0].wine_id, reden: 'consumed', score: 91, notitie: 'Heerlijk', gegeten_met: 'lamsrack' }, 'tu_2'); },
-    (b) => text('Genoteerd: één Muga Reserva 2019 afgeboekt met 91 punten. Nog 2 in de kelder.'),
+    (b) => text('Genoteerd: één Muga Reserva 2019 afgeboekt. Je proefnotitie maak je in Wijnnotities. Nog 2 in de kelder.'),
   ]);
   const r = await call(worker, env, '/api/sommelier/chat', { method: 'POST', token: u.token, body: { text: 'We hebben net de Muga geopend bij lamsrack, 91 punten, heerlijk' } });
   assert.equal(r.status, 200);
   assert.deepEqual(r.json.actions.map((a) => a.tool), ['zoek_kelder', 'fles_afboeken']);
   const wine = (await call(worker, env, `/api/wines/${w.wine.id}`, { token: u.token })).json;
-  assert.equal(wine.wine.bottles_in_cellar, 2); assert.equal(wine.tastings.length, 1); assert.equal(wine.tastings[0].rating, 91); assert.equal(wine.tastings[0].paired_with, 'lamsrack');
+  assert.equal(wine.wine.bottles_in_cellar, 2); assert.equal(wine.tastings.length, 0, 'de Sommelier maakt geen proefnotities meer');
+  assert.match(wine.bottles.find((x) => x.status === 'consumed').removed_note, /Heerlijk/);
   mockModel([(b) => tool('verlanglijst', { actie: 'toevoegen', naam: 'Château Margaux', jaargang: 2015 }), (b) => text('Staat op de verlanglijst.')]);
   await call(worker, env, '/api/sommelier/chat', { method: 'POST', token: u.token, body: { text: 'Zet Château Margaux 2015 op de verlanglijst' } });
   assert.equal((await call(worker, env, '/api/wishlist', { token: u.token })).json.items.length, 1);

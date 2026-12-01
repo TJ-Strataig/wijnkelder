@@ -14,7 +14,7 @@ alle leden zien en beheren dezelfde collectie.
 - **Later beoordelen**: zet het vinkje aan en de foto's + herkenning gaan naar een **beoordelingswachtrij op de server**. Maak onderweg of in de winkel de foto's op je telefoon, en loop ze later op de desktop rustig door (bewaren, goedkeuren, overslaan). Alle huishoudleden zien dezelfde wachtrij, gegroepeerd per partij.
 - Wijnen toevoegen **via een foto van het etiket** (AI herkent producent, naam, jaargang, land, streek, appellatie, druiven, alcohol, stijl, drinkvenster, ontwikkeling, gerechten, beschrijving en een prijsindicatie) of **handmatig**, met een knop om ontbrekende gegevens door AI te laten aanvullen.
 - Na fotoherkenning kun je de wijngegevens corrigeren en de AI opnieuw laten herkennen met die correcties als leidraad; de handmatig bevestigde velden blijven behouden.
-- **Direct naar de historie**: bij het toevoegen kies je *in de kelder leggen* of *al gedronken / meteen weggegeven*. Handig voor een fles in een restaurant of een cadeau dat meteen opengaat: met datum, waar gedronken, gelegenheid en desgewenst een proefnotitie. Werkt op de Toevoegen-pagina, bij bulk-goedkeuring, in de wachtrij en bij *Flessen toevoegen* op een bestaande wijn.
+- **Direct naar de historie**: bij het toevoegen kies je *in de kelder leggen* of *al gedronken / meteen weggegeven*. Handig voor een fles in een restaurant of een cadeau dat meteen opengaat: met datum, waar gedronken, gelegenheid en opmerking. Werkt op de Toevoegen-pagina, bij bulk-goedkeuring, in de wachtrij en bij *Flessen toevoegen* op een bestaande wijn.
 - **Bij vrienden gedronken**: kies in **Kelder** de snelle actie *Bij vrienden gedronken*, scan het etiket en controleer de herkenning. De fles wordt zonder aankoop- of keldervoorraad direct met plaats, gelegenheid en notitie aan de historie toegevoegd.
 - In de **Sommelier-chat** kies je **Wijn toevoegen via foto** om een etiket te fotograferen. De herkende wijn en foto worden als concept klaargezet in **Toevoegen → Beoordelen**; controleer de gegevens en keur hem goed voordat flessen in de kelder komen. Een gewone etiketfoto blijft herkenning zonder automatische toevoeging. Een herkende wijn kun je ook in een volgend tekstbericht aan de kelder toevoegen of als al gedronken in de historie zetten.
 - **Meerdere flessen** per wijn, elk met eigen prijs, aankoopdatum, winkel, inhoud (halve fles t/m dubbele magnum) en **locatie in de kelder** (rek/plank).
@@ -32,10 +32,10 @@ De belangrijkste routes zijn `#/kelder`, `#/toevoegen`, `#/bulk`, `#/wijn/:id`, 
 **Zoeken & filteren** op naam, producent, land, streek, type (rood / wit / rosé / mousserend / port / dessert / versterkt / oranje), jaargang (van–tot), druivenras, bewaarwijn, drinkvenster-status, gekregen, favoriet, locatie, prijs — en sorteren op naam, jaargang, beoordeling, aantal, "drinken vóór" of prijs.
 
 **Flessen openen & historie**
-- Een fles "openen" verplaatst hem naar de **historie** met reden (gedronken, weggegeven, verkocht, kurk/beschadigd, anders), datum, wie en opmerking — desgewenst direct met een proefnotitie. Terugzetten kan altijd.
+- Een fles "openen" verplaatst hem naar de **historie** met reden (gedronken, weggegeven, verkocht, kurk/beschadigd, anders), datum, wie en opmerking. Terugzetten kan altijd. Bij een gedronken fles staat in de historie een link naar de proefnotitie in Wijnnotities.
 - Historie is doorzoekbaar en filterbaar per reden en jaar; daarnaast een **activiteitenlogboek** (wie voegde wat toe, wie opende wat).
 
-**Proefnotities** per wijn en per fles: score (50–100, met sterren), kleur, neus, smaak, afdronk, gelegenheid, gegeten met, opnieuw kopen ja/nee, vrije notities. Gemiddelde score per wijn en een "best beoordeeld"-lijst.
+**Proefnotities** maak je sinds december 2026 in de aparte app **Wijnnotities** (https://wijnnotities.pages.dev), niet meer in de wijnkelder. Zie *Koppeling met Wijnnotities* hieronder. Bestaande proefnotities uit de wijnkelder blijven leesbaar (wijnpagina, Historie → Proefnotities) en voeden nog steeds de inzichten, de Sommelier en de "best beoordeeld"-lijst; nieuwe notities in Wijnnotities tellen daar niet in mee.
 
 **Vanavond: spijs & wijn**
 - Eén gedeeld formulier voor gerecht en stemming, met directe keldermatches en persoonlijk avondadvies. De eerdere link `#/spijs` opent nu `#/vanavond`.
@@ -59,7 +59,7 @@ De belangrijkste routes zijn `#/kelder`, `#/toevoegen`, `#/bulk`, `#/wijn/:id`, 
 - **Wijnhuizen** (in het menu): alle producenten uit de kelder, met een door de AI geschreven profiel (geschiedenis, ligging, eigenaar, wijnmaker, hectares, filosofie, bekendste wijnen, website) en ruimte voor eigen notities. Ook zichtbaar op de wijnpagina en op de kaart.
 - **Dubbele schrijfwijzen samenvoegen**: de app controleert of hetzelfde wijnhuis onder verschillende namen in de kelder staat ("Muga" / "Bodegas Muga" / "Ch. Margaux" / "Château Margaux", typefouten, afkortingen, rechtsvormen) en toont bovenaan Wijnhuizen per groep een voorstel: kies de juiste naam en voeg samen (wijnen, verlanglijst en AI-profiel gaan mee), of markeer ze als verschillende huizen. Bij het toevoegen van een wijn krijg je direct de bestaande naam voorgesteld; bij een zekere match (alleen andere spelling) wordt die automatisch overgenomen — ook bij bulk, wachtrij en Sommelier-chat. Handmatig samenvoegen kan via het paneel van een wijnhuis. Elke zondag verschijnt onder 🔔 een melding als er nieuwe dubbele schrijfwijzen zijn.
 
-**De Sommelier (chat-agent)** — tabblad 🍷 in de onderbalk. Praat in gewone taal, stuur een foto of spreek je vraag in. De Sommelier heeft gereedschappen en handelt zelf: kelder doorzoeken, etiket herkennen (→ beoordelingswachtrij, pas in de kelder na jouw bevestiging), wijnkaart lezen, fles afboeken met proefnotitie, drie flessen voor vanavond kiezen, verlanglijst, drinkvensters. Onder elk antwoord staat wat hij deed. **Hij praat uitsluitend over wijn**: drie lagen bewaking (onderwerpcontrole vóór elk antwoord, strikte instructie, gereedschappen die alleen wijngegevens kunnen) weren andere onderwerpen, andere dranken en pogingen om zijn instructies te omzeilen; geweigerde vragen staan in het activiteitenlog.
+**De Sommelier (chat-agent)** — tabblad 🍷 in de onderbalk. Praat in gewone taal, stuur een foto of spreek je vraag in. De Sommelier heeft gereedschappen en handelt zelf: kelder doorzoeken, etiket herkennen (→ beoordelingswachtrij, pas in de kelder na jouw bevestiging), wijnkaart lezen, fles afboeken naar de historie (een proefnotitie verwijst hij naar Wijnnotities), drie flessen voor vanavond kiezen, verlanglijst, drinkvensters. Onder elk antwoord staat wat hij deed. **Hij praat uitsluitend over wijn**: drie lagen bewaking (onderwerpcontrole vóór elk antwoord, strikte instructie, gereedschappen die alleen wijngegevens kunnen) weren andere onderwerpen, andere dranken en pogingen om zijn instructies te omzeilen; geweigerde vragen staan in het activiteitenlog.
 
 **Slimme functies**
 - **Vanavond** — combineert spijs-wijnmatches en avondadvies op één pagina, rekening houdend met dag, seizoen, wat je recent dronk, jullie scores en drinkvensters.
@@ -88,9 +88,18 @@ De belangrijkste routes zijn `#/kelder`, `#/toevoegen`, `#/bulk`, `#/wijn/:id`, 
 
 Zie [SECURITY.md](SECURITY.md) voor alle beveiligingsmaatregelen.
 
+### Koppeling met Wijnnotities
+
+Wijnnotities is de proefnotitie-app. Alleen leden van de wijnkelder (Angela en Tije) kunnen hem koppelen; Wijnnotities staat het bovendien alleen toe voor de accounts `angela` en `tije`, en de voornaam van het wijnkelderaccount moet overeenkomen.
+
+- **Koppelen**: in Wijnnotities via *Profiel → Koppel met wijnkelder*. Je komt op `#/koppelen` in de wijnkelder, logt daar in met je eigen passkey en geeft toestemming. De wijnkelder geeft een eenmalige code (2 minuten geldig, met PKCE en een vast terugkeeradres); de Wijnnotities-server wisselt die in voor een eigen toegangssleutel. Die sleutel werkt alleen voor de koppel-API (`/api/link/*`), niet als gewone sessie, en wordt alleen als hash opgeslagen.
+- **Wat Wijnnotities mag**: de wijnen met voorraad lezen (naam, wijnhuis, jaargang, herkomst, druiven, drinkvenster, beschrijving, aantal flessen) met de etiketfoto; per wijn de flessen in de kelder met hun plek, om te kiezen welke fles is gedronken; flessen naar de historie verplaatsen (alles of niets, alleen na bevestiging in Wijnnotities); de eigen oude proefnotities exporteren. Aankoopprijzen, geschatte waarde, eigen notities en beheer gaan niet mee.
+- **Intrekken**: in de wijnkelder onder *Instellingen → Gekoppelde apps*, of in Wijnnotities met *Ontkoppelen*. Een uitgeschakeld of verwijderd lid verliest de koppeling direct; de sleutel verloopt na een jaar.
+- **Configuratie**: `WIJNNOTITIES_REDIRECT` in `api/wrangler.toml` is het exacte terugkeeradres (`https://wijnnotities.pages.dev/#/wijnkelder-koppeling`); `WIJNNOTITIES_URL` in `web/config.js` is het adres voor de links vanuit de historie en de wijnpagina.
+
 ### Gegevensbehoud bij bewerken en tellen
 
-Wijninvoer, flessen bijboeken/afboeken en bijbehorende proefnotities worden atomair opgeslagen: ongeldige invoer of een databasefout laat geen gedeeltelijke voorraadmutatie achter. Aantallen moeten gehele getallen zijn. Een wachtrij-item kan maar eenmaal worden goedgekeurd, ook vanaf twee apparaten tegelijk. Te grote JSON-gegevens worden geweigerd, niet afgekapt.
+Wijninvoer en flessen bijboeken/afboeken worden atomair opgeslagen: ongeldige invoer of een databasefout laat geen gedeeltelijke voorraadmutatie achter. Aantallen moeten gehele getallen zijn. Een wachtrij-item kan maar eenmaal worden goedgekeurd, ook vanaf twee apparaten tegelijk. Te grote JSON-gegevens worden geweigerd, niet afgekapt.
 
 Een inventarisatie bewaart bij de start de exacte fles-ID's en hun wijn. Afsluiten kan eenmaal en alleen zolang die voorraad niet is veranderd; bij een conflict start je een nieuwe ronde. Niet ingevulde wijntellingen behouden de verwachte aantallen. Open rondes van voor dit herstel hebben geen beginsnapshot en moeten opnieuw worden gestart. Hiervoor is geen migratie nodig: `inventory_sessions.missing` bevat tijdens een open ronde een versie-1-snapshot, en na afsluiten weer de lijst ontbrekende fles-ID's.
 
@@ -218,7 +227,7 @@ Dit is **geen atomaire release**: als de API slaagt maar Pages faalt, draait de 
 
 #### Migratievolgorde en Actions
 
-De uitbreidingen worden in deze vaste volgorde toegepast: `0006_selecties.sql`, daarna `0007_avonden.sql`, daarna `0008_blindproeven.sql` en ten slotte `0009_rekken_vakken.sql`. Controleer vóór elke stap welke migraties al op D1 staan, maak een back-up en voer alleen ontbrekende bestanden één keer uit. GitHub Actions bouwt en controleert alleen; **Actions voert geen automatische database-migraties uit**. Een migratie is een afzonderlijke, handmatig goedgekeurde releasehandeling.
+De uitbreidingen worden in deze vaste volgorde toegepast: `0006_selecties.sql`, daarna `0007_avonden.sql`, daarna `0008_blindproeven.sql`, daarna `0009_rekken_vakken.sql` en ten slotte `0010_wijnnotities_koppeling.sql` (nieuwe tabellen `app_link_codes` en `app_links`; veilig om tweemaal uit te voeren). Voer `0010` uit vóór de release van de API met de koppeling, anders geeft koppelen een databasefout. Controleer vóór elke stap welke migraties al op D1 staan, maak een back-up en voer alleen ontbrekende bestanden één keer uit. GitHub Actions bouwt en controleert alleen; **Actions voert geen automatische database-migraties uit**. Een migratie is een afzonderlijke, handmatig goedgekeurde releasehandeling.
 
 ## Kosten
 - GitHub Pages: gratis.
@@ -307,7 +316,8 @@ api/                  Cloudflare Worker
   schema.sql          databaseschema
   src/index.js        router, CORS, autorisatie
   src/auth.js         passkeys, sessies, uitnodigingen, ledenbeheer
-  src/wines.js        wijnen, flessen, proefnotities, historie, statistieken, export, foto's
+  src/wines.js        wijnen, flessen, (bestaande) proefnotities, historie, statistieken, export, foto's
+  src/links.js        koppeling met Wijnnotities (toestemming, sleutels, koppel-API)
   src/ai.js           AI-aanbieders (Anthropic/OpenAI), etiketherkenning, prijsindicatie, spijs-wijn advies
 .github/workflows/    automatisch publiceren
 setup.sh / setup.ps1  installatiescript (macOS/Linux resp. Windows)

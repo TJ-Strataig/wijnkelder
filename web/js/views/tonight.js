@@ -113,7 +113,7 @@ function homeView(body) {
             el('div', {}, el('a', { href: `#/wijn/${w.id}`, style: { fontWeight: 600, fontSize: '1.05rem', textDecoration: 'none', color: 'inherit' }, text: `${TYPE_ICONS[w.type] || ''} ${wineTitle(w)}` })),
             el('div', { class: 'small muted', text: [typeLabel(w.type), w.region || w.country, `${w.bottles} fles${w.bottles === 1 ? '' : 'sen'}`, w.avg_rating ? `jullie score ${Math.round(w.avg_rating)}` : null, st?.label].filter(Boolean).join(' · ') }),
             el('p', { style: { margin: '0.4rem 0 0' }, text: p.reason || '' }), p.serve ? el('div', { class: 'small', text: `Serveertip: ${p.serve}` }) : null,
-            el('div', { class: 'row', style: { marginTop: '0.5rem' } }, el('a', { class: 'btn sm', href: `#/wijn/${w.id}`, text: 'Openen & proefnotitie →' })))));
+            el('div', { class: 'row', style: { marginTop: '0.5rem' } }, el('a', { class: 'btn sm', href: `#/wijn/${w.id}`, text: 'Openen →' })))));
       }
       out.append(el('button', { class: 'btn ghost sm', type: 'button', text: '🔄 Andere suggesties', onClick: () => btn.click() }));
     } catch (e) { toast(e.message, 'error'); } finally { btn.disabled = false; btn.textContent = '🍷 Kies voor vanavond'; }

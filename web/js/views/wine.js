@@ -5,6 +5,15 @@ import { invalidateWines } from '../data.js';
 import { dishesForWine } from '../pairings.js';
 import { producerPanel } from './producers.js';
 import { scanBarcode } from '../barcode.js';
+import { WIJNNOTITIES_URL } from '../../config.js';
+
+// Proefnotities maak je in Wijnnotities; deze link opent daar de wijn uit de kelder.
+export function wijnnotitiesUrl(wineId) {
+  return `${WIJNNOTITIES_URL}#/wijnkelder/${encodeURIComponent(wineId)}`;
+}
+export function wijnnotitiesLink(wineId, text = 'Proefnotitie in Wijnnotities ↗', cls = 'btn secondary sm') {
+  return el('a', { class: cls, href: wijnnotitiesUrl(wineId), target: '_blank', rel: 'noopener', text });
+}
 
 const year = new Date().getFullYear();
 
@@ -193,8 +202,10 @@ export async function render(main, { params, navigate }) {
     // Proefnotities
     const tCard = el('div', { class: 'card' });
     tCard.append(el('div', { class: 'row between' }, el('h2', { style: { margin: 0 }, text: 'Proefnotities' }),
-      el('button', { class: 'btn secondary sm', type: 'button', text: '＋ Proefnotitie', onClick: () => tastingDialog(w, null, reload) })));
-    if (!tastings.length) tCard.append(el('p', { class: 'muted small', text: 'Nog geen proefnotities. Voeg er een toe als je een fles opent.' }));
+      wijnnotitiesLink(w.id, 'Proefnotitie maken in Wijnnotities ↗')));
+    tCard.append(el('p', { class: 'muted small', text: tastings.length
+      ? 'Nieuwe proefnotities maak je in Wijnnotities. Hieronder de notities die eerder in de wijnkelder zijn gemaakt.'
+      : 'Nog geen proefnotities in de wijnkelder. Nieuwe proefnotities maak je in Wijnnotities.' }));
     for (const t of tastings) tCard.append(tastingNote(t, reload));
     root.append(tCard);
 
@@ -312,89 +323,43 @@ export function duplicateDialog(dup, { allowSeparate = true, quantity = 1 } = {}
 }
 
 // Bestemming van nieuwe flessen: in de kelder, of direct naar de historie (restaurant, meteen gedronken, weggegeven).
-export function destinationForm({ compact = false } = {}) {
+export function destinationForm() {
   const dest = select([['cellar', '🍷 In de kelder leggen'], ['consumed', '🥂 Al gedronken → direct naar de historie'], ['gifted_away', '🎁 Meteen weggegeven → historie']], { value: 'cellar' });
   const date = el('input', { type: 'date', value: new Date().toISOString().slice(0, 10) });
   const place = input({ placeholder: 'Bijv. Restaurant De Librije, thuis, bij vrienden', maxlength: 150 });
   const occasion = input({ placeholder: 'Bijv. verjaardag Angela, diner met ouders', maxlength: 200 });
   const note = input({ placeholder: 'Opmerking', maxlength: 1000 });
-  const withTasting = checkbox('Proefnotitie toevoegen', { checked: !compact });
-  const tasting = tastingFields();
-  const tastingWrap = el('fieldset', {}, el('legend', { text: 'Proefnotitie' }), tasting.node);
   const details = el('div', { class: 'form-grid', hidden: true }, field('Wanneer', date), field('Waar gedronken / aan wie gegeven', place), field('Gelegenheid', occasion), el('div', { class: 'full' }, field('Opmerking', note)));
-  const tastingBlock = el('div', { hidden: true }, withTasting.wrap, tastingWrap);
+  const tastingHint = el('p', { class: 'small muted', hidden: true, text: 'Een proefnotitie maak je daarna in Wijnnotities.' });
   const toggle = () => {
     const hist = dest.value !== 'cellar';
     details.hidden = !hist;
-    tastingBlock.hidden = !(hist && dest.value === 'consumed');
-    tastingWrap.hidden = !withTasting.input.checked;
+    tastingHint.hidden = !(hist && dest.value === 'consumed');
     place.placeholder = dest.value === 'gifted_away' ? 'Aan wie gegeven?' : 'Bijv. Restaurant De Librije, thuis, bij vrienden';
   };
-  dest.addEventListener('change', toggle); withTasting.input.addEventListener('change', toggle); toggle();
-  const node = el('div', {}, field('Waar gaat deze fles heen?', dest), details, tastingBlock);
+  dest.addEventListener('change', toggle); toggle();
+  const node = el('div', {}, field('Waar gaat deze fles heen?', dest), details, tastingHint);
   return {
     node,
     isHistory: () => dest.value !== 'cellar',
     values: () => dest.value === 'cellar' ? null : {
       reason: dest.value, date: date.value || null, place: place.value.trim() || null, occasion: occasion.value.trim() || null, note: note.value.trim() || null,
-      tasting: dest.value === 'consumed' && withTasting.input.checked ? { ...tasting.values(), tasted_at: tasting.values().tasted_at || date.value, paired_with: tasting.values().paired_with } : undefined,
     },
   };
-}
-
-export function tastingFields(defaults = {}) {
-  const date = el('input', { type: 'date', value: defaults.tasted_at || new Date().toISOString().slice(0, 10) });
-  const rating = el('input', { type: 'range', min: 50, max: 100, value: defaults.rating || 85, step: 1 });
-  const ratingOut = el('output', { text: `${rating.value}/100 ${stars(rating.value)}` });
-  rating.addEventListener('input', () => { ratingOut.textContent = `${rating.value}/100 ${stars(rating.value)}`; });
-  const noRating = checkbox('Geen score geven');
-  const appearance = input({ placeholder: 'Kleur, helderheid', maxlength: 500 });
-  const nose = input({ placeholder: 'Aroma\'s: fruit, hout, kruiden…', maxlength: 1000 });
-  const palate = input({ placeholder: 'Smaak, zuren, tannine, body', maxlength: 1000 });
-  const finish = input({ placeholder: 'Lengte en indruk van de afdronk', maxlength: 500 });
-  const occasion = input({ placeholder: 'Bijv. verjaardag, zondagse lunch', maxlength: 200 });
-  const paired = input({ placeholder: 'Wat hebben we erbij gegeten?', maxlength: 200 });
-  const notes = el('textarea', { placeholder: 'Vrije notities', maxlength: 3000 });
-  const again = select([['', 'Weet ik niet'], ['1', '👍 Ja, opnieuw kopen'], ['0', '👎 Nee, liever niet']]);
-  const node = el('div', { class: 'form-grid' },
-    field('Datum', date),
-    el('div', { class: 'field full' }, el('span', { text: 'Score' }), rating, el('div', { class: 'row between' }, ratingOut, noRating.wrap)),
-    field('Kleur', appearance), field('Neus', nose), field('Smaak', palate), field('Afdronk', finish),
-    field('Gelegenheid', occasion), field('Gegeten met', paired), field('Opnieuw kopen?', again),
-    el('div', { class: 'full' }, field('Notities', notes)));
-  return {
-    node,
-    values: () => ({
-      tasted_at: date.value, rating: noRating.input.checked ? null : Number(rating.value), appearance: appearance.value, nose: nose.value, palate: palate.value, finish: finish.value,
-      occasion: occasion.value, paired_with: paired.value, notes: notes.value, would_buy_again: again.value === '' ? null : again.value === '1',
-    }),
-  };
-}
-
-function tastingDialog(w, bottleId, reload) {
-  const form = tastingFields();
-  modal({
-    title: `Proefnotitie — ${w.name}`,
-    body: form.node,
-    actions: [{ label: 'Annuleren', class: 'ghost' }, { label: 'Opslaan', class: 'gold', onClick: async () => { await api.post(`/api/wines/${w.id}/tastings`, { ...form.values(), bottle_id: bottleId }); toast('Proefnotitie opgeslagen', 'ok'); reload(); } }],
-  });
 }
 
 function removeBottleDialog(w, b, reload) {
   const reason = select(Object.entries(REMOVE_REASONS), { value: 'consumed' });
   const date = el('input', { type: 'date', value: new Date().toISOString().slice(0, 10) });
   const note = input({ placeholder: 'Bijv. weggegeven aan Peter, kurk, etc.', maxlength: 1000 });
-  const withTasting = checkbox('Direct een proefnotitie toevoegen', { checked: true });
-  const tasting = tastingFields();
-  const tastingWrap = el('fieldset', {}, el('legend', { text: 'Proefnotitie' }), tasting.node);
-  const toggle = () => { tastingWrap.hidden = !(withTasting.input.checked && reason.value === 'consumed'); withTasting.wrap.hidden = reason.value !== 'consumed'; };
-  reason.addEventListener('change', toggle); withTasting.input.addEventListener('change', toggle); toggle();
+  const tastingHint = el('p', { class: 'small muted' }, 'Een proefnotitie maak je in ', wijnnotitiesLink(w.id, 'Wijnnotities ↗', ''), '.');
+  const toggle = () => { tastingHint.hidden = reason.value !== 'consumed'; };
+  reason.addEventListener('change', toggle); toggle();
   modal({
     title: `Fles uit de kelder — ${w.name}`,
-    body: el('div', {}, el('div', { class: 'form-grid' }, field('Wat is er met de fles gebeurd?', reason), field('Datum', date), el('div', { class: 'full' }, field('Opmerking', note))), withTasting.wrap, el('div', { style: { height: '0.6rem' } }), tastingWrap),
+    body: el('div', {}, el('div', { class: 'form-grid' }, field('Wat is er met de fles gebeurd?', reason), field('Datum', date), el('div', { class: 'full' }, field('Opmerking', note))), tastingHint),
     actions: [{ label: 'Annuleren', class: 'ghost' }, { label: 'Bevestigen', class: 'gold', onClick: async () => {
       const payload = { reason: reason.value, date: date.value, note: note.value };
-      if (reason.value === 'consumed' && withTasting.input.checked) payload.tasting = tasting.values();
       const res = await api.post(`/api/wines/${w.id}/bottles/${b.id}/remove`, payload);
       toast(reason.value === 'consumed' ? 'Proost! Fles naar de historie verplaatst.' : 'Fles naar de historie verplaatst', 'ok');
       reload();

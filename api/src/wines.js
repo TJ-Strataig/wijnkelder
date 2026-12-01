@@ -226,8 +226,7 @@ export async function createWine(req, env, { user, writes = mutation(env), compl
   const bf = await bottleFields(env, body.bottle || body);
   const consumed = consumedFields(body.consumed);
   if (consumed && qty === 0) throw new HttpError(400, 'Een gedronken wijn moet minstens een fles hebben.');
-  const bottleIds = insertBottles(writes, user, id, qty, bf, consumed);
-  if (consumed && body.consumed.tasting) insertTasting(writes, user, id, bottleIds[0], { ...body.consumed.tasting, tasted_at: body.consumed.tasting.tasted_at || consumed.date, occasion: body.consumed.tasting.occasion || consumed.occasion });
+  insertBottles(writes, user, id, qty, bf, consumed);
   writes.activity(user, consumed ? 'wine.created_consumed' : 'wine.created', 'wine', id, { name: f.name, quantity: qty, place: consumed?.place, producer_adjusted_from: producerAdjusted });
   complete?.(id);
   await writes.commit();
@@ -237,11 +236,12 @@ export async function createWine(req, env, { user, writes = mutation(env), compl
 }
 
 // Gegevens voor flessen die direct naar de historie gaan (bijv. gedronken in een restaurant of meteen na aankoop).
-// { reason, date, place, occasion, note, tasting? }
+// { reason, date, place, occasion, note }. Proefnotities maak je in Wijnnotities, niet meer hier.
+export const TASTING_MOVED = 'Proefnotities maak je voortaan in Wijnnotities. Haal het vinkje voor de proefnotitie weg en probeer opnieuw.';
 function consumedFields(c) {
   if (c === undefined || c === null) return null;
   if (typeof c !== 'object' || Array.isArray(c)) throw new HttpError(400, 'Gegevens over de gedronken fles moeten een object zijn.');
-  if (c.tasting !== undefined && c.tasting !== null && (typeof c.tasting !== 'object' || Array.isArray(c.tasting))) throw new HttpError(400, 'De proefnotitie moet een object zijn.');
+  if (c.tasting !== undefined && c.tasting !== null) throw new HttpError(400, TASTING_MOVED);
   const reason = oneOf(c.reason, BOTTLE_REMOVE_REASONS, { name: 'Reden' }) || 'consumed';
   const date = isoDate(c.date, { name: 'Datum' }) || nowIso().slice(0, 10);
   const place = str(c.place, { max: 150 });
@@ -308,8 +308,7 @@ export async function addBottles(req, env, { user, params, writes = mutation(env
   const qty = quantity(body.quantity, { min: 1 }) ?? 1;
   const bf = await bottleFields(env, body);
   const consumed = consumedFields(body.consumed);
-  const ids = insertBottles(writes, user, w.id, qty, bf, consumed);
-  if (consumed && body.consumed.tasting) insertTasting(writes, user, w.id, ids[0], { ...body.consumed.tasting, tasted_at: body.consumed.tasting.tasted_at || consumed.date, occasion: body.consumed.tasting.occasion || consumed.occasion });
+  insertBottles(writes, user, w.id, qty, bf, consumed);
   writes.update('wines', { updated_at: nowIso() }, 'id = ?', [w.id]);
   writes.activity(user, consumed ? 'bottles.added_consumed' : 'bottles.added', 'wine', w.id, { name: w.name, quantity: qty, gifted: !!bf.gifted, place: consumed?.place });
   complete?.(w.id);
@@ -335,6 +334,7 @@ export async function removeBottle(req, env, { user, params }) {
   if (!b) throw new HttpError(404, 'Fles niet gevonden.');
   if (b.status !== 'in_cellar') throw new HttpError(409, 'Deze fles is al uit de kelder.');
   const body = await readJson(req, 50_000);
+  if (body.tasting !== undefined && body.tasting !== null) throw new HttpError(400, TASTING_MOVED);
   const reason = oneOf(body.reason, BOTTLE_REMOVE_REASONS, { name: 'Reden', required: true });
   const removedAt = isoDate(body.date) || nowIso().slice(0, 10);
   const note = str(body.note, { max: 1000 });
@@ -345,10 +345,6 @@ export async function removeBottle(req, env, { user, params }) {
     bindings: [b.id, token], conflict: 'Deze fles is al uit de kelder.',
   });
   writes.update('wines', { updated_at: nowIso() }, 'id = ?', [b.wine_id]);
-  // Optioneel direct een proefnotitie vastleggen.
-  if (body.tasting && reason === 'consumed') {
-    insertTasting(writes, user, b.wine_id, b.id, body.tasting);
-  }
   writes.activity(user, 'bottle.removed', 'wine', b.wine_id, { name: b.name, reason });
   writes.update('bottles', { status: reason, removed_by: user.id, removed_at: removedAt, removed_reason: reason, removed_note: note }, 'id = ?', [b.id]);
   await writes.commit();
@@ -368,31 +364,8 @@ export async function restoreBottle(req, env, { user, params }) {
 }
 
 // ---- proefnotities ---------------------------------------------------------
-
-function insertTasting(writes, user, wineId, bottleId, t) {
-  const id = uuid();
-  writes.insert('tasting_notes', {
-    id, wine_id: wineId, bottle_id: bottleId || null, user_id: user.id,
-    tasted_at: isoDate(t.tasted_at) || nowIso().slice(0, 10),
-    rating: num(t.rating, { min: 1, max: 100, int: true, name: 'Score' }),
-    appearance: str(t.appearance, { max: 500 }), nose: str(t.nose, { max: 1000 }),
-    palate: str(t.palate, { max: 1000 }), finish: str(t.finish, { max: 500 }),
-    notes: str(t.notes, { max: 3000 }), occasion: str(t.occasion, { max: 200 }), paired_with: str(t.paired_with, { max: 200 }),
-    would_buy_again: t.would_buy_again === undefined || t.would_buy_again === null ? null : bool(t.would_buy_again),
-  });
-  return id;
-}
-
-export async function addTasting(req, env, { user, params }) {
-  const w = await env.DB.prepare('SELECT id, name FROM wines WHERE id = ?').bind(params.id).first();
-  if (!w) throw new HttpError(404, 'Wijn niet gevonden.');
-  const body = await readJson(req, 50_000);
-  const writes = mutation(env);
-  const id = insertTasting(writes, user, w.id, str(body.bottle_id, { max: 60 }), body);
-  writes.activity(user, 'tasting.added', 'wine', w.id, { name: w.name, rating: body.rating });
-  await writes.commit();
-  return json({ id }, 201);
-}
+// Nieuwe proefnotities maak je in Wijnnotities (zie links.js). Bestaande notities blijven leesbaar en verwijderbaar;
+// ze voeden nog steeds de inzichten, de Sommelier en de historie.
 
 export async function deleteTasting(req, env, { user, params }) {
   const t = await env.DB.prepare('SELECT * FROM tasting_notes WHERE id = ?').bind(params.tastingId).first();

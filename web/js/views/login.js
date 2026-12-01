@@ -4,6 +4,16 @@ import { api } from '../api.js';
 import { passkeysSupported, loginWithPasskey, registerPasskey } from '../auth.js';
 import { APP_NAME } from '../../config.js';
 
+// Na inloggen: terug naar een openstaande koppelaanvraag (alleen #/koppelen), anders naar de kelder.
+function afterLogin() {
+  try {
+    const target = sessionStorage.getItem('wijnkelder.afterLogin');
+    sessionStorage.removeItem('wijnkelder.afterLogin');
+    if (target && target.startsWith('#/koppelen?')) return target.slice(1);
+  } catch { /* privé-modus */ }
+  return '/kelder';
+}
+
 export async function render(main, { query, mode, navigate }) {
   const card = el('div', { class: 'card' });
   main.append(el('div', { class: 'hero' }, card));
@@ -25,7 +35,7 @@ export async function render(main, { query, mode, navigate }) {
       try {
         const user = await registerPasskey({ invite });
         toast(`Welkom, ${user.name}!`, 'ok');
-        navigate('/kelder');
+        navigate(afterLogin());
       } catch (e) {
         toast(e.message, 'error');
       } finally { btn.disabled = false; }
@@ -50,7 +60,7 @@ export async function render(main, { query, mode, navigate }) {
       try {
         const user = await registerPasskey({ bootstrap: secret.value, name: name.value.trim() });
         toast(`Welkom, ${user.name}! Je bent beheerder.`, 'ok');
-        navigate('/kelder');
+        navigate(afterLogin());
       } catch (e) { toast(e.message, 'error'); } finally { btn.disabled = false; }
     });
     card.append(btn);
@@ -64,7 +74,7 @@ export async function render(main, { query, mode, navigate }) {
     try {
       const user = await loginWithPasskey();
       toast(`Welkom terug, ${user.name}`, 'ok');
-      navigate('/kelder');
+      navigate(afterLogin());
     } catch (e) { toast(e.message, 'error'); } finally { btn.disabled = false; }
   });
   card.append(btn);

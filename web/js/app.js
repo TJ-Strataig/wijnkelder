@@ -22,6 +22,7 @@ import * as selections from './views/selections.js';
 import * as evenings from './views/evenings.js';
 import * as blindTastings from './views/blindTastings.js';
 import * as locations from './views/locations.js';
+import * as connect from './views/connect.js';
 
 const NAV = [
   { path: '/kelder', label: 'Kelder', ico: '🍷' },
@@ -73,6 +74,7 @@ const ROUTES = [
   { pattern: /^\/avonden\/([^/]+)$/, view: evenings },
   { pattern: /^\/blindproeven$/, view: blindTastings },
   { pattern: /^\/blindproeven\/([^/]+)$/, view: blindTastings },
+  { pattern: /^\/koppelen$/, view: connect },
   { pattern: /^\/meer$/, view: { render: renderMore } },
 ];
 
@@ -163,7 +165,11 @@ async function render() {
   const loggedIn = !!session.token;
 
   if (!route) return navigate('/kelder');
-  if (!route.public && !loggedIn) return navigate('/login');
+  if (!route.public && !loggedIn) {
+    // Na inloggen terug naar de koppelaanvraag van Wijnnotities.
+    if (path === '/koppelen') { try { sessionStorage.setItem('wijnkelder.afterLogin', location.hash); } catch { /* privé-modus */ } }
+    return navigate('/login');
+  }
   if (route.public && loggedIn && path === '/login') return navigate('/kelder');
   if (route.admin && session.user?.role !== 'admin') { toast('Alleen voor beheerders', 'error'); return navigate('/kelder'); }
   if (path === '/spijs') return location.replace(`#/vanavond${query.size ? `?${query}` : ''}`);

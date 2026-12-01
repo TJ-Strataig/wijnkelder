@@ -3,12 +3,18 @@ import assert from 'node:assert/strict';
 import worker from '../src/index.js';
 import { makeEnv, seedUser, call } from './harness.mjs';
 
-test('direct naar historie: restaurantfles, met plaats/datum/proefnotitie; niet in kelder; via wachtrij en bij bestaande wijn', async () => {
+test('direct naar historie: restaurantfles, met plaats/datum; geen proefnotitie meer; niet in kelder; via wachtrij en bij bestaande wijn', async () => {
   const env = makeEnv(); const u = await seedUser(env);
-  // 1. Nieuwe wijn, gedronken in een restaurant, met proefnotitie
+  // 0. Een proefnotitie meesturen kan niet meer: die hoort in Wijnnotities, en er wordt niets half opgeslagen.
+  const withTasting = await call(worker, env, '/api/wines', { method: 'POST', token: u.token, body: {
+    name: 'Barolo', producer: 'Test', type: 'rood', vintage: 2018, quantity: 1,
+    consumed: { reason: 'consumed', date: '2026-09-05', tasting: { rating: 92 } } } });
+  assert.equal(withTasting.status, 400); assert.match(withTasting.json.error, /Wijnnotities/);
+  assert.equal((await call(worker, env, '/api/history', { token: u.token })).json.bottles.length, 0);
+  // 1. Nieuwe wijn, gedronken in een restaurant
   const r = await call(worker, env, '/api/wines', { method: 'POST', token: u.token, body: {
     name: 'Barolo', producer: 'Test', type: 'rood', vintage: 2018, quantity: 1, bottle: { price: 85 },
-    consumed: { reason: 'consumed', date: '2026-09-05', place: 'Restaurant De Librije', occasion: 'Verjaardag Angela', tasting: { rating: 92, notes: 'Prachtig', paired_with: 'Ree' } } } });
+    consumed: { reason: 'consumed', date: '2026-09-05', place: 'Restaurant De Librije', occasion: 'Verjaardag Angela' } } });
   assert.equal(r.status, 200);
   assert.equal(r.json.bottles[0].slot_id, null, 'een fles zonder gekozen vak krijgt een expliciete NULL');
   assert.equal(r.json.wine.bottles_in_cellar, 0, 'niet in de kelder');
@@ -16,7 +22,7 @@ test('direct naar historie: restaurantfles, met plaats/datum/proefnotitie; niet 
   const b = r.json.bottles[0];
   assert.equal(b.status, 'consumed'); assert.equal(b.removed_at, '2026-09-05'); assert.equal(b.price, 85);
   assert.match(b.removed_note, /Restaurant De Librije/); assert.match(b.removed_note, /Verjaardag Angela/);
-  assert.equal(r.json.tastings.length, 1); assert.equal(r.json.tastings[0].rating, 92); assert.equal(r.json.tastings[0].tasted_at, '2026-09-05'); assert.equal(r.json.tastings[0].occasion, 'Verjaardag Angela');
+  assert.equal(r.json.tastings.length, 0);
   // historie toont hem, kelder niet
   const hist = await call(worker, env, '/api/history', { token: u.token });
   assert.equal(hist.json.bottles.length, 1); assert.equal(hist.json.bottles[0].removed_reason, 'consumed');

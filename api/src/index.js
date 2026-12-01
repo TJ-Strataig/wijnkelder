@@ -15,8 +15,10 @@ import * as evenings from './evenings.js';
 import * as blindTastings from './blindTastings.js';
 import * as locations from './locations.js';
 import * as exportData from './export.js';
+import * as links from './links.js';
 
 const routes = [];
+// auth: true = sessie (passkey-login), 'link' = koppelsleutel van een gekoppelde app, false = publiek.
 function route(method, pattern, handler, { auth: needsAuth = true, admin = false } = {}) {
   routes.push({ method, pattern: new URLPattern({ pathname: pattern }), handler, needsAuth, admin });
 }
@@ -29,11 +31,25 @@ route('POST', '/api/auth/register/verify', auth.registerVerify, { auth: false })
 route('POST', '/api/auth/login/options', auth.loginOptions, { auth: false });
 route('POST', '/api/auth/login/verify', auth.loginVerify, { auth: false });
 route('GET',  '/api/photos/:key+', wines.getPhoto, { auth: false }); // beveiligd met ondertekende, verlopende link
+route('POST', '/api/links/token', links.token, { auth: false }); // server-naar-server: eenmalige code + PKCE
+
+// --- gekoppelde app (Wijnnotities), alleen met een koppelsleutel ---
+route('GET',  '/api/link/me', links.linkMe, { auth: 'link' });
+route('GET',  '/api/link/wines', links.linkWines, { auth: 'link' });
+route('GET',  '/api/link/wines/:id', links.linkWineDetail, { auth: 'link' });
+route('GET',  '/api/link/wines/:id/photo', links.linkPhoto, { auth: 'link' });
+route('GET',  '/api/link/wines/:id/bottles', links.linkBottles, { auth: 'link' });
+route('POST', '/api/link/wines/:id/consume', links.linkConsume, { auth: 'link' });
+route('GET',  '/api/link/tastings', links.linkTastings, { auth: 'link' });
+route('POST', '/api/link/revoke', links.linkRevokeSelf, { auth: 'link' });
 
 // --- ingelogd ---
 route('GET',    '/api/auth/me', auth.me);
 route('POST',   '/api/auth/logout', auth.logout);
 route('POST',   '/api/auth/logout-everywhere', auth.logoutEverywhere);
+route('GET',    '/api/links', links.listLinks);
+route('POST',   '/api/links/authorize', links.authorize);
+route('DELETE', '/api/links/:id', links.revokeLink);
 route('GET',    '/api/auth/passkeys', auth.listMyPasskeys);
 route('POST',   '/api/auth/passkeys/options', auth.addPasskeyOptions);
 route('POST',   '/api/auth/passkeys/verify', auth.addPasskeyVerify);
@@ -62,7 +78,7 @@ route('POST',   '/api/wines/:id/bottles', wines.addBottles);
 route('PUT',    '/api/wines/:id/bottles/:bottleId', wines.updateBottle);
 route('POST',   '/api/wines/:id/bottles/:bottleId/remove', wines.removeBottle);
 route('POST',   '/api/wines/:id/bottles/:bottleId/restore', wines.restoreBottle);
-route('POST',   '/api/wines/:id/tastings', wines.addTasting);
+route('POST',   '/api/wines/:id/tastings', links.removedTastingEndpoint); // proefnotities maak je in Wijnnotities
 route('DELETE', '/api/wines/:id/tastings/:tastingId', wines.deleteTasting);
 route('GET',    '/api/tastings', wines.listTastings);
 route('GET',    '/api/history', wines.history);
@@ -187,7 +203,10 @@ export default {
       if (!match) throw new HttpError(methodMismatch ? 405 : 404, methodMismatch ? 'Methode niet toegestaan.' : 'Niet gevonden.');
 
       let user = null;
-      if (match.r.needsAuth) {
+      if (match.r.needsAuth === 'link') {
+        user = await links.authenticateLink(env, req);
+        if (!user) throw new HttpError(401, 'Koppeling ongeldig of ingetrokken.');
+      } else if (match.r.needsAuth) {
         user = await auth.authenticate(env, req);
         if (!user) throw new HttpError(401, 'Niet ingelogd.');
         if (match.r.admin && user.role !== 'admin') throw new HttpError(403, 'Alleen voor beheerders.');
@@ -212,6 +231,7 @@ export default {
     await env.DB.batch([
       env.DB.prepare('DELETE FROM sessions WHERE expires_at < ? OR absolute_expires_at < ?').bind(now, now),
       env.DB.prepare('DELETE FROM challenges WHERE expires_at < ?').bind(now),
+      env.DB.prepare('DELETE FROM app_link_codes WHERE expires_at < ?').bind(now),
       env.DB.prepare('DELETE FROM invites WHERE used_at IS NULL AND expires_at < ?').bind(now),
       env.DB.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(Math.floor(Date.now() / 1000) - 86400),
     ]);
