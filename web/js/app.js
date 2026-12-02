@@ -157,7 +157,11 @@ window.addEventListener('DOMContentLoaded', () => {
 let currentView = null;
 let renderVersion = 0;
 const mainTemplate = document.getElementById('main').cloneNode(false);
+// In een frame van een andere site niets tekenen of doen (zie js/frame-guard.js).
+const FRAMED = document.documentElement.classList.contains('framed');
+
 async function render() {
+  if (FRAMED) return;
   const version = ++renderVersion;
   const { path, query } = parseHash();
   const main = document.getElementById('main');
@@ -231,9 +235,11 @@ function initTheme() {
 
 window.addEventListener('hashchange', render);
 window.addEventListener('wk:logout', () => { invalidateWines(); navigate('/login'); });
-initTheme();
-applyDesign(getDesign());
-render();
+if (!FRAMED) {
+  initTheme();
+  applyDesign(getDesign());
+  render();
+}
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

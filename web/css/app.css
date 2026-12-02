@@ -33,6 +33,9 @@
 }
 
 * { box-sizing: border-box; }
+/* In een frame van een andere site (clickjacking): niets tonen. Zie js/frame-guard.js. */
+html.framed, html.framed body { display: none !important; visibility: hidden !important; }
+
 html, body { margin: 0; padding: 0; width: 100%; max-width: 100%; overflow-x: clip; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body.chat-active { overflow: hidden; }
 img, svg, video, canvas { max-width: 100%; }

@@ -5,7 +5,7 @@ import { el, clear } from './view-fixture.mjs';
 test('late navigation renders are detached, disposed and cannot redirect the current view', async () => {
   const body = el('body', {}, ...['main', 'sidenav', 'bottomnav', 'topbar', 'user-chip', 'theme-toggle'].map((id) => el(id === 'main' ? 'main' : 'div', { id, class: id === 'main' ? 'main' : '' })));
   const listeners = {};
-  globalThis.document = { getElementById: (id) => body.querySelector(`#${id}`), documentElement: { dataset: {} } };
+  globalThis.document = { getElementById: (id) => body.querySelector(`#${id}`), documentElement: { dataset: {}, classList: { contains: () => false } } };
   globalThis.location = { hash: '#/kelder', protocol: 'http:', replace(hash) { this.hash = hash; } };
   globalThis.localStorage = { getItem: () => null };
   globalThis.window = { addEventListener: (event, fn) => { listeners[event] = fn; }, matchMedia: () => ({ matches: false }), scrollTo() {} };
