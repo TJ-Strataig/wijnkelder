@@ -138,3 +138,7 @@ Opnieuw gecontroleerd en in orde bevonden: router/autorisatie, WebAuthn-flow, SQ
 - De koppel-API geeft geen aankoopprijzen, geschatte waarde, eigen wijnnotities of beheerfuncties. Flessen naar de historie verplaatsen gebeurt alles-of-niets en wordt in het activiteitenlog vastgelegd met `via: Wijnnotities`.
 - Nieuwe proefnotities kunnen niet meer via de wijnkelder-API worden aangemaakt (`POST /api/wines/:id/tastings` geeft 410; een meegestuurde `tasting` bij bijboeken of afboeken geeft 400 zonder wijzigingen).
 
+## AI-sleutel
+
+- De AI-sleutel uit de app (Instellingen → AI-sommelier) wordt alleen naar het vaste, officiële adres van de aanbieder gestuurd (`https://api.anthropic.com`). Een eigen API-adres kan via de app niet worden ingesteld; een eerder opgeslagen adres wordt genegeerd en bij de volgende keer opslaan verwijderd en in het activiteitenlog vermeld. Zo kan ook een gestolen beheersessie de opgeslagen sleutel niet naar een ander adres laten sturen.
+- `AI_BASE_URL` in de Worker-configuratie geldt alleen voor de optionele terugvalsleutel `AI_API_KEY` en is alleen via een publicatie te wijzigen.
