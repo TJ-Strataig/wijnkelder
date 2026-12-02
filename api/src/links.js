@@ -117,7 +117,7 @@ export async function authenticateLink(env, req) {
 
 // Alleen wat een proefnotitie-app nodig heeft: geen prijzen, locaties, notities of geschatte waarde.
 const LINK_WINE_SQL = `SELECT w.id, w.name, w.producer, w.vintage, w.type, w.country, w.region, w.appellation, w.grapes, w.alcohol,
-    w.volume_ml, w.drink_from, w.drink_until, w.description, w.label_image_key,
+    w.volume_ml, w.drink_from, w.drink_until, w.description, w.label_image_key, w.back_image_key,
     (SELECT COUNT(*) FROM bottles b WHERE b.wine_id = w.id AND b.status = 'in_cellar') AS bottles_in_cellar
   FROM wines w`;
 
@@ -125,11 +125,12 @@ function toLinkWine(w) {
   let grapes = [];
   try { grapes = JSON.parse(w.grapes || '[]'); } catch { grapes = []; }
   const ext = w.label_image_key ? w.label_image_key.split('.').pop() : null;
+  const backExt = w.back_image_key ? w.back_image_key.split('.').pop() : null;
   return {
     id: w.id, name: w.name, producer: w.producer, vintage: w.vintage, type: w.type, country: w.country, region: w.region,
     appellation: w.appellation, grapes: Array.isArray(grapes) ? grapes : [], alcohol: w.alcohol, volume_ml: w.volume_ml,
     drink_from: w.drink_from, drink_until: w.drink_until, description: w.description,
-    bottles_in_cellar: w.bottles_in_cellar, photo: ext ? { type: ext } : null,
+    bottles_in_cellar: w.bottles_in_cellar, photo: ext ? { type: ext } : null, back_photo: backExt ? { type: backExt } : null,
   };
 }
 
@@ -155,10 +156,12 @@ export async function linkWineDetail(req, env, { params }) {
   return json({ wine: toLinkWine(await linkWineById(env, params.id)) });
 }
 
+// GET …/photo (voorkant) en …/back-photo (achterkant)
 export async function linkPhoto(req, env, { params }) {
   const w = await linkWineById(env, params.id);
-  if (!w.label_image_key) throw new HttpError(404, 'Deze wijn heeft geen foto.');
-  const obj = await env.FOTOS.get(w.label_image_key);
+  const key = new URL(req.url).pathname.endsWith('/back-photo') ? w.back_image_key : w.label_image_key;
+  if (!key) throw new HttpError(404, 'Deze wijn heeft geen foto.');
+  const obj = await env.FOTOS.get(key);
   if (!obj) throw new HttpError(404, 'Foto niet gevonden.');
   return new Response(obj.body, {
     headers: {

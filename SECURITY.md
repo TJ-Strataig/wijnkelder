@@ -44,7 +44,7 @@ Dit document beschrijft hoe de app is beveiligd en welke keuzes daarbij zijn gem
 - De AI-sleutel die een beheerder in de app invoert, wordt op de server **versleuteld met AES-256-GCM** (sleutel afgeleid van `SESSION_SECRET`) opgeslagen. De API geeft de sleutel nooit terug — alleen een hint (`sk-ant-…abcd`). Alleen beheerders kunnen de instellingen wijzigen; wijzigingen staan in het activiteitenlog.
 - Sleutels worden op formaat gecontroleerd en het API-adres mag alleen https zijn; de "Verbinding testen"-knop is begrensd op 10 keer per 10 minuten.
 - AI-uitvoer wordt behandeld als onbetrouwbare invoer: alles wordt gevalideerd en beperkt vóór het in de database komt.
-- De AI ontvangt alleen wat nodig is (een etiketfoto, of een compacte lijst van jullie wijnen zonder persoonsgegevens).
+- De AI ontvangt alleen wat nodig is (de foto's van voor- en eventueel achterkant van het etiket, of een compacte lijst van jullie wijnen zonder persoonsgegevens).
 
 ## Geheimen en configuratie
 - Zet geheimen **nooit** in `wrangler.toml` of in de code; gebruik `wrangler secret put`. Voor lokaal testen: `.dev.vars` (staat in `.gitignore`).
@@ -53,7 +53,7 @@ Dit document beschrijft hoe de app is beveiligd en welke keuzes daarbij zijn gem
 
 ## Ontwikkel- en publicatiecontroles
 
-De ontwerpkeuze Modern/Klassiek staat alleen in de lokale browseropslag. Een opslagfout gebruikt Modern als veilige standaard en raakt geen collectiegegevens. De scanflow **Bij vrienden gedronken** gebruikt dezelfde servervalidatie, authenticatie, duplicate-bewaking en atomische historiehandeling als gewone directe historie-invoer; er wordt geen betaalde aankoopprijs afgeleid uit de scan.
+De ontwerpkeuze Modern/Klassiek staat alleen in de lokale browseropslag. Een opslagfout gebruikt Modern als veilige standaard en raakt geen collectiegegevens. De fotoflow **Bij vrienden gedronken** gebruikt dezelfde servervalidatie, authenticatie, duplicate-bewaking en atomische historiehandeling als gewone directe historie-invoer; er wordt geen betaalde aankoopprijs afgeleid uit de scan.
 
 Modern en Klassiek delen dezelfde router en autorisatie. De mobiele onderbalk en desktop-zijbalk leiden via **Meer** naar Selecties, Avondplanning, Blindproeven, Rekken & vakken, Herkomst, Wijnhuizen en Instellingen; oude routes worden alleen als compatibiliteitsalias afgehandeld. Selecties, avondplanningen en blindproeverijen zijn huishoudgegevens en volgen dezelfde sessie- en eigenaarscontroles als de collectie. Rekken en vakken onthullen alleen locaties aan ingelogde huishoudleden. De vrienden-scan schrijft pas na bevestiging een historie-item en maakt geen voorraad- of aankooprecord.
 

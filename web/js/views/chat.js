@@ -1,6 +1,7 @@
 // Chat met de Sommelier: tekst, foto's (etiket of wijnkaart) en spraak. Alleen over wijn.
-import { el, clear, toast, confirmDialog, shrinkImage, fmtDateTime } from '../util.js';
+import { el, clear, toast, confirmDialog, shrinkImage, fmtDateTime, modal } from '../util.js';
 import { api, photoUrl, session } from '../api.js';
+import { labelPhotoPicker } from '../photos.js';
 import { invalidateWines } from '../data.js';
 
 const QUICK = [
@@ -33,15 +34,15 @@ export async function render(main) {
   const composer = el('div', { class: 'chat-composer' }, preview, el('div', { class: 'chat-row' }, photoBtn, camBtn, input, micBtn, sendBtn), fileInput, camInput);
   main.append(head, log, quick, composer);
 
-  let pending = null; // { dataUrl, blob }
+  let pending = []; // maximaal 2 foto's: [voorkant, achterkant], elk { dataUrl, blob }
+  let addingBack = false;
   let busy = false;
-  let stageNextPhoto = false;
 
   for (const [label, text] of QUICK) {
     const c = el('button', { class: 'chip', type: 'button', text: label });
     c.addEventListener('click', () => {
-      if (text === 'stage_photo') { stageNextPhoto = true; camInput.click(); }
-      else if (text === null) { stageNextPhoto = false; camInput.click(); }
+      if (text === 'stage_photo') stageDialog();
+      else if (text === null) { addingBack = false; camInput.click(); }
       else if (text.endsWith(' ')) { input.value = text; input.focus(); }
       else send(text);
     });
@@ -51,9 +52,11 @@ export async function render(main) {
   function bubble(m) {
     const me = m.role === 'user';
     const b = el('div', { class: `chat-msg ${me ? 'me' : 'som'}` });
-    if (m.image_url) b.append(el('img', { class: 'chat-img', src: photoUrl(m.image_url), alt: 'Meegestuurde foto', loading: 'lazy' }));
-    else if (m.local_image) b.append(el('img', { class: 'chat-img', src: m.local_image, alt: 'Meegestuurde foto' }));
-    if (m.content && m.content !== '📷 (foto)') b.append(...renderText(m.content));
+    if (m.image_url) b.append(el('img', { class: 'chat-img', src: photoUrl(m.image_url), alt: 'Voorkant', loading: 'lazy' }));
+    else if (m.local_image) b.append(el('img', { class: 'chat-img', src: m.local_image, alt: 'Voorkant' }));
+    if (m.back_image_url) b.append(el('img', { class: 'chat-img', src: photoUrl(m.back_image_url), alt: 'Achterkant', loading: 'lazy' }));
+    else if (m.local_back_image) b.append(el('img', { class: 'chat-img', src: m.local_back_image, alt: 'Achterkant' }));
+    if (m.content && !['📷 (foto)', '📷 (voor- en achterkant)'].includes(m.content)) b.append(...renderText(m.content));
     if (m.actions?.length) b.append(el('div', { class: 'chat-actions', text: m.actions.map((a) => a.staged_intake_id ? 'etiket herkend · klaar om toe te voegen' : TOOL_LABEL[a.tool] || a.tool).filter((v, i, a) => a.indexOf(v) === i).join(' · ') }));
     if (m.actions?.some((a) => a.staged_intake_id)) b.append(el('a', { class: 'btn ghost sm', href: '#/toevoegen?tab=bulk&bulkTab=queue', text: 'Controleer en voeg toe →' }));
     if (m.created_at) b.append(el('div', { class: 'chat-time', text: fmtDateTime(m.created_at) }));
@@ -89,37 +92,61 @@ export async function render(main) {
     scroll();
   }
 
+  function drawPreview() {
+    clear(preview);
+    pending.forEach((p, i) => preview.append(el('span', { class: 'chat-preview-item' },
+      el('img', { src: p.dataUrl, alt: i ? 'Achterkant' : 'Voorkant', title: i ? 'Achterkant' : 'Voorkant' }),
+      el('button', { class: 'icon-btn', type: 'button', 'aria-label': `${i ? 'Achterkant' : 'Voorkant'} verwijderen`, text: '✕', onClick: () => { pending.splice(i, 1); drawPreview(); } }))));
+    if (pending.length === 1) preview.append(el('button', { class: 'btn ghost sm', type: 'button', text: '＋ Achterkant', title: 'Foto van het achteretiket toevoegen (helpt de herkenning)', onClick: () => { addingBack = true; fileInput.click(); } }));
+    preview.hidden = !pending.length;
+  }
+
   async function setPhoto(file) {
     try {
-      pending = await shrinkImage(file, 1600, 0.86);
-      clear(preview);
-      preview.append(el('img', { src: pending.dataUrl, alt: '' }), el('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Foto verwijderen', text: '✕', onClick: () => { pending = null; preview.hidden = true; } }));
-      preview.hidden = false;
+      const photo = await shrinkImage(file, 1600, 0.86);
+      if (addingBack && pending.length === 1) pending = [pending[0], photo];
+      else pending = [photo];
+      addingBack = false;
+      drawPreview();
       input.focus();
-      if (stageNextPhoto) {
-        stageNextPhoto = false;
-        await send('Herken dit wijnetiket en zet de wijn klaar om toe te voegen aan mijn kelder.', true);
-      }
     }
     catch (e) { toast(e.message, 'error'); }
   }
-  fileInput.addEventListener('change', () => { stageNextPhoto = false; if (fileInput.files[0]) setPhoto(fileInput.files[0]); fileInput.value = ''; });
+
+  // "Wijn toevoegen via foto": voorkant en optioneel achterkant, dan herkennen en als concept klaarzetten.
+  function stageDialog() {
+    let picker;
+    const note = el('p', { class: 'small muted', text: 'Voorkant verplicht, achterkant optioneel. De herkende wijn komt als concept in Toevoegen → Beoordelen; pas na jouw goedkeuring staat hij in de kelder.' });
+    picker = labelPhotoPicker();
+    modal({
+      title: 'Wijn toevoegen via foto',
+      body: el('div', { class: 'stack' }, note, picker.node),
+      actions: [{ label: 'Annuleren', class: 'ghost' }, { label: '✨ Herkennen en klaarzetten', class: 'gold', onClick: async () => {
+        const { front, back } = picker.current();
+        if (!front) throw new Error('Maak eerst een foto van de voorkant');
+        pending = [front, back].filter(Boolean);
+        drawPreview();
+        setTimeout(() => send('Herken dit wijnetiket en zet de wijn klaar om toe te voegen aan mijn kelder.', true), 0);
+      } }],
+    });
+  }
+  fileInput.addEventListener('change', () => { if (fileInput.files[0]) setPhoto(fileInput.files[0]); else addingBack = false; fileInput.value = ''; });
   camInput.addEventListener('change', () => { if (camInput.files[0]) setPhoto(camInput.files[0]); camInput.value = ''; });
-  photoBtn.addEventListener('click', () => { stageNextPhoto = false; fileInput.click(); });
-  camBtn.addEventListener('click', () => { stageNextPhoto = false; camInput.click(); });
+  photoBtn.addEventListener('click', () => { addingBack = false; fileInput.click(); });
+  camBtn.addEventListener('click', () => { addingBack = false; camInput.click(); });
 
   async function send(forcedText, stageForCellar = false) {
     if (busy) return;
     const text = (forcedText ?? input.value).trim();
-    if (!text && !pending) return;
+    if (!text && !pending.length) return;
     busy = true; sendBtn.disabled = true; input.value = ''; autosize();
-    const mine = { role: 'user', content: text || '📷 (foto)', local_image: pending?.dataUrl };
+    const mine = { role: 'user', content: text || '📷 (foto)', local_image: pending[0]?.dataUrl, local_back_image: pending[1]?.dataUrl };
     log.append(bubble(mine));
     const typing = el('div', { class: 'chat-msg som typing' }, el('span'), el('span'), el('span'));
     log.append(typing); scroll();
-    const img = pending?.dataUrl; pending = null; preview.hidden = true;
+    const img = pending[0]?.dataUrl; const backImg = pending[1]?.dataUrl; pending = []; drawPreview();
     try {
-      const r = await api.post('/api/sommelier/chat', { text, image: img || undefined, stage_for_cellar: stageForCellar });
+      const r = await api.post('/api/sommelier/chat', { text, image: img || undefined, back_image: backImg || undefined, stage_for_cellar: stageForCellar });
       typing.remove();
       log.append(bubble({ role: 'assistant', content: r.reply, actions: r.actions, created_at: new Date().toISOString() }));
       if (r.actions?.some((a) => ['voeg_toe_aan_kelder', 'fles_afboeken', 'zet_in_wachtrij'].includes(a.tool))) invalidateWines();

@@ -50,6 +50,7 @@ async function decorateWine(env, w) {
     aging_wine: !!w.aging_wine,
     favorite: !!w.favorite,
     label_image_url: w.label_image_key ? await signPhotoUrl(env, w.label_image_key) : null,
+    back_image_url: w.back_image_key ? await signPhotoUrl(env, w.back_image_key) : null,
   };
 }
 
@@ -97,7 +98,6 @@ function wineFields(body) {
     estimated_price_min: num(body.estimated_price_min, { min: 0, max: 1e6 }),
     estimated_price_max: num(body.estimated_price_max, { min: 0, max: 1e6 }),
     estimated_price_source: body.estimated_price_source ? JSON.stringify(sanitizePriceSource(body.estimated_price_source)) : null,
-    barcode: body.barcode === undefined || body.barcode === null || body.barcode === '' ? null : String(body.barcode).replace(/\D/g, '').slice(0, 20) || null,
   };
 }
 
@@ -219,7 +219,8 @@ export async function createWine(req, env, { user, writes = mutation(env), compl
   }
   const id = uuid();
   const labelKey = (await photoKeyFromBody(env, body.label_image_key)) ?? null;
-  writes.insert('wines', { id, ...f, label_image_key: labelKey, created_by: user.id });
+  const backKey = (await photoKeyFromBody(env, body.back_image_key)) ?? null;
+  writes.insert('wines', { id, ...f, label_image_key: labelKey, back_image_key: backKey, created_by: user.id });
 
   // Flessen direct meenemen (aantal + aankoopgegevens), in de kelder of — met "consumed" — direct in de historie.
   const qty = quantity(body.quantity) ?? 1;
@@ -272,22 +273,23 @@ export async function updateWine(req, env, { user, params }) {
   const cols = Object.keys(f);
   const sets = cols.map((c) => `${c} = ?`).join(', ');
   const labelKey = await photoKeyFromBody(env, body.label_image_key);
+  const backKey = await photoKeyFromBody(env, body.back_image_key);
   await env.DB.prepare(
-    `UPDATE wines SET ${sets}${labelKey === undefined ? '' : ', label_image_key = ?'}, updated_at = ? WHERE id = ?`
-  ).bind(...cols.map((c) => f[c]), ...(labelKey === undefined ? [] : [labelKey]), nowIso(), params.id).run();
+    `UPDATE wines SET ${sets}${labelKey === undefined ? '' : ', label_image_key = ?'}${backKey === undefined ? '' : ', back_image_key = ?'}, updated_at = ? WHERE id = ?`
+  ).bind(...cols.map((c) => f[c]), ...(labelKey === undefined ? [] : [labelKey]), ...(backKey === undefined ? [] : [backKey]), nowIso(), params.id).run();
   await logActivity(env, user.id, 'wine.updated', 'wine', params.id, { name: f.name });
   return getWine(req, env, { params });
 }
 
 export async function deleteWine(req, env, { user, params }) {
   // Volledig verwijderen mag alleen als er geen flessenhistorie is; anders blijft de wijn in de historie zichtbaar.
-  const w = await env.DB.prepare('SELECT id, name, label_image_key FROM wines WHERE id = ?').bind(params.id).first();
+  const w = await env.DB.prepare('SELECT id, name, label_image_key, back_image_key FROM wines WHERE id = ?').bind(params.id).first();
   if (!w) throw new HttpError(404, 'Wijn niet gevonden.');
   const consumed = (await env.DB.prepare("SELECT COUNT(*) AS n FROM bottles WHERE wine_id = ? AND status != 'in_cellar'").bind(params.id).first()).n;
   if (consumed > 0) {
     throw new HttpError(409, 'Deze wijn heeft historie. Verwijder de flessen via "fles verwijderen" zodat de historie behouden blijft.');
   }
-  if (w.label_image_key) await env.FOTOS.delete(w.label_image_key).catch(() => {});
+  for (const key of [w.label_image_key, w.back_image_key]) if (key) await env.FOTOS.delete(key).catch(() => {});
   await env.DB.prepare('DELETE FROM wines WHERE id = ?').bind(params.id).run();
   await logActivity(env, user.id, 'wine.deleted', 'wine', params.id, { name: w.name });
   return json({ ok: true });
@@ -532,11 +534,11 @@ export async function getPhoto(req, env, { params }) {
 export async function deletePhoto(req, env, { params, user }) {
   const key = decodeURIComponent(params.key);
   if (!key.startsWith('labels/')) throw new HttpError(400, 'Ongeldige sleutel.');
-  const inUse = await env.DB.prepare('SELECT id FROM wines WHERE label_image_key = ?').bind(key).first();
+  const inUse = await env.DB.prepare('SELECT id FROM wines WHERE label_image_key = ?1 OR back_image_key = ?1').bind(key).first();
   if (inUse) throw new HttpError(409, 'Foto is nog gekoppeld aan een wijn.');
-  const queued = await env.DB.prepare("SELECT id FROM intake_queue WHERE label_image_key = ? AND status <> 'rejected'").bind(key).first();
+  const queued = await env.DB.prepare("SELECT id FROM intake_queue WHERE (label_image_key = ?1 OR back_image_key = ?1) AND status <> 'rejected'").bind(key).first();
   if (queued) throw new HttpError(409, 'Foto hoort bij een item in de beoordelingswachtrij.');
-  const chat = await env.DB.prepare('SELECT user_id FROM chat_messages WHERE image_key = ?').bind(key).first();
+  const chat = await env.DB.prepare('SELECT user_id FROM chat_messages WHERE image_key = ?1 OR back_image_key = ?1').bind(key).first();
   if (chat && chat.user_id !== user.id) throw new HttpError(403, 'Deze foto hoort bij het gesprek van iemand anders.');
   await env.FOTOS.delete(key);
   return noContent();

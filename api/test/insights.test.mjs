@@ -41,7 +41,7 @@ test('inzichten: smaakprofielen per persoon met verschillen, prijs-kwaliteit, ja
   assert.equal(yr.perPerson.length, 2);
 });
 
-test('voorraaddoelen, inventarisatie, cadeaus, streepjescode, meldingen, laatste fles', async () => {
+test('voorraaddoelen, inventarisatie, cadeaus, geen streepjescode meer, meldingen, laatste fles', async () => {
   const env = makeEnv(); const tije = await seedUser(env, { name: 'Tije' }); const angela = await seedUser(env, { name: 'Angela', role: 'member' });
   const { a, b, c } = await seedCellar(env, tije, angela);
   // Voorraaddoel: minimaal 6 witte wijnen onder € 15 → tekort 6 (de Leflaive is te duur)
@@ -69,12 +69,11 @@ test('voorraaddoelen, inventarisatie, cadeaus, streepjescode, meldingen, laatste
   assert.equal(g2.to_thank.length, 1); assert.equal(g2.to_thank[0].gift_occasion, 'Kerst 2025');
   await call(worker, env, `/api/gifts/${pros[0].id}`, { method: 'PATCH', token: tije.token, body: { gift_thanked: true } });
   assert.equal((await call(worker, env, '/api/gifts', { token: tije.token })).json.to_thank.length, 0);
-  // Streepjescode
-  assert.equal((await call(worker, env, `/api/wines/${a.wine.id}/barcode`, { method: 'PUT', token: tije.token, body: { barcode: '8410123456789' } })).status, 200);
-  assert.equal((await call(worker, env, `/api/wines/${b.wine.id}/barcode`, { method: 'PUT', token: tije.token, body: { barcode: '8410123456789' } })).status, 409, 'zelfde code op andere wijn geweigerd');
-  assert.equal((await call(worker, env, `/api/wines/${b.wine.id}/barcode`, { method: 'PUT', token: tije.token, body: { barcode: '123' } })).status, 400);
-  const found = (await call(worker, env, '/api/barcode?code=8410123456789', { token: tije.token })).json;
-  assert.equal(found.found, true); assert.equal(found.wine.id, a.wine.id);
+  // Streepjescode-herkenning is verwijderd: de routes bestaan niet meer en een meegestuurde code wordt niet opgeslagen.
+  assert.equal((await call(worker, env, `/api/wines/${a.wine.id}/barcode`, { method: 'PUT', token: tije.token, body: { barcode: '8410123456789' } })).status, 404);
+  assert.equal((await call(worker, env, '/api/barcode?code=8410123456789', { token: tije.token })).status, 404);
+  await call(worker, env, `/api/wines/${a.wine.id}`, { method: 'PUT', token: tije.token, body: { ...a.wine, barcode: '8410123456789' } });
+  assert.equal(env.DB.raw.prepare('SELECT barcode FROM wines WHERE id = ?').get(a.wine.id).barcode, null);
   // Laatste fles van een favoriet: Leflaive (score 93,5) heeft 1 fles
   const lef = (await call(worker, env, `/api/wines/${b.wine.id}`, { token: tije.token })).json.bottles[0];
   const rm = (await call(worker, env, `/api/wines/${b.wine.id}/bottles/${lef.id}/remove`, { method: 'POST', token: tije.token, body: { reason: 'consumed' } })).json;

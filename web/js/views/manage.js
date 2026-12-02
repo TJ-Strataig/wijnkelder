@@ -2,7 +2,6 @@
 import { el, clear, field, input, select, modal, confirmDialog, toast, typeLabel, TYPE_LABELS, TYPE_ICONS, money, fmtDate, fmtDateTime, wineTitle, stars } from '../util.js';
 import { api, photoUrl } from '../api.js';
 import { invalidateWines } from '../data.js';
-import { scanBarcode } from '../barcode.js';
 
 export async function render(main, { query }) {
   main.append(el('h1', { text: 'Voorraad & beheer' }));
@@ -74,9 +73,8 @@ async function inventoryView(body) {
     const counts = {}; for (const w of d.wines) counts[w.id] = w.expected;
     const status = el('div', { class: 'row between', style: { margin: '0.8rem 0' } });
     const search = el('input', { type: 'search', placeholder: 'Zoek wijn…' });
-    const scanBtn = el('button', { class: 'btn secondary sm', type: 'button', text: '📷 Scan streepjescode' });
     const list = el('div', { class: 'card' });
-    area.append(el('div', { class: 'toolbar' }, search, scanBtn), status, list);
+    area.append(el('div', { class: 'toolbar' }, search), status, list);
     const rows = new Map();
     function updateStatus() { const total = d.wines.reduce((s, w) => s + counts[w.id], 0); const diff = total - d.expected; status.textContent = `Verwacht ${d.expected} · geteld ${total}${diff ? ` · verschil ${diff > 0 ? '+' : ''}${diff}` : ' · klopt'}`; }
     function draw() {
@@ -93,7 +91,6 @@ async function inventoryView(body) {
       updateStatus();
     }
     search.addEventListener('input', draw); draw();
-    scanBtn.addEventListener('click', async () => { try { const code = await scanBarcode(); if (!code) return; const r = await api.get(`/api/barcode?code=${encodeURIComponent(code)}`); if (r.found) { search.value = r.wine.name; draw(); rows.get(r.wine.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); toast(`Gevonden: ${r.wine.name}`, 'ok'); } else toast('Streepjescode niet bekend in de kelder', 'error'); } catch (e) { toast(e.message, 'error'); } });
     const finish = el('button', { class: 'btn gold', type: 'button', text: 'Telling afronden' });
     area.append(el('div', { class: 'row', style: { marginTop: '1rem' } }, finish, el('button', { class: 'btn ghost', type: 'button', text: 'Annuleren', onClick: () => { clear(area); start.disabled = false; } })));
     finish.addEventListener('click', async () => {

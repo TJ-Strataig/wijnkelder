@@ -159,7 +159,7 @@ export async function deleteTarget(req, env, { params }) {
 export async function startInventory(req, env, { user }) {
   const id = uuid();
   const wines = (await env.DB.prepare(
-    `SELECT w.id, w.name, w.producer, w.vintage, w.type, w.barcode, w.label_image_key,
+    `SELECT w.id, w.name, w.producer, w.vintage, w.type, w.label_image_key,
             GROUP_CONCAT(b.id) AS bottle_ids, COUNT(b.id) AS expected, GROUP_CONCAT(DISTINCT b.location) AS locations
      FROM wines w JOIN bottles b ON b.wine_id = w.id AND b.status = 'in_cellar' GROUP BY w.id ORDER BY b.location, w.name`
   ).all()).results.map((w) => ({ ...w, bottle_ids: (w.bottle_ids || '').split(',').filter(Boolean) }));
@@ -247,30 +247,6 @@ export async function updateGift(req, env, { params }) {
 }
 
 // ---- Streepjescode -----------------------------------------------------------
-export async function lookupBarcode(req, env) {
-  const code = str(new URL(req.url).searchParams.get('code'), { max: 20, required: true, name: 'Code' }).replace(/\D/g, '');
-  if (code.length < 8) throw new HttpError(400, 'Ongeldige streepjescode.');
-  const w = await env.DB.prepare(`SELECT w.id, w.name, w.producer, w.vintage, w.type, (SELECT COUNT(*) FROM bottles b WHERE b.wine_id = w.id AND b.status = 'in_cellar') AS bottles_in_cellar FROM wines w WHERE w.barcode = ?`).bind(code).first();
-  if (w) return json({ found: true, wine: w });
-  // Open Food Facts kent veel wijnen (gratis, geen sleutel nodig)
-  try {
-    const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,quantity,countries_tags,categories_tags`, { headers: { 'User-Agent': 'Wijnkelder-huishoudapp/1.0' } });
-    const data = res.ok ? await res.json() : null;
-    if (data?.status === 1 && data.product) {
-      const p = data.product;
-      return json({ found: false, hint: { name: str(p.product_name, { max: 200 }), producer: str(p.brands, { max: 200 }), volume: str(p.quantity, { max: 40 }), country: (p.countries_tags || [])[0]?.replace(/^en:/, '') || null } });
-    }
-  } catch { /* geen hint */ }
-  return json({ found: false, hint: null });
-}
-export async function setBarcode(req, env, { params }) {
-  const b = await readJson(req, 2000);
-  const code = b.barcode === null ? null : String(b.barcode || '').replace(/\D/g, '');
-  if (code !== null && code.length < 8) throw new HttpError(400, 'Ongeldige streepjescode.');
-  if (code) { const other = await env.DB.prepare('SELECT id, name FROM wines WHERE barcode = ? AND id != ?').bind(code, params.id).first(); if (other) throw new HttpError(409, `Deze streepjescode hoort al bij "${other.name}".`); }
-  await env.DB.prepare('UPDATE wines SET barcode = ? WHERE id = ?').bind(code, params.id).run();
-  return json({ ok: true });
-}
 
 // ---- Kaartlaag "gedronken" ---------------------------------------------------
 export async function mapConsumed(req, env) {

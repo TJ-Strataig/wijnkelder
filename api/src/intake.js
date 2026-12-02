@@ -14,6 +14,7 @@ async function decorate(env, row) {
     wine: parse(row.wine, null),
     bottle: parse(row.bottle, null),
     label_image_url: row.label_image_key ? await signPhotoUrl(env, row.label_image_key) : null,
+    back_image_url: row.back_image_key ? await signPhotoUrl(env, row.back_image_key) : null,
   };
 }
 
@@ -30,21 +31,28 @@ export async function listIntake(req, env) {
 }
 
 // POST /api/intake — foto in de wachtrij zetten (herkenning volgt apart), met optioneel al herkende gegevens.
-// { label_image_key, batch_label?, bottle?, wine?, confidence?, status? }
-export async function addIntake(req, env, { user }) {
-  const body = await readJson(req, 200_000);
-  const key = body.label_image_key === undefined || body.label_image_key === null ? null : String(body.label_image_key);
+// { label_image_key, back_image_key?, batch_label?, bottle?, wine?, confidence?, status? }
+async function intakePhotoKey(env, v) {
+  const key = v === undefined || v === null || v === '' ? null : String(v);
   if (key !== null) {
     if (!isValidPhotoKey(key)) throw new HttpError(400, 'Ongeldige fotoverwijzing.');
     if (!(await env.FOTOS.get(key))) throw new HttpError(400, 'Foto niet gevonden.');
   }
+  return key;
+}
+
+export async function addIntake(req, env, { user }) {
+  const body = await readJson(req, 200_000);
+  const key = await intakePhotoKey(env, body.label_image_key);
+  const backKey = await intakePhotoKey(env, body.back_image_key);
+  if (backKey && !key) throw new HttpError(400, 'Een foto van de achterkant kan alleen samen met de voorkant.');
   const wine = jsonObject(body.wine, { max: 20_000, name: 'Wijngegevens' });
   const bottle = jsonObject(body.bottle, { max: 4000, name: 'Flesgegevens' });
   const status = wine ? 'recognized' : 'pending';
   const id = uuid();
   await env.DB.prepare(
-    'INSERT INTO intake_queue (id, status, label_image_key, wine, bottle, confidence, batch_label, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).bind(id, status, key, wine, bottle, num(body.confidence, { min: 0, max: 1 }), str(body.batch_label, { max: 120 }), user.id).run();
+    'INSERT INTO intake_queue (id, status, label_image_key, back_image_key, wine, bottle, confidence, batch_label, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).bind(id, status, key, backKey, wine, bottle, num(body.confidence, { min: 0, max: 1 }), str(body.batch_label, { max: 120 }), user.id).run();
   await logActivity(env, user.id, 'intake.added', 'intake', id, { batch: body.batch_label || null });
   return json({ id, status }, 201);
 }
@@ -104,7 +112,7 @@ export async function approveIntake(req, env, { user, params }) {
     const fakeReq = new Request(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...bottle, quantity, consumed }) });
     result = await addBottles(fakeReq, env, { user, params: { id: existingId }, writes, complete });
   } else {
-    const payload = { ...wine, label_image_key: row.label_image_key || null, quantity, bottle, consumed, allow_duplicate: body.allow_duplicate === true };
+    const payload = { ...wine, label_image_key: row.label_image_key || null, back_image_key: row.back_image_key || null, quantity, bottle, consumed, allow_duplicate: body.allow_duplicate === true };
     const fakeReq = new Request(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     result = await createWine(fakeReq, env, { user, writes, complete }); // gooit HttpError 409 met duplicate-info als de wijn al bestaat
   }
@@ -116,9 +124,12 @@ export async function approveIntake(req, env, { user, params }) {
 export async function deleteIntake(req, env, { user, params }) {
   const row = await env.DB.prepare('SELECT * FROM intake_queue WHERE id = ?').bind(params.id).first();
   if (!row) throw new HttpError(404, 'Item niet gevonden.');
-  if (row.status !== 'approved' && row.label_image_key) {
-    const inUse = await env.DB.prepare('SELECT id FROM wines WHERE label_image_key = ?').bind(row.label_image_key).first();
-    if (!inUse) await env.FOTOS.delete(row.label_image_key).catch(() => {});
+  if (row.status !== 'approved') {
+    for (const key of [row.label_image_key, row.back_image_key]) {
+      if (!key) continue;
+      const inUse = await env.DB.prepare('SELECT id FROM wines WHERE label_image_key = ?1 OR back_image_key = ?1').bind(key).first();
+      if (!inUse) await env.FOTOS.delete(key).catch(() => {});
+    }
   }
   await env.DB.prepare('DELETE FROM intake_queue WHERE id = ?').bind(row.id).run();
   await logActivity(env, user.id, 'intake.removed', 'intake', row.id);
