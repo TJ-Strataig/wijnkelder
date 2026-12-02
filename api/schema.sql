@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS wines (
   description        TEXT,
   tasting_profile    TEXT,                   -- JSON: aroma's, smaak, etc.
   label_image_key    TEXT,                   -- R2 sleutel
+  back_image_key     TEXT,                   -- R2 sleutel achteretiket (migratie 0011)
   estimated_price    REAL,
   estimated_price_min REAL,
   estimated_price_max REAL,
@@ -321,6 +322,7 @@ CREATE TABLE IF NOT EXISTS intake_queue (
   id              TEXT PRIMARY KEY,
   status          TEXT NOT NULL DEFAULT 'pending',
   label_image_key TEXT,
+  back_image_key  TEXT,
   wine            TEXT,
   bottle          TEXT,
   confidence      REAL,
@@ -404,6 +406,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   role        TEXT NOT NULL,
   content     TEXT NOT NULL,
   image_key   TEXT,
+  back_image_key TEXT,
   actions     TEXT,
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );

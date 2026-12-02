@@ -97,7 +97,7 @@ async function runTool(env, user, name, input, ctx) {
     case 'herken_etiket': {
       if (!ctx.imageDataUrl) return { fout: 'Er is geen foto meegestuurd.' };
       const { recognize } = await import('./ai.js');
-      const fake = new Request('https://x/api/ai/recognize', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: ctx.imageDataUrl }) });
+      const fake = new Request('https://x/api/ai/recognize', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: ctx.imageDataUrl, back_image: ctx.backImageDataUrl || undefined }) });
       const response = await recognize(fake, env, { user });
       const data = await response.json();
       if (!response.ok || data.error) return { fout: data.error || 'Etiketherkenning is mislukt.' };
@@ -107,8 +107,8 @@ async function runTool(env, user, name, input, ctx) {
       if (ctx.stageForCellar && data.wine?.name) {
         stagedIntakeId = uuid();
         const bottle = { quantity: 1, purchase_date: nowIso().slice(0, 10) };
-        await env.DB.prepare('INSERT INTO intake_queue (id, status, label_image_key, wine, bottle, confidence, batch_label, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-          .bind(stagedIntakeId, 'recognized', ctx.uploadedKey, jsonObject(data.wine, { max: 20000, name: 'Wijngegevens' }), jsonObject(bottle, { max: 4000, name: 'Flesgegevens' }), num(data.wine.confidence, { min: 0, max: 1 }), `Sommelier-chat · ${nowIso().slice(0, 10)}`, user.id).run();
+        await env.DB.prepare('INSERT INTO intake_queue (id, status, label_image_key, back_image_key, wine, bottle, confidence, batch_label, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(stagedIntakeId, 'recognized', ctx.uploadedKey, ctx.uploadedBackKey || null, jsonObject(data.wine, { max: 20000, name: 'Wijngegevens' }), jsonObject(bottle, { max: 4000, name: 'Flesgegevens' }), num(data.wine.confidence, { min: 0, max: 1 }), `Sommelier-chat · ${nowIso().slice(0, 10)}`, user.id).run();
         await logActivity(env, user.id, 'intake.added', 'intake', stagedIntakeId, { batch: 'chat', name: data.wine.name });
       }
       return { herkend: data.wine, al_in_kelder: dup.exact ? { wine_id: dup.exact.id, flessen: dup.exact.bottles_in_cellar } : null, ...(stagedIntakeId ? { staged_intake_id: stagedIntakeId } : {}) };
@@ -124,8 +124,8 @@ async function runTool(env, user, name, input, ctx) {
       if (ctx.imageDataUrl && !ctx.uploadedKey) { const m = ctx.imageDataUrl.match(/^data:(image\/[a-z]+);base64,(.+)$/); if (m) { const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)); key = `labels/${uuid()}.${m[1] === 'image/png' ? 'png' : 'jpg'}`; await env.FOTOS.put(key, bytes, { httpMetadata: { contentType: m[1] }, customMetadata: { uploadedBy: user.id } }); ctx.uploadedKey = key; } }
       const bottle = { quantity: num(i.aantal, { min: 1, max: 500, int: true }) ?? 1, price: num(i.prijs, { min: 0, max: 1e5 }), purchase_place: str(i.winkel, { max: 150 }), location: str(i.locatie, { max: 120 }), gifted: !!i.gekregen_van, gifted_from: str(i.gekregen_van, { max: 120 }), purchase_date: nowIso().slice(0, 10) };
       const id = uuid();
-      await env.DB.prepare('INSERT INTO intake_queue (id, status, label_image_key, wine, bottle, confidence, batch_label, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(id, 'recognized', ctx.uploadedKey || null, jsonObject(wijn, { max: 20000, name: 'Wijngegevens' }), jsonObject(bottle, { max: 4000, name: 'Flesgegevens' }), num(wijn.confidence, { min: 0, max: 1 }), `Sommelier-chat · ${nowIso().slice(0, 10)}`, user.id).run();
+      await env.DB.prepare('INSERT INTO intake_queue (id, status, label_image_key, back_image_key, wine, bottle, confidence, batch_label, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, 'recognized', ctx.uploadedKey || null, ctx.uploadedKey ? ctx.uploadedBackKey || null : null, jsonObject(wijn, { max: 20000, name: 'Wijngegevens' }), jsonObject(bottle, { max: 4000, name: 'Flesgegevens' }), num(wijn.confidence, { min: 0, max: 1 }), `Sommelier-chat · ${nowIso().slice(0, 10)}`, user.id).run();
       await logActivity(env, user.id, 'intake.added', 'intake', id, { batch: 'chat', name: wijn.name });
       return { ok: true, intake_id: id, melding: 'In de beoordelingswachtrij gezet (Meer → Beoordelingswachtrij).' };
     }
@@ -138,7 +138,7 @@ async function runTool(env, user, name, input, ctx) {
       const c = i.al_gedronken && typeof i.al_gedronken === 'object' ? i.al_gedronken : null;
       const consumed = c ? { reason: 'consumed', date: str(c.datum, { max: 10 }), place: str(c.waar, { max: 150 }), occasion: str(c.gelegenheid, { max: 200 }), note: str(c.notitie, { max: 500 }) } : undefined;
       const dup = await findDuplicateWine(env, wijn);
-      const payload = { ...wijn, confidence: undefined, estimated_price_min: undefined, estimated_price_max: undefined, label_image_key: dup.exact ? undefined : key, quantity: num(i.aantal, { min: 1, max: 500, int: true }) ?? 1, bottle, consumed, merge_into: dup.exact ? dup.exact.id : undefined };
+      const payload = { ...wijn, confidence: undefined, estimated_price_min: undefined, estimated_price_max: undefined, label_image_key: dup.exact ? undefined : key, back_image_key: dup.exact || !key ? undefined : ctx.uploadedBackKey || undefined, quantity: num(i.aantal, { min: 1, max: 500, int: true }) ?? 1, bottle, consumed, merge_into: dup.exact ? dup.exact.id : undefined };
       const fake = new Request('https://x/api/wines', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       try { const data = await (await createWine(fake, env, { user })).json(); return { ok: true, wine_id: data.wine.id, bijgeboekt_op_bestaande: !!dup.exact, flessen_in_kelder: data.wine.bottles_in_cellar, naar_historie: !!consumed, wijnhuis_geregistreerd_als: data.producer_adjusted ? `${data.producer_adjusted.to} (in plaats van "${data.producer_adjusted.from}", zo staat het huis al in de kelder)` : undefined }; }
       catch (e) { return { fout: e.message }; }
@@ -179,10 +179,18 @@ async function runTool(env, user, name, input, ctx) {
 
 // ---- Endpoints ---------------------------------------------------------------------------------
 
+async function storeChatPhoto(env, dataUrl, user) {
+  const m = dataUrl.match(/^data:(image\/[a-z]+);base64,(.+)$/);
+  const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+  const key = `labels/${uuid()}.${m[1] === 'image/png' ? 'png' : m[1] === 'image/webp' ? 'webp' : 'jpg'}`;
+  await env.FOTOS.put(key, bytes, { httpMetadata: { contentType: m[1] }, customMetadata: { uploadedBy: user.id, chat: '1' } });
+  return key;
+}
+
 export async function history(req, env, { user }) {
   const rows = (await env.DB.prepare('SELECT * FROM chat_messages WHERE user_id = ? ORDER BY created_at DESC LIMIT 60').bind(user.id).all()).results.reverse();
   const out = [];
-  for (const r of rows) out.push({ id: r.id, role: r.role, content: r.content, actions: parse(r.actions, null), created_at: r.created_at, image_url: r.image_key ? await signPhotoUrl(env, r.image_key) : null });
+  for (const r of rows) out.push({ id: r.id, role: r.role, content: r.content, actions: parse(r.actions, null), created_at: r.created_at, image_url: r.image_key ? await signPhotoUrl(env, r.image_key) : null, back_image_url: r.back_image_key ? await signPhotoUrl(env, r.back_image_key) : null });
   return json({ messages: out });
 }
 
@@ -194,9 +202,11 @@ export async function clearHistory(req, env, { user }) {
 // POST /api/sommelier/chat { text, image? (dataURL) }
 export async function chat(req, env, { user }) {
   await rateLimit(env, `chat:${user.id}`, 120, 3600);
-  const body = await readJson(req, 12_000_000);
+  const body = await readJson(req, 23_000_000);
   const text = str(body.text, { max: 2000 }) || '';
   const image = typeof body.image === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.image) && body.image.length < 11_000_000 ? body.image : null;
+  const backImage = image && typeof body.back_image === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.back_image) && body.back_image.length < 11_000_000 ? body.back_image : null;
+  if (body.back_image && !backImage) throw new HttpError(400, 'De foto van de achterkant kon niet worden gelezen, of er is geen voorkant meegestuurd.');
   const stageForCellar = body.stage_for_cellar === true;
   if (!text && !image) throw new HttpError(400, 'Stuur een bericht of een foto.');
   if (stageForCellar && !image) throw new HttpError(400, 'Stuur een etiketfoto om een wijn klaar te zetten.');
@@ -211,8 +221,9 @@ export async function chat(req, env, { user }) {
 
   // Gebruikersbericht opslaan (foto in R2 zodat hij in de geschiedenis zichtbaar blijft)
   let imageKey = null;
+  const backImageKey = backImage ? await storeChatPhoto(env, backImage, user) : null;
   if (image) { const m = image.match(/^data:(image\/[a-z]+);base64,(.+)$/); const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)); imageKey = `labels/${uuid()}.${m[1] === 'image/png' ? 'png' : 'jpg'}`; await env.FOTOS.put(imageKey, bytes, { httpMetadata: { contentType: m[1] }, customMetadata: { uploadedBy: user.id, chat: '1' } }); }
-  await env.DB.prepare('INSERT INTO chat_messages (id, user_id, role, content, image_key) VALUES (?, ?, ?, ?, ?)').bind(uuid(), user.id, 'user', text || '📷 (foto)', imageKey).run();
+  await env.DB.prepare('INSERT INTO chat_messages (id, user_id, role, content, image_key, back_image_key) VALUES (?, ?, ?, ?, ?, ?)').bind(uuid(), user.id, 'user', text || (backImage ? '📷 (voor- en achterkant)' : '📷 (foto)'), imageKey, backImageKey).run();
 
   // Laag 1: onderwerpcontrole
   if (!(await isWineTopic(env, text, !!image, hist))) {
@@ -222,9 +233,13 @@ export async function chat(req, env, { user }) {
   }
 
   // Agent-lus
-  const ctx = { imageDataUrl: image, uploadedKey: imageKey, lastRecognized: image ? null : previousRecognition, stageForCellar };
+  const ctx = { imageDataUrl: image, uploadedKey: imageKey, backImageDataUrl: backImage, uploadedBackKey: backImageKey, lastRecognized: image ? null : previousRecognition, stageForCellar };
   const messages = hist.map((h) => ({ role: h.role, content: h.content }));
-  const userContent = image ? [{ type: 'text', text: text || 'Hier is een foto.' }, { type: 'image_url', image_url: { url: image, detail: 'high' } }] : (text || 'Hier is een foto.');
+  const userContent = image ? [
+    { type: 'text', text: `${text || (backImage ? 'Hier zijn foto\'s van de voor- en achterkant.' : 'Hier is een foto.')}${backImage ? '\n(Foto 1 is de voorkant, foto 2 de achterkant van dezelfde fles.)' : ''}` },
+    { type: 'image_url', image_url: { url: image, detail: 'high' } },
+    ...(backImage ? [{ type: 'image_url', image_url: { url: backImage, detail: 'high' } }] : []),
+  ] : (text || 'Hier is een foto.');
   messages.push({ role: 'user', content: userContent });
   const actions = [];
   let reply = '';

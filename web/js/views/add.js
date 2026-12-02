@@ -1,9 +1,9 @@
 // Wijn toevoegen (via foto of handmatig) en bewerken.
-import { el, clear, field, input, select, checkbox, toast, confirmDialog, TYPE_LABELS, shrinkImage, wineTitle, recognitionCorrections } from '../util.js';
-import { api, photoUrl } from '../api.js';
+import { el, clear, field, input, select, checkbox, toast, TYPE_LABELS, wineTitle, recognitionCorrections } from '../util.js';
+import { api } from '../api.js';
 import { loadWines, invalidateWines } from '../data.js';
 import { bottleForm, destinationForm, duplicateDialog } from './wine.js';
-import { scanBarcode } from '../barcode.js';
+import { labelPhotoPicker, recognizeLabel } from '../photos.js';
 import { renderTabs } from '../tabs.js';
 import { render as renderBulk } from './bulk.js';
 
@@ -19,11 +19,8 @@ export async function render(main, context) {
 
 async function friendsView(main, { navigate }) {
   const draft = { type: 'rood', volume_ml: 750 };
-  let photo = null;
-  let labelKey = null;
   let previousRecognition = null;
-  const file = el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true });
-  const preview = el('img', { class: 'preview', alt: 'Voorbeeld van het etiket', hidden: true });
+  const photos = labelPhotoPicker({ onChange: () => { scan.disabled = !photos.has('front'); status.textContent = photos.has('front') && !photos.has('back') ? 'Voeg eventueel de achterkant toe en tik op Herkennen.' : ''; } });
   const status = el('p', { class: 'small muted' });
   const place = input({ placeholder: 'Bij wie of waar gedronken?', maxlength: 150 });
   const occasion = input({ placeholder: 'Bijv. diner bij vrienden', maxlength: 200 });
@@ -32,25 +29,25 @@ async function friendsView(main, { navigate }) {
   const producer = input({ placeholder: 'Producent / wijnhuis' });
   const type = select(Object.entries(TYPE_LABELS), { value: 'rood' });
   const vintage = el('input', { type: 'number', min: 1800, max: 2100, placeholder: 'Jaargang' });
-  const scan = el('button', { class: 'btn gold', type: 'button', text: '📷 Etiket scannen' });
+  const scan = el('button', { class: 'btn gold', type: 'button', text: '✨ Herkennen', disabled: true });
   const retryScan = el('button', { class: 'btn secondary sm', type: 'button', text: '✨ Opnieuw herkennen met correcties', hidden: true });
   const save = el('button', { class: 'btn gold', type: 'button', text: 'Naar historie opslaan', disabled: true });
   const card = el('div', { class: 'card stack' },
     el('h2', { style: { marginTop: 0 }, text: 'Fles bij vrienden gedronken' }),
-    el('p', { class: 'muted', text: 'Scan het etiket van een fles die jullie niet zelf hebben gekocht. De wijn wordt direct als gedronken in de historie gezet en telt niet mee in de kelder.' }),
-    el('div', { class: 'row' }, scan, retryScan, file),
-    preview,
+    el('p', { class: 'muted', text: 'Fotografeer de voorkant (en eventueel de achterkant) van een fles die jullie niet zelf hebben gekocht. De wijn wordt direct als gedronken in de historie gezet en telt niet mee in de kelder.' }),
+    photos.node,
+    el('div', { class: 'row' }, scan, retryScan),
     status,
     el('div', { class: 'form-grid' }, field('Naam *', name), field('Producent', producer), field('Type *', type), field('Jaargang', vintage)),
     el('fieldset', {}, el('legend', { text: 'Historie' }), field('Waar / bij wie', place), field('Gelegenheid', occasion), field('Opmerking', note)),
     el('div', { class: 'row', style: { justifyContent: 'flex-end' } }, save));
   main.append(card);
 
-  file.addEventListener('change', () => { if (file.files[0]) recognize(file.files[0]); file.value = ''; });
-  scan.addEventListener('click', () => file.click());
+  scan.addEventListener('click', () => recognize());
   for (const node of [name, producer, type, vintage]) node.addEventListener('input', () => { save.disabled = !name.value.trim(); });
 
-  async function recognize(blob, retry = false) {
+  async function recognize(retry = false) {
+    if (!photos.has('front')) return toast('Maak eerst een foto van de voorkant', 'error');
     const current = { name: name.value.trim(), producer: producer.value.trim() || null, type: type.value, vintage: vintage.value ? Number(vintage.value) : null };
     const corrections = retry ? recognitionCorrections(current, previousRecognition) : {};
     if (retry && !Object.keys(corrections).length) {
@@ -59,12 +56,10 @@ async function friendsView(main, { navigate }) {
     }
     scan.disabled = true;
     retryScan.disabled = true;
-    status.textContent = 'Etiket verkleinen en herkennen…';
+    status.textContent = photos.has('back') ? 'Voor- en achterkant herkennen…' : 'Etiket herkennen…';
     try {
-      if (!retry) photo = await shrinkImage(blob, 1600, 0.86);
-      preview.src = photo.dataUrl;
-      preview.hidden = false;
-      const result = await api.post('/api/ai/recognize', { image: photo.dataUrl, corrections });
+      const { image, backImage } = await photos.dataUrls();
+      const result = await recognizeLabel(image, backImage, { corrections });
       previousRecognition = result.wine;
       for (const [k, v] of Object.entries(result.wine || {})) {
         if (v !== null && v !== undefined && !['confidence', 'label_image_key'].includes(k) && !Object.hasOwn(corrections, k)) draft[k] = v;
@@ -83,14 +78,14 @@ async function friendsView(main, { navigate }) {
       save.disabled = !name.value.trim();
     } finally { scan.disabled = false; retryScan.disabled = false; }
   }
-  retryScan.addEventListener('click', () => photo && recognize(photo.blob, true));
+  retryScan.addEventListener('click', () => recognize(true));
 
   save.addEventListener('click', async () => {
     if (!name.value.trim()) return toast('De naam van de wijn is verplicht', 'error');
     save.disabled = true;
     try {
-      if (photo && !labelKey) labelKey = (await api.upload(photo.blob)).key;
-      const wine = { ...draft, name: name.value.trim(), producer: producer.value.trim() || null, type: type.value, vintage: vintage.value ? Number(vintage.value) : null, label_image_key: labelKey };
+      const keys = await photos.keys();
+      const wine = { ...draft, name: name.value.trim(), producer: producer.value.trim() || null, type: type.value, vintage: vintage.value ? Number(vintage.value) : null, ...keys };
       const consumed = { reason: 'consumed', date: new Date().toISOString().slice(0, 10), place: place.value.trim() || null, occasion: occasion.value.trim() || null, note: note.value.trim() || null };
       let result;
       try {
@@ -119,63 +114,27 @@ async function singleView(main, { params, mode, navigate }) {
   main.append(wrap);
 
   const draft = { ...(existing || {}), type: existing?.type || 'rood', grapes: existing?.grapes || [], food_pairings: existing?.food_pairings || [] };
-  let labelKey = existing?.label_image_key || null;
-  let labelPreviewUrl = existing?.label_image_url ? photoUrl(existing.label_image_url) : null;
-
-  // ---- Stap 1: foto ----------------------------------------------------------
+  // ---- Stap 1: foto's (voorkant en optioneel achterkant) ------------------------
   const photoCard = el('div', { class: 'card' });
-  photoCard.append(el('h2', { style: { marginTop: 0 }, text: editing ? 'Etiketfoto' : '1. Maak of kies een foto van het etiket' }));
-  const fileInput = el('input', { type: 'file', accept: 'image/*', hidden: true });
-  const drop = el('div', { class: 'dropzone', tabindex: 0, role: 'button' },
-    el('div', { style: { fontSize: '2rem' }, text: '📷' }),
-    el('div', { text: 'Tik om een foto te maken of te kiezen' }),
-    el('div', { class: 'muted small', text: 'De AI-sommelier herkent de wijn. Pas een fout gegeven aan en laat de AI opnieuw herkennen met jouw correctie.' }));
-  const preview = el('img', { class: 'preview', alt: 'Voorbeeld van het etiket', hidden: !labelPreviewUrl, src: labelPreviewUrl || null });
-  const hint = input({ placeholder: 'Optionele aanwijzing voor de AI, bijv. "achteretiket" of "jaargang 2019"', maxlength: 300 });
-  const recognizeBtn = el('button', { class: 'btn gold', type: 'button', text: '✨ Herken wijn vanaf foto', disabled: true });
-  const retryRecognizeBtn = el('button', { class: 'btn secondary sm', type: 'button', text: '✨ Opnieuw herkennen met correcties', hidden: true });
-  const barcodeBtn = el('button', { class: 'btn secondary', type: 'button', text: '▥ Streepjescode', title: 'Scan de streepjescode op het etiket' });
-  barcodeBtn.addEventListener('click', async () => {
-    try {
-      const code = await scanBarcode(); if (!code) return;
-      draft.barcode = code;
-      const r = await api.get(`/api/barcode?code=${encodeURIComponent(code)}`);
-      if (r.found) {
-        const go = await confirmDialog('Wijn al bekend', `Deze streepjescode hoort bij "${r.wine.name}" (${r.wine.bottles_in_cellar} in de kelder). Flessen daar bijboeken?`, { okLabel: 'Naar die wijn' });
-        if (go) navigate(`/wijn/${r.wine.id}`);
-        return;
-      }
-      if (r.hint) { for (const [k, v] of Object.entries({ name: r.hint.name, producer: r.hint.producer, country: r.hint.country })) if (v && !draft[k]) draft[k] = v; fillForm(); F.producer.dispatchEvent(new Event('change')); toast('Code onbekend in de kelder; productgegevens als startpunt ingevuld', 'ok'); }
-      else toast(`Streepjescode ${code} vastgelegd; herken het etiket of vul de gegevens in`, 'ok');
-    } catch (e) { toast(e.message, 'error'); }
+  photoCard.append(el('h2', { style: { marginTop: 0 }, text: editing ? 'Etiketfoto\'s' : '1. Maak of kies foto\'s van het etiket' }),
+    el('p', { class: 'muted small', style: { marginTop: 0 }, text: 'De voorkant is genoeg; een foto van de achterkant helpt de AI met druiven, alcohol, inhoud en bottelaar.' }));
+  const photos = labelPhotoPicker({
+    front: existing?.label_image_key ? { key: existing.label_image_key, url: existing.label_image_url } : null,
+    back: existing?.back_image_key ? { key: existing.back_image_key, url: existing.back_image_url } : null,
+    onChange: (side) => {
+      if (side === 'front') { previousRecognition = null; retryRecognizeBtn.hidden = true; }
+      recognizeBtn.disabled = !photos.has('front');
+      statusLine.textContent = photos.has('front') ? (photos.has('back') ? 'Foto\'s klaar. Herken de wijn of vul de gegevens zelf in.' : 'Voorkant klaar. Voeg eventueel de achterkant toe en tik dan op Herken wijn.') : '';
+    },
   });
+  const hint = input({ placeholder: 'Optionele aanwijzing voor de AI, bijv. "jaargang 2019"', maxlength: 300 });
+  const recognizeBtn = el('button', { class: 'btn gold', type: 'button', text: '✨ Herken wijn vanaf foto\'s', disabled: !photos.has('front') });
+  const retryRecognizeBtn = el('button', { class: 'btn secondary sm', type: 'button', text: '✨ Opnieuw herkennen met correcties', hidden: true });
   const statusLine = el('div', { class: 'small muted' });
-  let photo = null; // { blob, dataUrl }
   let previousRecognition = null;
 
-  drop.addEventListener('click', () => fileInput.click());
-  drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });
-  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('active'); });
-  drop.addEventListener('dragleave', () => drop.classList.remove('active'));
-  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('active'); if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); });
-  fileInput.addEventListener('change', () => fileInput.files[0] && handleFile(fileInput.files[0]));
-
-  async function handleFile(file) {
-    try {
-      statusLine.textContent = 'Foto verkleinen…';
-      photo = await shrinkImage(file);
-      preview.src = photo.dataUrl; preview.hidden = false;
-      previousRecognition = null;
-      retryRecognizeBtn.hidden = true;
-      labelKey = null; // nieuwe foto wordt bij opslaan geüpload
-      recognizeBtn.disabled = false;
-      statusLine.textContent = 'Foto klaar. Herken de wijn of vul de gegevens zelf in.';
-      if (!editing) recognize();
-    } catch (e) { toast(e.message, 'error'); }
-  }
-
   async function recognize(retry = false) {
-    if (!photo) return;
+    if (!photos.has('front')) return;
     let corrections = {};
     if (retry) {
       readForm();
@@ -186,9 +145,10 @@ async function singleView(main, { params, mode, navigate }) {
       }
     }
     recognizeBtn.disabled = true; retryRecognizeBtn.disabled = true; recognizeBtn.textContent = 'Herkennen…';
-    statusLine.textContent = 'De AI-sommelier bekijkt het etiket…';
+    statusLine.textContent = photos.has('back') ? 'De AI-sommelier bekijkt voor- en achterkant…' : 'De AI-sommelier bekijkt het etiket…';
     try {
-      const { wine } = await api.post('/api/ai/recognize', { image: photo.dataUrl, hint: hint.value || undefined, corrections });
+      const { image, backImage } = await photos.dataUrls();
+      const { wine } = await recognizeLabel(image, backImage, { hint: hint.value || undefined, corrections });
       previousRecognition = wine;
       for (const [k, v] of Object.entries(wine)) {
         if (v !== null && v !== undefined && k !== 'confidence' && !Object.hasOwn(corrections, k)) draft[k] = v;
@@ -204,11 +164,11 @@ async function singleView(main, { params, mode, navigate }) {
     } catch (e) {
       statusLine.textContent = '';
       toast(e.message, 'error');
-    } finally { recognizeBtn.disabled = false; retryRecognizeBtn.disabled = false; recognizeBtn.textContent = '✨ Herken wijn vanaf foto'; }
+    } finally { recognizeBtn.disabled = !photos.has('front'); retryRecognizeBtn.disabled = false; recognizeBtn.textContent = '✨ Herken wijn vanaf foto\'s'; }
   }
   recognizeBtn.addEventListener('click', () => recognize());
   retryRecognizeBtn.addEventListener('click', () => recognize(true));
-  photoCard.append(drop, fileInput, preview, el('div', { class: 'row', style: { marginTop: '0.7rem' } }, el('div', { class: 'grow' }, hint), recognizeBtn, retryRecognizeBtn, editing ? null : barcodeBtn), statusLine);
+  photoCard.append(photos.node, el('div', { class: 'row', style: { marginTop: '0.7rem', flexWrap: 'wrap' } }, el('div', { class: 'grow', style: { minWidth: '14rem' } }, hint), recognizeBtn, retryRecognizeBtn), statusLine);
   wrap.append(photoCard);
 
   // ---- Stap 2: gegevens -------------------------------------------------------
@@ -298,12 +258,8 @@ async function singleView(main, { params, mode, navigate }) {
     if (!draft.name) return toast('De naam van de wijn is verplicht', 'error');
     saveBtn.disabled = true;
     try {
-      if (photo && !labelKey) {
-        const up = await api.upload(photo.blob);
-        labelKey = up.key;
-      }
-      const payload = { ...draft, label_image_key: labelKey };
-      delete payload.label_image_url; delete payload.bottles_in_cellar; delete payload.bottles_total; delete payload.avg_rating; delete payload.tasting_count; delete payload.cellar_value; delete payload.locations; delete payload.any_gifted;
+      const payload = { ...draft, ...(await photos.keys()) };
+      delete payload.label_image_url; delete payload.back_image_url; delete payload.bottles_in_cellar; delete payload.bottles_total; delete payload.avg_rating; delete payload.tasting_count; delete payload.cellar_value; delete payload.locations; delete payload.any_gifted;
       let result;
       if (editing) {
         result = await api.put(`/api/wines/${existing.id}`, payload);

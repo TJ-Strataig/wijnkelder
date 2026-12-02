@@ -286,6 +286,20 @@ legend { font-family: var(--font-serif); font-weight: 600; color: var(--bordeaux
 @keyframes spin { to { transform: rotate(360deg); } }
 .empty { text-align: center; color: var(--muted); padding: 3rem 1rem; }
 .empty .big { font-size: 3rem; }
+/* Voor- en achterkant van het etiket (js/photos.js) */
+.label-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.7rem; }
+.label-photo-slot { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.label-photo { position: relative; border: 2px dashed var(--line); border-radius: var(--radius); background: var(--paper); min-height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2rem; padding: 0.6rem; text-align: center; cursor: pointer; overflow: hidden; }
+.label-photo:hover, .label-photo:focus, .label-photo.active { border-color: var(--gold); background: var(--gold-soft); outline: none; }
+.label-photo.filled { border-style: solid; padding: 0; background: #000; }
+.label-photo.busy { opacity: 0.6; }
+.label-photo img { width: 100%; height: 190px; object-fit: contain; display: block; }
+.label-photo-ico { font-size: 1.8rem; }
+.label-photo-tag { position: absolute; left: 0.4rem; top: 0.4rem; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 0.75rem; padding: 0.1rem 0.45rem; border-radius: 99px; }
+.label-photo-actions { display: flex; gap: 0.3rem; flex-wrap: wrap; min-height: 0; }
+.label-photo-actions:empty { display: none; }
+.wine-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+
 .dropzone { border: 2px dashed var(--line); border-radius: var(--radius); padding: 1.5rem; text-align: center; background: var(--paper); cursor: pointer; }
 .dropzone.active { border-color: var(--gold); }
 .preview { max-width: 100%; max-height: 320px; border-radius: 10px; margin-top: 0.7rem; }
@@ -429,6 +443,10 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 
 .bulk-thumb { width: 96px; height: 128px; border-radius: 10px; background: var(--paper); border: 1px solid var(--line); overflow: hidden; display: grid; place-items: center; }
 .bulk-thumb img { width: 100%; height: 100%; object-fit: cover; }
 @media (max-width: 480px) { .bulk-item { grid-template-columns: 72px 1fr; } .bulk-thumb { width: 72px; height: 96px; } }
+/* Voor- en achterkant onder elkaar (bulk en wachtrij) */
+.bulk-thumb.two { height: auto; overflow: visible; background: none; border: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.bulk-thumb.two img { height: 96px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); }
+@media (max-width: 480px) { .bulk-thumb.two img { height: 72px; } }
 
 /* ===== Meldingen, inventarisatie ============================================ */
 .bell { position: relative; }
@@ -500,7 +518,9 @@ a[href^="http"], code { overflow-wrap: anywhere; }
 .chat-send { min-height: 40px; width: 44px; padding: 0; justify-content: center; border-radius: 50%; }
 .chat-preview { position: relative; display: inline-block; margin: 0 0 0.3rem 0.5rem; }
 .chat-preview img { height: 72px; border-radius: 8px; border: 1px solid var(--line); }
-.chat-preview .icon-btn { position: absolute; top: -8px; right: -8px; background: var(--card); border: 1px solid var(--line); border-radius: 50%; width: 26px; height: 26px; min-height: 0; padding: 0; font-size: 0.8rem; color: var(--ink); }
+.chat-preview { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.chat-preview-item { position: relative; display: inline-block; }
+.chat-preview .chat-preview-item .icon-btn { position: absolute; top: -8px; right: -8px; background: var(--card); border: 1px solid var(--line); border-radius: 50%; width: 26px; height: 26px; min-height: 0; padding: 0; font-size: 0.8rem; color: var(--ink); }
 .typing { display: flex; gap: 4px; padding: 0.8rem 1rem; }
 .typing span { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; }
 .typing span:nth-child(2) { animation-delay: 0.2s; } .typing span:nth-child(3) { animation-delay: 0.4s; }

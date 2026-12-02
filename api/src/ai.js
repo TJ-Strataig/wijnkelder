@@ -365,12 +365,18 @@ function safeNum(v, min, max, int = false) {
 // POST /api/ai/recognize  { image: "data:image/jpeg;base64,..." , hint?: "..." }
 export async function recognize(req, env, { user }) {
   await rateLimit(env, `ai:${user.id}`, 60, 3600);
-  const body = await readJson(req, 12_000_000);
+  const body = await readJson(req, 23_000_000);
   const image = body.image;
   if (typeof image !== 'string' || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image)) {
     throw new HttpError(400, 'Stuur de foto als data-URL (JPEG, PNG of WebP).');
   }
   if (image.length > 11_000_000) throw new HttpError(413, 'Foto is te groot.');
+  // Optioneel: foto van het achteretiket (druiven, alcohol, inhoud, bottelaar staan vaak alleen achterop).
+  const backImage = body.back_image === undefined || body.back_image === null || body.back_image === '' ? null : body.back_image;
+  if (backImage !== null && (typeof backImage !== 'string' || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(backImage))) {
+    throw new HttpError(400, 'Stuur de foto van de achterkant als data-URL (JPEG, PNG of WebP).');
+  }
+  if (backImage && backImage.length > 11_000_000) throw new HttpError(413, 'Foto van de achterkant is te groot.');
   const hint = str(body.hint, { max: 300 });
   const rawCorrections = body.corrections;
   if (rawCorrections !== undefined && (!rawCorrections || typeof rawCorrections !== 'object' || Array.isArray(rawCorrections))) {
@@ -409,14 +415,15 @@ export async function recognize(req, env, { user }) {
     {
       role: 'user',
       content: [
-        { type: 'text', text: `${hint ? `Herken deze wijn. Extra aanwijzing: ${hint}` : 'Herken deze wijn en vul alle velden zo volledig mogelijk in.'}${correctionText}` },
+        { type: 'text', text: `${hint ? `Herken deze wijn. Extra aanwijzing: ${hint}` : 'Herken deze wijn en vul alle velden zo volledig mogelijk in.'}${backImage ? '\nFoto 1 is de voorkant (hoofdetiket), foto 2 de achterkant (achteretiket) van dezelfde fles. Gebruik beide: druiven, alcohol, inhoud, appellatie en bottelaar staan vaak alleen achterop.' : ''}${correctionText}` },
         { type: 'image_url', image_url: { url: image, detail: 'high' } },
+        ...(backImage ? [{ type: 'image_url', image_url: { url: backImage, detail: 'high' } }] : []),
       ],
     },
   ], { maxTokens: 1800 });
 
   const wine = { ...sanitizeRecognition(result), ...corrections };
-  await logActivity(env, user.id, 'ai.recognize', 'wine', null, { name: wine.name });
+  await logActivity(env, user.id, 'ai.recognize', 'wine', null, { name: wine.name, photos: backImage ? 2 : 1 });
   return json({ wine });
 }
 

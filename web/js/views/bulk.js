@@ -2,11 +2,12 @@
 //  • Direct beoordelen: foto's → herkenning → per fles controleren en goedkeuren (alles in deze sessie).
 //  • Later beoordelen: foto's + herkenning gaan naar de beoordelingswachtrij op de server; later (bijv. op de desktop)
 //    loop je ze door. Niets komt in de kelder zonder expliciete goedkeuring per fles.
-import { el, clear, field, input, select, checkbox, toast, confirmDialog, TYPE_LABELS, shrinkImage, wineTitle, money, fmtDateTime, recognitionCorrections } from '../util.js';
+import { el, clear, field, input, select, checkbox, toast, confirmDialog, TYPE_LABELS, wineTitle, money, fmtDateTime, recognitionCorrections } from '../util.js';
 import { api, photoUrl } from '../api.js';
 import { loadWines, invalidateWines } from '../data.js';
 import { destinationForm, duplicateDialog } from './wine.js';
 import { renderTabs } from '../tabs.js';
+import { labelPhotoPicker, recognizeLabel, loadStoredPhoto } from '../photos.js';
 
 const STATUS_LABEL = { wachten: 'In de wachtrij', herkennen: 'Herkennen…', uploaden: 'Opslaan in wachtrij…', controleren: 'Controleren', fout: 'Herkenning mislukt', goedgekeurd: 'Toegevoegd', overgeslagen: 'Overgeslagen', opgeslagen: 'In wachtrij voor later' };
 const STATUS_CLASS = { wachten: '', herkennen: 'warn', uploaden: 'warn', controleren: 'gold', fout: 'bad', goedgekeurd: 'ok', overgeslagen: '', opgeslagen: 'ok' };
@@ -72,8 +73,8 @@ function findDuplicate(existing, w) {
   return existing.find((x) => x.name.toLowerCase() === n && (x.producer || '').toLowerCase() === p && (x.vintage || null) === (w.vintage || null)) || null;
 }
 
-async function recognizeDataUrl(dataUrl, corrections) {
-  const r = await api.post('/api/ai/recognize', { image: dataUrl, corrections });
+async function recognizeDataUrl(dataUrl, backDataUrl, corrections) {
+  const r = await recognizeLabel(dataUrl, backDataUrl, corrections ? { corrections } : {});
   const wine = Object.fromEntries(Object.entries(r.wine).filter(([k, v]) => v !== null && v !== undefined && k !== 'confidence'));
   if (!wine.type) wine.type = 'rood';
   return { wine, confidence: r.wine.confidence };
@@ -97,7 +98,7 @@ export async function render(main, { query }) {
 
 // ---------------------------------------------------------------------------
 function uploadView(body, existing, { refreshCount }) {
-  body.append(el('p', { class: 'muted small', text: 'Kies of fotografeer meerdere etiketten tegelijk — van één of van verschillende wijnhuizen. De AI-sommelier herkent ze; jij controleert en keurt elke fles apart goed voordat hij in de kelder komt.' }));
+  body.append(el('p', { class: 'muted small', text: 'Fotografeer fles na fles: per fles de voorkant en eventueel de achterkant, en tik op "Fles toevoegen". De AI-sommelier herkent ze terwijl je verdergaat; jij controleert en keurt elke fles apart goed voordat hij in de kelder komt.' }));
 
   const batch = batchForm();
   const later = checkbox('Later beoordelen — zet alles in de beoordelingswachtrij, zodat je het straks (bijv. op de desktop) rustig kunt doorlopen');
@@ -107,19 +108,19 @@ function uploadView(body, existing, { refreshCount }) {
     batch.node,
     el('div', { style: { marginTop: '0.4rem', padding: '0.6rem', background: 'var(--paper)', borderRadius: '10px' } }, later.wrap)));
 
-  const fileInput = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
-  const camInput = el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true });
-  const drop = el('div', { class: 'dropzone', tabindex: 0, role: 'button' }, el('div', { style: { fontSize: '2rem' }, text: '📷📷📷' }), el('div', { text: 'Tik om meerdere foto\'s te kiezen' }), el('div', { class: 'muted small', text: 'Op de iPhone: selecteer in de fotobibliotheek alle etiketten die je zojuist hebt gefotografeerd.' }));
-  drop.addEventListener('click', () => fileInput.click());
-  drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });
-  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('active'); });
-  drop.addEventListener('dragleave', () => drop.classList.remove('active'));
-  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('active'); addFiles([...e.dataTransfer.files]); });
-  fileInput.addEventListener('change', () => { addFiles([...fileInput.files]); fileInput.value = ''; });
-  camInput.addEventListener('change', () => { addFiles([...camInput.files]); camInput.value = ''; });
-  body.append(el('div', { class: 'card' }, drop, fileInput, camInput, el('div', { class: 'row', style: { marginTop: '0.6rem' } },
-    el('button', { class: 'btn secondary', type: 'button', text: '📸 Foto maken en toevoegen', onClick: () => camInput.click() }),
-    el('span', { class: 'muted small', text: 'Herhaal dit per fles; de verwerking loopt intussen door.' }))));
+  const addBtn = el('button', { class: 'btn gold', type: 'button', text: '＋ Fles toevoegen', disabled: true });
+  const picker = labelPhotoPicker({ onChange: () => { addBtn.disabled = !picker.has('front'); } });
+  addBtn.addEventListener('click', () => {
+    const { front, back } = picker.current();
+    if (!front) return toast('Maak eerst een foto van de voorkant', 'error');
+    addBottle(front, back);
+    picker.reset(); addBtn.disabled = true;
+  });
+  body.append(el('div', { class: 'card' },
+    el('strong', { text: 'Volgende fles' }),
+    el('p', { class: 'muted small', style: { marginTop: '0.2rem' }, text: 'Voorkant verplicht, achterkant optioneel (helpt de AI). Herhaal dit per fles; de herkenning loopt intussen door.' }),
+    picker.node,
+    el('div', { class: 'row', style: { marginTop: '0.6rem', justifyContent: 'flex-end' } }, addBtn)));
 
   const progressText = el('span', { class: 'muted small' });
   const startBtn = el('button', { class: 'btn gold sm', type: 'button', text: 'Herkenning starten', hidden: true });
@@ -131,16 +132,19 @@ function uploadView(body, existing, { refreshCount }) {
   const items = []; let running = false;
   startBtn.addEventListener('click', runQueue);
 
-  function addFiles(files) {
-    const imgs = files.filter((f) => f.type.startsWith('image/'));
-    if (!imgs.length) return toast('Geen afbeeldingen gevonden', 'error');
-    for (const f of imgs) {
-      const item = { id: crypto.randomUUID(), file: f, status: 'wachten', deferred: later.input.checked };
-      items.push(item);
-      list.append(card(item));
-    }
-    toast(`${imgs.length} foto${imgs.length === 1 ? '' : "'s"} toegevoegd${later.input.checked ? ' — gaan naar de wachtrij' : ''}`, 'ok');
+  function addBottle(front, back) {
+    const item = { id: crypto.randomUUID(), front, back: back || null, status: 'wachten', deferred: later.input.checked };
+    items.push(item);
+    list.append(card(item));
+    toast(`Fles toegevoegd${back ? ' (voor- en achterkant)' : ''}${later.input.checked ? ' — gaat naar de wachtrij' : ''}`, 'ok');
     updateProgress(); runQueue();
+  }
+
+  // Foto's van een fles één keer uploaden (ook bij opnieuw proberen).
+  async function uploadKeys(it) {
+    if (!it.front.key) it.front.key = (await api.upload(it.front.blob)).key;
+    if (it.back && !it.back.key) it.back.key = (await api.upload(it.back.blob)).key;
+    return { label_image_key: it.front.key, back_image_key: it.back?.key || null };
   }
 
   async function runQueue() {
@@ -150,15 +154,13 @@ function uploadView(body, existing, { refreshCount }) {
         if (it.status !== 'wachten') continue;
         it.status = 'herkennen'; draw(it); updateProgress();
         try {
-          if (!it.dataUrl) { const s = await shrinkImage(it.file); it.dataUrl = s.dataUrl; it.blob = s.blob; }
           let wine = null, confidence = null, err = null;
-          try { ({ wine, confidence } = await recognizeDataUrl(it.dataUrl)); }
+          try { ({ wine, confidence } = await recognizeDataUrl(it.front.dataUrl, it.back?.dataUrl)); }
           catch (e) { if (e.status === 429 || e.status === 401) throw e; err = e.message; }
           it.wine = wine; it.confidence = confidence; it.error = err;
           if (it.deferred) {
             it.status = 'uploaden'; draw(it);
-            const up = await api.upload(it.blob);
-            await api.post('/api/intake', { label_image_key: up.key, batch_label: batch.label(), bottle: { ...batch.values(), quantity: 1 }, wine, confidence });
+            await api.post('/api/intake', { ...(await uploadKeys(it)), batch_label: batch.label(), bottle: { ...batch.values(), quantity: 1 }, wine, confidence });
             it.status = 'opgeslagen'; toQueueBtn.hidden = false; refreshCount();
           } else {
             it.duplicate = wine ? findDuplicate(existing, wine) : null;
@@ -184,15 +186,13 @@ function uploadView(body, existing, { refreshCount }) {
     if (c('goedgekeurd')) parts.push(`${c('goedgekeurd')} toegevoegd`);
     if (c('fout')) parts.push(`${c('fout')} mislukt`);
     if (c('overgeslagen')) parts.push(`${c('overgeslagen')} overgeslagen`);
-    progressText.textContent = items.length ? `${items.length} foto's · ${parts.join(' · ')}` : '';
+    progressText.textContent = items.length ? `${items.length} fles${items.length === 1 ? '' : 'sen'} · ${parts.join(' · ')}` : '';
   }
   function draw(it) { const old = list.querySelector(`[data-id="${it.id}"]`); const fresh = card(it); old ? old.replaceWith(fresh) : list.append(fresh); }
 
   function card(it) {
     const c = el('div', { class: 'card bulk-item', dataset: { id: it.id } });
-    const thumb = el('div', { class: 'bulk-thumb' });
-    if (it.dataUrl) thumb.append(el('img', { src: it.dataUrl, alt: '' }));
-    else { thumb.append(el('span', { class: 'muted small', text: '…' })); shrinkImage(it.file, 500, 0.7).then((s) => { clear(thumb); thumb.append(el('img', { src: s.dataUrl, alt: '' })); }).catch(() => {}); }
+    const thumb = el('div', { class: `bulk-thumb${it.back ? ' two' : ''}` }, el('img', { src: it.front.dataUrl, alt: 'Voorkant' }), it.back ? el('img', { src: it.back.dataUrl, alt: 'Achterkant' }) : null);
     const head = el('div', { class: 'row between' },
       el('div', { class: 'row' }, el('span', { class: `badge ${STATUS_CLASS[it.status]}`, text: STATUS_LABEL[it.status] }), it.confidence !== null && it.confidence !== undefined && it.status === 'controleren' ? el('span', { class: 'muted small', text: `zekerheid ${Math.round(it.confidence * 100)}%` }) : null),
       it.status === 'goedgekeurd' ? el('a', { class: 'small', href: `#/wijn/${it.savedId}`, text: 'Bekijken →' }) : null);
@@ -205,7 +205,7 @@ function uploadView(body, existing, { refreshCount }) {
       el('button', { class: 'btn ghost sm', type: 'button', text: 'Overslaan', onClick: () => { it.status = 'overgeslagen'; draw(it); updateProgress(); } })));
     else if (it.status === 'goedgekeurd') b.append(el('p', { class: 'small', text: `${wineTitle(it.wine)} · ${it.bottle.quantity} fles${it.bottle.quantity === 1 ? '' : 'sen'}${it.bottle.price ? ` · ${money(it.bottle.price)} p.st.` : ''}` }));
     else if (it.status === 'overgeslagen') b.append(el('button', { class: 'btn ghost sm', type: 'button', text: 'Toch beoordelen', onClick: () => { it.status = it.wine ? 'controleren' : 'wachten'; draw(it); runQueue(); } }));
-    else b.append(el('p', { class: 'muted small', text: it.file.name }));
+    else b.append(el('p', { class: 'muted small', text: it.back ? 'Voor- en achterkant' : 'Voorkant' }));
     c.append(thumb, b);
     return c;
   }
@@ -227,12 +227,7 @@ function uploadView(body, existing, { refreshCount }) {
       if (!Object.keys(corrections).length) return toast('Pas eerst het herkende type of een ander gegeven aan', 'error');
       setBusy(true);
       try {
-        if (!it.dataUrl) {
-          const resized = await shrinkImage(it.file);
-          it.dataUrl = resized.dataUrl;
-          it.blob = resized.blob;
-        }
-        const result = await recognizeDataUrl(it.dataUrl, corrections);
+        const result = await recognizeDataUrl(it.front.dataUrl, it.back?.dataUrl, corrections);
         it.wine = { ...result.wine, ...corrections };
         it.confidence = result.confidence;
         it.duplicate = findDuplicate(existing, it.wine);
@@ -248,8 +243,8 @@ function uploadView(body, existing, { refreshCount }) {
       setBusy(true); approveBtn.textContent = 'Toevoegen…';
       it.wine = w; it.bottle = bf.values(); const consumed = df.values() || undefined;
       try {
-        let labelKey = null; if (it.blob) { try { labelKey = (await api.upload(it.blob)).key; } catch { /* foto optioneel */ } }
-        const create = (extra = {}) => api.post('/api/wines', { ...w, label_image_key: labelKey, quantity: it.bottle.quantity, bottle: it.bottle, consumed, ...extra });
+        let keys = {}; try { keys = await uploadKeys(it); } catch { /* foto's optioneel */ }
+        const create = (extra = {}) => api.post('/api/wines', { ...w, ...keys, quantity: it.bottle.quantity, bottle: it.bottle, consumed, ...extra });
         let r;
         try { r = await create(); }
         catch (e) {
@@ -268,8 +263,7 @@ function uploadView(body, existing, { refreshCount }) {
       if (busy) return;
       setBusy(true);
       try {
-        const up = it.blob ? await api.upload(it.blob) : null;
-        await api.post('/api/intake', { label_image_key: up?.key || null, batch_label: batch.label(), bottle: bf.values(), wine: wf.values(), confidence: it.confidence });
+        await api.post('/api/intake', { ...(await uploadKeys(it)), batch_label: batch.label(), bottle: bf.values(), wine: wf.values(), confidence: it.confidence });
         it.status = 'opgeslagen'; toQueueBtn.hidden = false; refreshCount(); draw(it); updateProgress();
       } catch (e) { toast(e.message, 'error'); setBusy(false); }
     } });
@@ -277,7 +271,7 @@ function uploadView(body, existing, { refreshCount }) {
     return wrap;
   }
 
-  body.append(el('p', { class: 'muted small', style: { marginTop: '1.5rem' }, text: 'Tip: fotografeer bij goed licht recht van voren. Herkenning kost ongeveer een cent (Claude Haiku / GPT-4o mini) tot enkele centen (Sonnet) per foto; maximaal 60 per uur per persoon.' }));
+  body.append(el('p', { class: 'muted small', style: { marginTop: '1.5rem' }, text: 'Tip: fotografeer bij goed licht recht van voren. Herkenning kost ongeveer een cent (Claude Haiku / GPT-4o mini) tot enkele centen (Sonnet) per fles, met achterkant iets meer; maximaal 60 herkenningen per uur per persoon.' }));
 }
 
 // ---------------------------------------------------------------------------
@@ -301,7 +295,7 @@ async function queueView(body, existing, { refreshCount }) {
     const groups = new Map();
     for (const it of [...open, ...done]) { const k = it.batch_label || 'Zonder partij'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
     for (const [label, items] of groups) {
-      list.append(el('h2', {}, label, el('span', { class: 'muted small', style: { fontFamily: 'var(--font-sans)', fontWeight: 400 }, text: ` · ${items.length} foto's · ${items[0].created_by_name || ''} · ${fmtDateTime(items[items.length - 1].created_at)}` })));
+      list.append(el('h2', {}, label, el('span', { class: 'muted small', style: { fontFamily: 'var(--font-sans)', fontWeight: 400 }, text: ` · ${items.length} fles${items.length === 1 ? '' : 'sen'} · ${items[0].created_by_name || ''} · ${fmtDateTime(items[items.length - 1].created_at)}` })));
       for (const it of items) list.append(queueCard(it));
     }
   }
@@ -311,9 +305,9 @@ async function queueView(body, existing, { refreshCount }) {
     for (const it of items) {
       try {
         if (!it.label_image_url) continue;
-        const res = await fetch(photoUrl(it.label_image_url)); const blob = await res.blob();
-        const { dataUrl } = await shrinkImage(blob);
-        const { wine, confidence } = await recognizeDataUrl(dataUrl);
+        const front = await loadStoredPhoto(it.label_image_url);
+        const back = it.back_image_url ? await loadStoredPhoto(it.back_image_url) : null;
+        const { wine, confidence } = await recognizeDataUrl(front.dataUrl, back?.dataUrl);
         await api.patch(`/api/intake/${it.id}`, { wine, confidence, status: 'recognized', error: null });
       } catch (e) {
         await api.patch(`/api/intake/${it.id}`, { status: 'failed', error: e.message }).catch(() => {});
@@ -325,8 +319,9 @@ async function queueView(body, existing, { refreshCount }) {
 
   function queueCard(it) {
     const c = el('div', { class: 'card bulk-item' });
-    const thumb = el('div', { class: 'bulk-thumb' });
-    if (it.label_image_url) thumb.append(el('img', { src: photoUrl(it.label_image_url), alt: '', loading: 'lazy' }));
+    const thumb = el('div', { class: `bulk-thumb${it.back_image_url ? ' two' : ''}` });
+    if (it.label_image_url) thumb.append(el('img', { src: photoUrl(it.label_image_url), alt: 'Voorkant', loading: 'lazy' }));
+    if (it.back_image_url) thumb.append(el('img', { src: photoUrl(it.back_image_url), alt: 'Achterkant', loading: 'lazy' }));
     const head = el('div', { class: 'row between' },
       el('div', { class: 'row' }, el('span', { class: `badge ${Q_CLASS[it.status]}`, text: Q_LABEL[it.status] }), it.confidence !== null && it.confidence !== undefined && it.status === 'recognized' ? el('span', { class: 'muted small', text: `zekerheid ${Math.round(it.confidence * 100)}%` }) : null),
       it.status === 'approved' && it.approved_wine_id ? el('a', { class: 'small', href: `#/wijn/${it.approved_wine_id}`, text: 'Bekijken →' }) : null);
@@ -357,10 +352,9 @@ async function queueView(body, existing, { refreshCount }) {
       retryBtn.disabled = true;
       try {
         if (!it.label_image_url) throw new Error('De etiketfoto ontbreekt; herken de wijn opnieuw met een foto.');
-        const response = await fetch(photoUrl(it.label_image_url));
-        if (!response.ok) throw new Error(`Etiketfoto ophalen mislukt (${response.status}).`);
-        const { dataUrl } = await shrinkImage(await response.blob());
-        const result = await recognizeDataUrl(dataUrl, corrections);
+        const front = await loadStoredPhoto(it.label_image_url);
+        const back = it.back_image_url ? await loadStoredPhoto(it.back_image_url) : null;
+        const result = await recognizeDataUrl(front.dataUrl, back?.dataUrl, corrections);
         await api.patch(`/api/intake/${it.id}`, { wine: { ...result.wine, ...corrections }, confidence: result.confidence, status: 'recognized', error: null });
         toast('Wijn opnieuw herkend met je correcties', 'ok');
         await load(); refreshCount();

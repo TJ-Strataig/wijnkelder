@@ -4,7 +4,6 @@ import { api, photoUrl } from '../api.js';
 import { invalidateWines } from '../data.js';
 import { dishesForWine } from '../pairings.js';
 import { producerPanel } from './producers.js';
-import { scanBarcode } from '../barcode.js';
 import { WIJNNOTITIES_URL } from '../../config.js';
 
 // Proefnotities maak je in Wijnnotities; deze link opent daar de wijn uit de kelder.
@@ -39,14 +38,17 @@ export async function render(main, { params, navigate }) {
       el('a', { href: '#/kelder', class: 'muted small', text: '← Terug naar de kelder' }),
       el('div', { class: 'row' },
         el('button', { class: 'btn ghost sm', type: 'button', text: w.favorite ? '★ Favoriet' : '☆ Favoriet', onClick: async () => { await api.post(`/api/wines/${w.id}/favorite`, { favorite: !w.favorite }); reload(); } }),
-        el('button', { class: 'btn ghost sm', type: 'button', text: w.barcode ? '▥' : '▥ Code koppelen', title: 'Streepjescode scannen en aan deze wijn koppelen', onClick: async () => { try { const code = await scanBarcode(); if (!code) return; await api.put(`/api/wines/${w.id}/barcode`, { barcode: code }); toast('Streepjescode gekoppeld', 'ok'); reload(); } catch (e) { toast(e.message, 'error'); } } }),
         el('a', { class: 'btn secondary sm', href: `#/wijn/${w.id}/bewerken`, text: '✎ Bewerken' }))));
 
     // Hero
     const hero = el('div', { class: 'detail-hero', style: { marginTop: '0.8rem' } });
-    const img = w.label_image_url
-      ? el('img', { class: 'label-img', src: photoUrl(w.label_image_url), alt: `Etiket van ${w.name}` })
+    const front = w.label_image_url
+      ? el('img', { class: 'label-img', src: photoUrl(w.label_image_url), alt: `Voorkant van ${w.name}`, title: 'Voorkant' })
       : el('div', { class: 'label-img', style: { display: 'grid', placeItems: 'center', fontSize: '4rem' }, text: TYPE_ICONS[w.type] || '🍇' });
+    // Voor- en achterkant naast elkaar (achterkant alleen als die er is).
+    const img = w.back_image_url
+      ? el('div', { class: 'wine-photos' }, front, el('img', { class: 'label-img', src: photoUrl(w.back_image_url), alt: `Achterkant van ${w.name}`, title: 'Achterkant' }))
+      : front;
     const info = el('div', { class: 'stack' });
     info.append(el('h1', { text: w.name + (w.vintage ? ` ${w.vintage}` : ' (non-vintage)') }));
     if (w.producer) info.append(el('div', { class: 'muted', style: { fontSize: '1.05rem' }, text: w.producer }));
@@ -67,7 +69,6 @@ export async function render(main, { params, navigate }) {
     add('Stijl', [w.sweetness, w.body && `${w.body} van body`, w.tannin && `tannine ${w.tannin}`, w.acidity && `zuren ${w.acidity}`].filter(Boolean).join(' · '));
     add('Serveren', [w.serving_temp, w.decant_minutes ? `${w.decant_minutes} min decanteren` : null].filter(Boolean).join(' · '));
     add('Locatie', w.locations);
-    add('Streepjescode', w.barcode);
     const priceInfo = [];
     const paid = inCellar.filter((b) => b.price !== null && !b.gifted).map((b) => b.price);
     if (paid.length) priceInfo.push(`betaald gem. ${money(paid.reduce((a, b) => a + b, 0) / paid.length)}`);
