@@ -142,3 +142,8 @@ Opnieuw gecontroleerd en in orde bevonden: router/autorisatie, WebAuthn-flow, SQ
 
 - De AI-sleutel uit de app (Instellingen → AI-sommelier) wordt alleen naar het vaste, officiële adres van de aanbieder gestuurd (`https://api.anthropic.com`). Een eigen API-adres kan via de app niet worden ingesteld; een eerder opgeslagen adres wordt genegeerd en bij de volgende keer opslaan verwijderd en in het activiteitenlog vermeld. Zo kan ook een gestolen beheersessie de opgeslagen sleutel niet naar een ander adres laten sturen.
 - `AI_BASE_URL` in de Worker-configuratie geldt alleen voor de optionele terugvalsleutel `AI_API_KEY` en is alleen via een publicatie te wijzigen.
+
+## Clickjacking
+
+GitHub Pages kan geen `X-Frame-Options`- of CSP-header meesturen, en `frame-ancestors` in een `<meta>`-tag wordt door browsers genegeerd. Daarom draait `web/js/frame-guard.js` als eerste script in `<head>`. Is de app in een frame van een andere pagina geladen, dan wordt niets getoond (`html.framed`) en tekent de app niets. Daarna probeert het script de app als hoofdvenster te openen; browsers kunnen dat zonder klik van de gebruiker blokkeren, en dan blijft het frame leeg. Dit werkt ook in een frame met sandbox zonder navigatie naar het hoofdvenster.
+
