@@ -1,0 +1,241 @@
+// Koppeling met de app Wijnnotities.
+//
+// Werkwijze (vergelijkbaar met "inloggen met …", OAuth 2.0 authorization code + PKCE):
+// 1. Wijnnotities stuurt het lid naar de wijnkelder-webapp (#/koppelen). Daar logt het lid in met de eigen passkey
+//    en bevestigt de koppeling; de webapp vraagt via POST /api/links/authorize een eenmalige code op.
+// 2. De Wijnnotities-server wisselt die code (2 minuten geldig, eenmalig, met PKCE-verifier en vast terugkeeradres)
+//    via POST /api/links/token in voor een toegangssleutel.
+// 3. Met die sleutel kan Wijnnotities uitsluitend de routes onder /api/link/ gebruiken: de kelderlijst lezen
+//    (zonder prijzen en locaties), etiketfoto's ophalen, de eigen oude proefnotities exporteren en flessen naar de
+//    historie verplaatsen. De sleutel werkt niet als gewone sessie, is intrekbaar en stopt zodra het lid is
+//    uitgeschakeld of verwijderd. Alleen de SHA-256-hash wordt bewaard.
+import {
+  HttpError, json, readJson, uuid, randomToken, sha256Hex, b64url, nowIso, plusIso, str, oneOf, isoDate,
+  rateLimit, clientIp, logActivity, BOTTLE_REMOVE_REASONS,
+} from './util.js';
+
+const CLIENTS = { wijnnotities: { name: 'Wijnnotities', redirectEnv: 'WIJNNOTITIES_REDIRECT' } };
+const CODE_TTL_MS = 2 * 60 * 1000;
+const TOKEN_TTL_MS = 365 * 24 * 3600 * 1000;
+const TOKEN_PREFIX = 'wkl_';
+const TOKEN_RE = /^Bearer\s+(wkl_[A-Za-z0-9_-]{43})$/;
+const B64URL = (min, max) => new RegExp(`^[A-Za-z0-9_-]{${min},${max}}$`);
+const MAX_CONSUME = 50;
+
+function client(env, id) {
+  const c = Object.hasOwn(CLIENTS, id) ? CLIENTS[id] : null;
+  if (!c) throw new HttpError(400, 'Onbekende app.');
+  const redirect = String(env[c.redirectEnv] || '').trim();
+  if (!redirect.startsWith('https://')) throw new HttpError(503, `De koppeling met ${c.name} is niet ingesteld.`);
+  return { ...c, id, redirect };
+}
+
+async function sha256B64url(text) {
+  return b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))));
+}
+
+// ---- stap 1: ingelogd lid geeft toestemming (vanuit de wijnkelder-webapp) ----------------------------------
+
+export async function authorize(req, env, { user }) {
+  const body = await readJson(req, 5000);
+  const c = client(env, body.client);
+  if (body.redirect_uri !== c.redirect) throw new HttpError(400, 'Ongeldig terugkeeradres.');
+  if (typeof body.state !== 'string' || !B64URL(16, 200).test(body.state)) throw new HttpError(400, 'Ongeldige koppelaanvraag (state).');
+  if (body.code_challenge_method !== 'S256' || typeof body.code_challenge !== 'string' || !B64URL(43, 43).test(body.code_challenge)) {
+    throw new HttpError(400, 'Ongeldige koppelaanvraag (PKCE).');
+  }
+  await rateLimit(env, `link-authorize:${user.id}`, 20, 3600);
+  const code = randomToken(32);
+  await env.DB.prepare('DELETE FROM app_link_codes WHERE expires_at < ?').bind(nowIso()).run();
+  await env.DB.prepare(
+    'INSERT INTO app_link_codes (code_hash, user_id, client, redirect_uri, code_challenge, expires_at) VALUES (?, ?, ?, ?, ?, ?)'
+  ).bind(await sha256Hex(code), user.id, c.id, c.redirect, body.code_challenge, plusIso(CODE_TTL_MS)).run();
+  const params = new URLSearchParams({ code, state: body.state });
+  return json({ redirect_url: `${c.redirect}${c.redirect.includes('?') ? '&' : '?'}${params}` });
+}
+
+// ---- stap 2: de server van de app wisselt de code in (server-naar-server, zonder sessie) -------------------
+
+export async function token(req, env) {
+  await rateLimit(env, `link-token:${clientIp(req)}`, 30, 600);
+  const body = await readJson(req, 5000);
+  const c = client(env, body.client);
+  const invalid = () => new HttpError(400, 'Ongeldige of verlopen koppelcode.');
+  if (typeof body.code !== 'string' || !B64URL(43, 43).test(body.code)) throw invalid();
+  if (typeof body.code_verifier !== 'string' || !B64URL(43, 128).test(body.code_verifier)) throw invalid();
+  // Eenmalig: de code wordt in dezelfde stap opgehaald én verwijderd.
+  const row = await env.DB.prepare('DELETE FROM app_link_codes WHERE code_hash = ? RETURNING *').bind(await sha256Hex(body.code)).first();
+  if (!row || row.expires_at < nowIso() || row.client !== c.id || row.redirect_uri !== body.redirect_uri || row.redirect_uri !== c.redirect) throw invalid();
+  if ((await sha256B64url(body.code_verifier)) !== row.code_challenge) throw invalid();
+  const u = await env.DB.prepare('SELECT id, name, disabled FROM users WHERE id = ?').bind(row.user_id).first();
+  if (!u || u.disabled) throw invalid();
+  const accessToken = TOKEN_PREFIX + randomToken(32);
+  const id = uuid();
+  const expiresAt = plusIso(TOKEN_TTL_MS);
+  await env.DB.prepare('INSERT INTO app_links (id, user_id, client, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, u.id, c.id, await sha256Hex(accessToken), expiresAt).run();
+  await logActivity(env, u.id, 'link.created', 'app_link', id, { app: c.name });
+  return json({ access_token: accessToken, token_type: 'Bearer', expires_at: expiresAt, user: { id: u.id, name: u.name } });
+}
+
+// ---- beheer door het lid zelf ------------------------------------------------------------------------------
+
+export async function listLinks(req, env, { user }) {
+  const rows = (await env.DB.prepare(
+    `SELECT id, client, created_at, last_used_at, expires_at FROM app_links
+     WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC`
+  ).bind(user.id, nowIso()).all()).results;
+  return json({ links: rows.map((r) => ({ ...r, app: CLIENTS[r.client]?.name || r.client })) });
+}
+
+export async function revokeLink(req, env, { user, params }) {
+  const res = await env.DB.prepare('UPDATE app_links SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL')
+    .bind(nowIso(), params.id, user.id).run();
+  if (!res.meta.changes) throw new HttpError(404, 'Koppeling niet gevonden.');
+  await logActivity(env, user.id, 'link.revoked', 'app_link', params.id);
+  return json({ ok: true });
+}
+
+// ---- authenticatie met een koppelsleutel (alleen voor /api/link/*) -----------------------------------------
+
+export async function authenticateLink(env, req) {
+  const m = (req.headers.get('Authorization') || '').match(TOKEN_RE);
+  if (!m) return null;
+  const hash = await sha256Hex(m[1]);
+  const row = await env.DB.prepare(
+    `SELECT l.id AS link_id, l.client, l.expires_at, l.revoked_at, l.last_used_at, u.id, u.name, u.role, u.disabled
+     FROM app_links l JOIN users u ON u.id = l.user_id WHERE l.token_hash = ?`
+  ).bind(hash).first();
+  if (!row || row.revoked_at || row.disabled || row.expires_at < nowIso()) return null;
+  if (!row.last_used_at || Date.now() - Date.parse(row.last_used_at) > 3600 * 1000) {
+    await env.DB.prepare('UPDATE app_links SET last_used_at = ? WHERE id = ?').bind(nowIso(), row.link_id).run();
+  }
+  return { id: row.id, name: row.name, role: row.role, linkId: row.link_id, client: row.client };
+}
+
+// ---- koppel-API -------------------------------------------------------------------------------------------
+
+// Alleen wat een proefnotitie-app nodig heeft: geen prijzen, locaties, notities of geschatte waarde.
+const LINK_WINE_SQL = `SELECT w.id, w.name, w.producer, w.vintage, w.type, w.country, w.region, w.appellation, w.grapes, w.alcohol,
+    w.volume_ml, w.drink_from, w.drink_until, w.description, w.label_image_key,
+    (SELECT COUNT(*) FROM bottles b WHERE b.wine_id = w.id AND b.status = 'in_cellar') AS bottles_in_cellar
+  FROM wines w`;
+
+function toLinkWine(w) {
+  let grapes = [];
+  try { grapes = JSON.parse(w.grapes || '[]'); } catch { grapes = []; }
+  const ext = w.label_image_key ? w.label_image_key.split('.').pop() : null;
+  return {
+    id: w.id, name: w.name, producer: w.producer, vintage: w.vintage, type: w.type, country: w.country, region: w.region,
+    appellation: w.appellation, grapes: Array.isArray(grapes) ? grapes : [], alcohol: w.alcohol, volume_ml: w.volume_ml,
+    drink_from: w.drink_from, drink_until: w.drink_until, description: w.description,
+    bottles_in_cellar: w.bottles_in_cellar, photo: ext ? { type: ext } : null,
+  };
+}
+
+async function linkWineById(env, id) {
+  const w = await env.DB.prepare(`${LINK_WINE_SQL} WHERE w.id = ?`).bind(String(id)).first();
+  if (!w) throw new HttpError(404, 'Wijn niet gevonden.');
+  return w;
+}
+
+export async function linkMe(req, env, { user }) {
+  return json({ user: { id: user.id, name: user.name } });
+}
+
+export async function linkWines(req, env) {
+  const rows = (await env.DB.prepare(
+    `${LINK_WINE_SQL} WHERE EXISTS (SELECT 1 FROM bottles b WHERE b.wine_id = w.id AND b.status = 'in_cellar')
+     ORDER BY COALESCE(w.producer, ''), w.name, w.vintage`
+  ).all()).results;
+  return json({ wines: rows.map(toLinkWine) });
+}
+
+export async function linkWineDetail(req, env, { params }) {
+  return json({ wine: toLinkWine(await linkWineById(env, params.id)) });
+}
+
+export async function linkPhoto(req, env, { params }) {
+  const w = await linkWineById(env, params.id);
+  if (!w.label_image_key) throw new HttpError(404, 'Deze wijn heeft geen foto.');
+  const obj = await env.FOTOS.get(w.label_image_key);
+  if (!obj) throw new HttpError(404, 'Foto niet gevonden.');
+  return new Response(obj.body, {
+    headers: {
+      'Content-Type': obj.httpMetadata?.contentType || 'application/octet-stream',
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'",
+    },
+  });
+}
+
+export async function linkBottles(req, env, { params }) {
+  await linkWineById(env, params.id);
+  const rows = (await env.DB.prepare(
+    `SELECT b.id, b.size_ml, b.purchase_date, b.gifted, b.location, s.name AS slot_name, r.name AS rack_name, l.name AS location_name
+     FROM bottles b LEFT JOIN slots s ON s.id = b.slot_id LEFT JOIN racks r ON r.id = s.rack_id LEFT JOIN cellar_locations l ON l.id = r.location_id
+     WHERE b.wine_id = ? AND b.status = 'in_cellar' ORDER BY COALESCE(b.purchase_date, b.added_at), b.added_at`
+  ).bind(params.id).all()).results;
+  return json({
+    bottles: rows.map((b) => ({
+      id: b.id, size_ml: b.size_ml, purchase_date: b.purchase_date, gifted: !!b.gifted,
+      location: [b.location_name, b.rack_name, b.slot_name].filter(Boolean).join(' · ') || b.location || null,
+    })),
+  });
+}
+
+// Eén of meer flessen van deze wijn naar de historie: alles of niets.
+export async function linkConsume(req, env, { user, params }) {
+  const w = await linkWineById(env, params.id);
+  const body = await readJson(req, 10_000);
+  const ids = Array.isArray(body.bottle_ids) ? [...new Set(body.bottle_ids.map(String))] : [];
+  if (!ids.length || ids.length > MAX_CONSUME || ids.some((id) => !/^[0-9a-f-]{36}$/.test(id))) {
+    throw new HttpError(400, `Kies 1 tot ${MAX_CONSUME} flessen.`);
+  }
+  const reason = oneOf(body.reason, BOTTLE_REMOVE_REASONS, { name: 'Reden' }) || 'consumed';
+  const date = isoDate(body.date, { name: 'Datum' }) || nowIso().slice(0, 10);
+  const note = str(body.note, { max: 1000 });
+  const marks = ids.map(() => '?').join(', ');
+  // De telling in de WHERE is een niet-gecorreleerde subquery: SQLite berekent die één keer, vóór de eerste wijziging.
+  // Staat ook maar één gekozen fles niet (meer) in de kelder, dan wordt er niets gewijzigd.
+  const res = await env.DB.prepare(
+    `UPDATE bottles SET status = ?, removed_by = ?, removed_at = ?, removed_reason = ?, removed_note = ?
+     WHERE wine_id = ? AND status = 'in_cellar' AND id IN (${marks})
+       AND (SELECT COUNT(*) FROM bottles WHERE wine_id = ? AND status = 'in_cellar' AND id IN (${marks})) = ?`
+  ).bind(reason, user.id, date, reason, note, w.id, ...ids, w.id, ...ids, ids.length).run();
+  if (res.meta.changes !== ids.length) throw new HttpError(409, 'Een of meer flessen staan niet (meer) in de kelder. Vernieuw de lijst.');
+  await env.DB.prepare('UPDATE wines SET updated_at = ? WHERE id = ?').bind(nowIso(), w.id).run();
+  await logActivity(env, user.id, 'bottle.removed', 'wine', w.id, { name: w.name, reason, quantity: ids.length, via: 'Wijnnotities' });
+  const left = (await env.DB.prepare("SELECT COUNT(*) AS n FROM bottles WHERE wine_id = ? AND status = 'in_cellar'").bind(w.id).first()).n;
+  return json({ moved: ids.length, bottles_in_cellar: left });
+}
+
+// Eigen proefnotities uit de wijnkelder, om eenmalig over te zetten naar Wijnnotities.
+export async function linkTastings(req, env, { user }) {
+  const tastings = (await env.DB.prepare(
+    `SELECT id, wine_id, bottle_id, tasted_at, rating, appearance, nose, palate, finish, notes, occasion, paired_with, would_buy_again, created_at
+     FROM tasting_notes WHERE user_id = ? ORDER BY tasted_at, created_at`
+  ).bind(user.id).all()).results;
+  const wineIds = [...new Set(tastings.map((t) => t.wine_id))];
+  const wines = [];
+  for (let i = 0; i < wineIds.length; i += 50) {
+    const chunk = wineIds.slice(i, i + 50);
+    wines.push(...(await env.DB.prepare(`${LINK_WINE_SQL} WHERE w.id IN (${chunk.map(() => '?').join(', ')})`).bind(...chunk).all()).results);
+  }
+  return json({
+    tastings: tastings.map((t) => ({ ...t, would_buy_again: t.would_buy_again === null ? null : !!t.would_buy_again })),
+    wines: wines.map(toLinkWine),
+  });
+}
+
+// De app trekt zijn eigen sleutel in (bij ontkoppelen in Wijnnotities).
+export async function linkRevokeSelf(req, env, { user }) {
+  await env.DB.prepare('UPDATE app_links SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').bind(nowIso(), user.linkId).run();
+  await logActivity(env, user.id, 'link.revoked', 'app_link', user.linkId, { by: 'app' });
+  return json({ ok: true });
+}
+
+export function removedTastingEndpoint() {
+  throw new HttpError(410, 'Proefnotities maak je voortaan in Wijnnotities.');
+}

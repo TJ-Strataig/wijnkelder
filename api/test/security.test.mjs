@@ -113,22 +113,26 @@ test('invoervalidatie: SQL-injectie in velden is onschadelijk, ongeldige types g
   assert.equal((await call(worker, env, "/api/wines/'%20OR%201=1--", { token: u.token })).status, 404);
 });
 
-test('fles verwijderen behoudt historie; wijn met historie kan niet hard verwijderd worden; member mag geen andermans proefnotitie wissen', async () => {
+test('fles verwijderen behoudt historie; wijn met historie kan niet hard verwijderd worden; geen nieuwe proefnotities; member mag geen andermans proefnotitie wissen', async () => {
   const env = makeEnv();
   const a = await seedUser(env);
   const m = await seedUser(env, { name: 'Lid', role: 'member' });
   const w = (await call(worker, env, '/api/wines', { method: 'POST', token: a.token, body: { name: 'Test', type: 'rood', quantity: 1 } })).json;
   const bid = w.bottles[0].id;
   assert.equal((await call(worker, env, `/api/wines/${w.wine.id}/bottles/${bid}/remove`, { method: 'POST', token: m.token, body: { reason: 'hacked' } })).status, 400);
-  const rm = await call(worker, env, `/api/wines/${w.wine.id}/bottles/${bid}/remove`, { method: 'POST', token: m.token, body: { reason: 'consumed', tasting: { rating: 90, notes: 'lekker' } } });
+  const rm = await call(worker, env, `/api/wines/${w.wine.id}/bottles/${bid}/remove`, { method: 'POST', token: m.token, body: { reason: 'consumed', note: 'lekker' } });
   assert.equal(rm.status, 200);
   assert.equal(rm.json.bottles[0].status, 'consumed');
-  assert.equal(rm.json.tastings.length, 1);
+  assert.equal(rm.json.tastings.length, 0);
   assert.equal((await call(worker, env, `/api/wines/${w.wine.id}`, { method: 'DELETE', token: a.token })).status, 409);
-  // admin schrijft notitie; lid mag die niet verwijderen
-  const t = await call(worker, env, `/api/wines/${w.wine.id}/tastings`, { method: 'POST', token: a.token, body: { rating: 80 } });
-  assert.equal((await call(worker, env, `/api/wines/${w.wine.id}/tastings/${t.json.id}`, { method: 'DELETE', token: m.token })).status, 403);
-  assert.equal((await call(worker, env, `/api/wines/${w.wine.id}/tastings/${t.json.id}`, { method: 'DELETE', token: a.token })).status, 200);
+  // nieuwe proefnotities maak je in Wijnnotities
+  const created = await call(worker, env, `/api/wines/${w.wine.id}/tastings`, { method: 'POST', token: a.token, body: { rating: 80 } });
+  assert.equal(created.status, 410); assert.match(created.json.error, /Wijnnotities/);
+  // bestaande notitie van de beheerder: lid mag die niet verwijderen, de beheerder wel
+  const tid = crypto.randomUUID();
+  await env.DB.prepare('INSERT INTO tasting_notes (id, wine_id, user_id, tasted_at, rating) VALUES (?, ?, ?, ?, ?)').bind(tid, w.wine.id, a.id, '2026-01-01', 80).run();
+  assert.equal((await call(worker, env, `/api/wines/${w.wine.id}/tastings/${tid}`, { method: 'DELETE', token: m.token })).status, 403);
+  assert.equal((await call(worker, env, `/api/wines/${w.wine.id}/tastings/${tid}`, { method: 'DELETE', token: a.token })).status, 200);
 });
 
 test('foto: alleen afbeeldingen, sleutelvalidatie, ondertekende link verplicht en verloopt', async () => {

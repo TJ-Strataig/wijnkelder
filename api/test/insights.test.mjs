@@ -8,13 +8,14 @@ async function seedCellar(env, tije, angela) {
   const a = (await mk({ name: 'Crianza', producer: 'Muga', type: 'rood', vintage: 2020, grapes: ['Tempranillo'], country: 'Spanje', region: 'Rioja', quantity: 6, bottle: { price: 12 }, drink_from: 2023, drink_until: 2028, peak_from: 2026, peak_until: 2027 })).json;
   const b = (await mk({ name: 'Grand Cru', producer: 'Leflaive', type: 'wit', vintage: 2018, grapes: ['Chardonnay'], country: 'Frankrijk', region: 'Bourgogne', quantity: 1, bottle: { price: 180 }, drink_from: 2024, drink_until: 2032 })).json;
   const c = (await mk({ name: 'Prosecco', producer: 'Nino Franco', type: 'mousserend', vintage: null, grapes: ['Glera'], country: 'Italië', region: 'Veneto', quantity: 3, bottle: { price: 14, gifted: true, gifted_from: 'Oma' } })).json;
-  // proefnotities: Tije houdt van Rioja, Angela van Bourgogne
-  await call(worker, env, `/api/wines/${a.wine.id}/tastings`, { method: 'POST', token: tije.token, body: { rating: 90, tasted_at: '2026-03-01', occasion: 'Zondag' } });
-  await call(worker, env, `/api/wines/${a.wine.id}/tastings`, { method: 'POST', token: tije.token, body: { rating: 88, tasted_at: '2026-05-01' } });
-  await call(worker, env, `/api/wines/${a.wine.id}/tastings`, { method: 'POST', token: angela.token, body: { rating: 76, tasted_at: '2026-03-01' } });
-  await call(worker, env, `/api/wines/${a.wine.id}/tastings`, { method: 'POST', token: angela.token, body: { rating: 78, tasted_at: '2026-05-01' } });
-  await call(worker, env, `/api/wines/${b.wine.id}/tastings`, { method: 'POST', token: angela.token, body: { rating: 95, tasted_at: '2026-06-01' } });
-  await call(worker, env, `/api/wines/${b.wine.id}/tastings`, { method: 'POST', token: tije.token, body: { rating: 92, tasted_at: '2026-06-01' } });
+  // Bestaande proefnotities (van vóór Wijnnotities; nieuwe maak je niet meer via de API): Tije houdt van Rioja, Angela van Bourgogne
+  const tasting = (wineId, user, rating, tasted_at, occasion = null) => env.DB.prepare('INSERT INTO tasting_notes (id, wine_id, user_id, tasted_at, rating, occasion) VALUES (?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), wineId, user.id, tasted_at, rating, occasion).run();
+  await tasting(a.wine.id, tije, 90, '2026-03-01', 'Zondag');
+  await tasting(a.wine.id, tije, 88, '2026-05-01');
+  await tasting(a.wine.id, angela, 76, '2026-03-01');
+  await tasting(a.wine.id, angela, 78, '2026-05-01');
+  await tasting(b.wine.id, angela, 95, '2026-06-01');
+  await tasting(b.wine.id, tije, 92, '2026-06-01');
   // een paar flessen drinken in 2026
   const rio = (await call(worker, env, `/api/wines/${a.wine.id}`, { token: tije.token })).json.bottles;
   await call(worker, env, `/api/wines/${a.wine.id}/bottles/${rio[0].id}/remove`, { method: 'POST', token: tije.token, body: { reason: 'consumed', date: '2026-03-01' } });

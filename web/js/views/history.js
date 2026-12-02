@@ -1,13 +1,15 @@
-// Historie: alle flessen die de kelder hebben verlaten, alle proefnotities en het activiteitenlogboek.
+// Historie: alle flessen die de kelder hebben verlaten, eerdere proefnotities (nieuwe maak je in Wijnnotities) en het activiteitenlogboek.
 import { el, clear, select, typeLabel, TYPE_ICONS, stars, money, fmtDate, fmtDateTime, REMOVE_REASONS } from '../util.js';
 import { api, photoUrl } from '../api.js';
-import { tastingNote } from './wine.js';
+import { tastingNote, wijnnotitiesLink } from './wine.js';
+import { WIJNNOTITIES_URL } from '../../config.js';
 
 const ACTION_LABELS = {
   'wine.created': 'voegde een wijn toe', 'wine.updated': 'bewerkte een wijn', 'wine.deleted': 'verwijderde een wijn', 'bottles.added': 'voegde flessen toe',
   'bottle.removed': 'haalde een fles uit de kelder', 'bottle.restored': 'zette een fles terug', 'tasting.added': 'schreef een proefnotitie', 'user.registered': 'werd lid van het huishouden',
   'user.login': 'logde in', 'invite.created': 'maakte een uitnodiging', 'invite.revoked': 'trok een uitnodiging in', 'user.updated': 'wijzigde een gebruiker', 'user.removed': 'verwijderde een gebruiker',
   'passkey.added': 'voegde een passkey toe', 'passkey.removed': 'verwijderde een passkey', 'ai.recognize': 'liet een etiket herkennen', 'ai.price': 'haalde een prijsindicatie op', 'ai.settings': 'wijzigde de AI-instellingen', 'producer.profiled': 'vroeg een wijnhuisprofiel op', 'wine.created_consumed': 'voegde een al gedronken wijn toe aan de historie', 'bottles.added_consumed': 'voegde een gedronken fles toe aan de historie', 'chat.message': 'sprak met de Sommelier', 'chat.offtopic': 'kreeg een niet-wijnvraag geweigerd door de Sommelier', 'inventory.finished': 'rondde een inventarisatie af', 'ai.restaurant': 'liet een wijnkaart lezen', 'intake.added': 'zette een foto in de beoordelingswachtrij', 'intake.approved': 'keurde een fles uit de wachtrij goed', 'intake.removed': 'verwijderde een item uit de wachtrij', 'intake.cleanup': 'ruimde de wachtrij op', 'wine.located': 'plaatste een wijn op de kaart',
+  'link.created': 'koppelde Wijnnotities aan de wijnkelder', 'link.revoked': 'trok een koppeling met Wijnnotities in',
 };
 
 export async function render(main) {
@@ -56,7 +58,8 @@ async function renderBottles(body, hist) {
         el('div', {},
           el('a', { href: `#/wijn/${b.wine_id}`, style: { fontWeight: 600, textDecoration: 'none', color: 'inherit' }, text: `${b.producer ? b.producer + ' · ' : ''}${b.name}${b.vintage ? ' ' + b.vintage : ''}` }),
           el('div', { class: 'small muted', text: [typeLabel(b.type), b.region || b.country, b.gifted ? '🎁 gekregen' : money(b.price)].filter(Boolean).join(' · ') }),
-          el('div', { class: 'small', text: `${REMOVE_REASONS[b.status] || b.status} op ${fmtDate(b.removed_at)}${b.removed_by_name ? ` door ${b.removed_by_name}` : ''}${b.removed_note ? ` — ${b.removed_note}` : ''}` })),
+          el('div', { class: 'small', text: `${REMOVE_REASONS[b.status] || b.status} op ${fmtDate(b.removed_at)}${b.removed_by_name ? ` door ${b.removed_by_name}` : ''}${b.removed_note ? ` — ${b.removed_note}` : ''}` }),
+          b.status === 'consumed' ? el('div', { class: 'small' }, wijnnotitiesLink(b.wine_id, '📝 Proefnotitie in Wijnnotities ↗', '')) : null),
         b.rating ? el('span', { class: 'stars', title: `${b.rating}/100`, text: stars(b.rating) }) : el('span')));
     }
     if (!rows.length) list.append(el('p', { class: 'muted center', text: 'Niets gevonden.' }));
@@ -67,7 +70,10 @@ async function renderBottles(body, hist) {
 
 async function renderTastings(body) {
   const { tastings } = await api.get('/api/tastings');
-  if (!tastings.length) return body.append(el('div', { class: 'empty' }, el('div', { class: 'big', text: '📝' }), el('p', { text: 'Nog geen proefnotities.' })));
+  body.append(el('div', { class: 'card' },
+    el('p', { style: { marginTop: 0 }, text: 'Nieuwe proefnotities maak je in Wijnnotities. Hieronder staan de proefnotities die eerder in de wijnkelder zijn gemaakt. Je zet je eigen notities over in Wijnnotities via Profiel → Proefnotities uit de wijnkelder overzetten.' }),
+    el('a', { class: 'btn secondary sm', href: WIJNNOTITIES_URL, target: '_blank', rel: 'noopener', text: 'Wijnnotities openen ↗' })));
+  if (!tastings.length) return body.append(el('div', { class: 'empty' }, el('div', { class: 'big', text: '📝' }), el('p', { text: 'Geen eerdere proefnotities in de wijnkelder.' })));
   const card = el('div', { class: 'card stack' });
   for (const t of tastings) {
     card.append(el('div', {},
@@ -84,7 +90,7 @@ async function renderActivity(body, hist) {
   const tb = el('tbody');
   for (const a of hist.activity) {
     const d = a.details || {};
-    const extra = [d.name, d.quantity ? `${d.quantity} fles(sen)` : null, d.reason ? REMOVE_REASONS[d.reason] : null, d.rating ? `${d.rating}/100` : null, d.price ? money(d.price) : null].filter(Boolean).join(' · ');
+    const extra = [d.name, d.app, d.via ? `via ${d.via}` : null, d.quantity ? `${d.quantity} fles(sen)` : null, d.reason ? REMOVE_REASONS[d.reason] : null, d.rating ? `${d.rating}/100` : null, d.price ? money(d.price) : null].filter(Boolean).join(' · ');
     tb.append(el('tr', {}, el('td', { class: 'small muted', text: fmtDateTime(a.at) }), el('td', { text: a.user_name || 'Systeem' }),
       el('td', {}, ACTION_LABELS[a.action] || a.action, extra ? el('div', { class: 'small muted', text: extra }) : null)));
   }

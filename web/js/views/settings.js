@@ -56,6 +56,27 @@ async function personalView(main, { navigate }) {
   }
   loadPasskeys();
 
+  // Gekoppelde apps (Wijnnotities)
+  const lk = el('div', { class: 'card' });
+  main.append(lk);
+  async function loadLinks() {
+    clear(lk);
+    lk.append(el('h2', { style: { marginTop: 0 }, text: 'Gekoppelde apps' }),
+      el('p', { class: 'small muted', text: 'Wijnnotities kan met jouw toestemming de kelderlijst en etiketfoto\'s lezen, je eigen oude proefnotities overzetten en na het proeven flessen naar de historie verplaatsen. Koppelen start je in Wijnnotities via Profiel → Koppel met wijnkelder.' }));
+    let links = [];
+    try { ({ links } = await api.get('/api/links')); } catch (e) { lk.append(el('p', { class: 'small muted', text: e.message })); return; }
+    if (!links.length) lk.append(el('p', { class: 'small', text: 'Geen gekoppelde apps.' }));
+    for (const l of links) {
+      lk.append(el('div', { class: 'row between', style: { padding: '0.4rem 0', borderBottom: '1px solid var(--line)' } },
+        el('div', {}, el('strong', { text: l.app }), el('div', { class: 'small muted', text: `Gekoppeld ${fmtDateTime(l.created_at)}${l.last_used_at ? ` · laatst gebruikt ${fmtDateTime(l.last_used_at)}` : ''}` })),
+        el('button', { class: 'btn ghost sm', type: 'button', text: 'Intrekken', onClick: async () => {
+          if (!(await confirmDialog('Koppeling intrekken', `${l.app} heeft daarna geen toegang meer tot de wijnkelder.`, { okLabel: 'Intrekken', danger: true }))) return;
+          try { await api.del(`/api/links/${encodeURIComponent(l.id)}`); toast('Koppeling ingetrokken'); loadLinks(); } catch (e) { toast(e.message, 'error'); }
+        } })));
+    }
+  }
+  loadLinks();
+
   // AI-sommelier (aanbieder, sleutel, model)
   const ai = el('div', { class: 'card' });
   main.append(ai);

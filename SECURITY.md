@@ -65,7 +65,7 @@ Branches en pull requests draaien controles zonder productiesecrets, inclusief e
 
 Releases worden geserialiseerd, maar zijn niet atomair. Een nieuwe API moet met de vorige webapp blijven werken. Na een mislukte of geannuleerde release publiceert de volgende release daarom beide onderdelen opnieuw. Migraties en repository-beveiliging zoals branch protection worden niet automatisch ingesteld of uitgevoerd.
 
-De migraties `0006_selecties.sql`, `0007_avonden.sql`, `0008_blindproeven.sql` en `0009_rekken_vakken.sql` worden uitsluitend in die volgorde en na controle van de D1-status uitgevoerd. GitHub Actions voert **geen automatische DB-migraties** uit; de workflow doet alleen tests en een Worker-dry-run. De JSON-export is geen volledige back-up: passkeys, sessies, instellingen, chat, push-abonnementen en R2-foto's vallen buiten de export. Exporteer daarom alleen naar een afgeschermde locatie en deel geen bestanden met locatie-, aankoop- of proefnotities onnodig.
+De migraties `0006_selecties.sql`, `0007_avonden.sql`, `0008_blindproeven.sql`, `0009_rekken_vakken.sql` en `0010_wijnnotities_koppeling.sql` worden uitsluitend in die volgorde en na controle van de D1-status uitgevoerd. GitHub Actions voert **geen automatische DB-migraties** uit; de workflow doet alleen tests en een Worker-dry-run. De JSON-export is geen volledige back-up: passkeys, sessies, instellingen, chat, push-abonnementen en R2-foto's vallen buiten de export. Exporteer daarom alleen naar een afgeschermde locatie en deel geen bestanden met locatie-, aankoop- of proefnotities onnodig.
 
 De PWA-shell kan zonder netwerk openen, maar API-data, uploads, scans, passkeys en mutaties werken alleen online. Browserondersteuning voor camera, microfoon en WebAuthn verschilt per apparaat. Er zijn geen realtime updates of automatische conflictresolutie; AI-uitvoer blijft onbetrouwbare invoer die de gebruiker moet controleren.
 
@@ -129,3 +129,12 @@ Opnieuw gecontroleerd en in orde bevonden: router/autorisatie, WebAuthn-flow, SQ
 - Koppel de Worker aan een eigen (sub)domein; dan kun je desgewenst overstappen op `HttpOnly`-cookies.
 - Schakel in Cloudflare **WAF/Bot Fight Mode** in en overweeg Cloudflare Access als extra laag vóór de API.
 - Maak periodiek een collectie-export via *Instellingen → Download JSON* en richt daarnaast de volledige back-up- en herstelprocedure hierboven in.
+
+## Koppeling met Wijnnotities
+
+- Toestemming geeft alleen een ingelogd lid (passkey-sessie) op `#/koppelen`. De API controleert app, exact terugkeeradres (`WIJNNOTITIES_REDIRECT`), `state` en een PKCE-challenge (S256).
+- De koppelcode is 2 minuten geldig, eenmalig (wordt bij inwisselen in dezelfde stap verwijderd, ook bij een foute verifier) en alleen als hash opgeslagen. Inwisselen kan alleen server-naar-server: een verzoek met een andere `Origin` wordt door de CORS-controle geweigerd.
+- De toegangssleutel (`wkl_…`) staat alleen als SHA-256-hash in `app_links`, werkt uitsluitend op `/api/link/*` en niet als sessie, verloopt na 365 dagen en vervalt bij intrekken, uitschakelen of verwijderen van het lid. Gewone sessies werken niet op `/api/link/*`.
+- De koppel-API geeft geen aankoopprijzen, geschatte waarde, eigen wijnnotities of beheerfuncties. Flessen naar de historie verplaatsen gebeurt alles-of-niets en wordt in het activiteitenlog vastgelegd met `via: Wijnnotities`.
+- Nieuwe proefnotities kunnen niet meer via de wijnkelder-API worden aangemaakt (`POST /api/wines/:id/tastings` geeft 410; een meegestuurde `tasting` bij bijboeken of afboeken geeft 400 zonder wijzigingen).
+

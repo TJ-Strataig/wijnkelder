@@ -3,3 +3,5 @@
 export const API_BASE = 'https://wijnkelder-api.rotman-tije.workers.dev';
 export const APP_NAME = 'Wijnkelder van Angela & Tije';
 export const CURRENCY = 'EUR';
+// Adres van de app Wijnnotities (proefnotities); gebruikt voor links vanuit de historie en de wijnpagina.
+export const WIJNNOTITIES_URL = 'https://wijnnotities.pages.dev/';
