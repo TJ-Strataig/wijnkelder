@@ -69,12 +69,16 @@ function anthropicSamplingParams(model, temperature) {
 }
 
 // Leest de actieve AI-configuratie: instellingen uit de app gaan vóór de omgevingsvariabelen van de Worker.
+// Een sleutel uit de app gaat altijd naar het vaste, officiële adres van de aanbieder. Een eventueel eerder opgeslagen
+// base_url wordt genegeerd, zodat een (gestolen) beheersessie de sleutel niet naar een ander adres kan laten sturen.
+// AI_BASE_URL uit de Worker-configuratie (alleen te wijzigen via een publicatie) blijft voor de terugvalsleutel bruikbaar.
 async function aiConfig(env) {
   const saved = await getSetting(env, 'ai');
   if (saved?.provider && saved?.key_enc) {
+    if (!Object.hasOwn(PROVIDERS, saved.provider)) throw new HttpError(500, 'Onbekende AI-aanbieder in de instellingen. Sla de AI-instellingen opnieuw op.');
     let apiKey;
     try { apiKey = await decryptSecret(env, saved.key_enc); } catch { throw new HttpError(500, 'De opgeslagen AI-sleutel kan niet worden ontsleuteld. Sla de sleutel opnieuw op in Instellingen.'); }
-    return { provider: saved.provider, apiKey, model: saved.model || DEFAULT_MODEL[saved.provider], baseUrl: saved.base_url || PROVIDERS[saved.provider].baseUrl, source: 'settings' };
+    return { provider: saved.provider, apiKey, model: saved.model || DEFAULT_MODEL[saved.provider], baseUrl: PROVIDERS[saved.provider].baseUrl, source: 'settings' };
   }
   if (env.AI_API_KEY) {
     const provider = env.AI_PROVIDER === 'anthropic' || /^sk-ant-/.test(env.AI_API_KEY) ? 'anthropic' : 'openai';
@@ -257,14 +261,17 @@ export async function getAiSettings(req, env) {
   return json({ providers, active, env_fallback: !!env.AI_API_KEY });
 }
 
-// PUT /api/ai/settings — alleen beheerder. { provider, model, api_key? , base_url? }  (api_key leeg = bestaande sleutel behouden)
+// PUT /api/ai/settings — alleen beheerder. { provider, model, api_key? }  (api_key leeg = bestaande sleutel behouden)
+// Een eigen API-adres (base_url) kan niet meer worden ingesteld: de sleutel gaat alleen naar de officiële API.
 export async function saveAiSettings(req, env, { user }) {
   const body = await readJson(req, 10_000);
   const provider = oneOf(body.provider, CONFIGURABLE_PROVIDERS, { name: 'Aanbieder', required: true });
   const model = str(body.model, { max: 80, required: true, name: 'Model' });
   if (!/^[A-Za-z0-9._:-]+$/.test(model)) throw new HttpError(400, 'Ongeldige modelnaam.');
   const baseUrl = str(body.base_url, { max: 200 });
-  if (baseUrl && !/^https:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._~\/-]*)?$/.test(baseUrl)) throw new HttpError(400, 'Ongeldig API-adres (alleen https).');
+  if (baseUrl && baseUrl.replace(/\/+$/, '') !== PROVIDERS[provider].baseUrl) {
+    throw new HttpError(400, `Een eigen API-adres is niet toegestaan; de sleutel wordt alleen naar ${PROVIDERS[provider].baseUrl} gestuurd.`);
+  }
 
   const existing = await getSetting(env, 'ai');
   const apiKey = str(body.api_key, { max: 300 });
@@ -276,8 +283,8 @@ export async function saveAiSettings(req, env, { user }) {
   } else if (!keyEnc || existing?.provider !== provider) {
     throw new HttpError(400, 'Vul een API-sleutel in voor deze aanbieder.');
   }
-  await setSetting(env, 'ai', { provider, model, base_url: baseUrl, key_enc: keyEnc, key_hint: keyHint, updated_at: nowIso(), updated_by_name: user.name }, user.id);
-  await logActivity(env, user.id, 'ai.settings', 'settings', 'ai', { provider, model, key_changed: !!apiKey });
+  await setSetting(env, 'ai', { provider, model, key_enc: keyEnc, key_hint: keyHint, updated_at: nowIso(), updated_by_name: user.name }, user.id);
+  await logActivity(env, user.id, 'ai.settings', 'settings', 'ai', { provider, model, key_changed: !!apiKey, endpoint: PROVIDERS[provider].baseUrl, ...(existing?.base_url ? { removed_base_url: String(existing.base_url).slice(0, 200) } : {}) });
   return getAiSettings(req, env);
 }
 
