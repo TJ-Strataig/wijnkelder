@@ -1,10 +1,10 @@
-// Bulk-invoer met drie werkwijzen:
+// Bulk-invoer: fles voor fles (voorkant + achterkant) of veel foto's tegelijk, met drie werkwijzen:
 //  • Snel (standaard): foto's → herkenning → alleen het aantal flessen aangeven → meteen in de kelder, met het label
 //    "te controleren". Op de wijnpagina kijk je de gegevens later na en haal je het label weg.
 //  • Per fles controleren: foto's → herkenning → per fles alle gegevens controleren en goedkeuren (alles in deze sessie).
 //  • Later beoordelen: foto's + herkenning gaan naar de beoordelingswachtrij op de server; later (bijv. op de desktop)
 //    loop je ze door. Bij deze twee komt niets in de kelder zonder expliciete goedkeuring per fles.
-import { el, clear, field, input, select, checkbox, toast, confirmDialog, TYPE_LABELS, wineTitle, money, fmtDateTime, recognitionCorrections } from '../util.js';
+import { el, clear, field, input, select, checkbox, toast, confirmDialog, TYPE_LABELS, wineTitle, money, fmtDateTime, recognitionCorrections, shrinkImage } from '../util.js';
 import { api, photoUrl } from '../api.js';
 import { loadWines, invalidateWines } from '../data.js';
 import { destinationForm, duplicateDialog } from './wine.js';
@@ -21,6 +21,8 @@ const MODES = [
 const MODE_KEY = 'wijnkelder.bulk-mode';
 const Q_LABEL = { pending: 'Nog herkennen', recognized: 'Te beoordelen', failed: 'Herkenning mislukt', approved: 'Toegevoegd', skipped: 'Overgeslagen' };
 const Q_CLASS = { pending: 'warn', recognized: 'gold', failed: 'bad', approved: 'ok', skipped: '' };
+const MAX_BATCH_PHOTOS = 120; // 60 flessen met voor- en achterkant = het uurmaximum van de herkenning
+const PARALLEL_RECOGNITIONS = 3;
 
 // Gedeelde aankoopgegevens voor een partij: datum, winkel, locatie, cadeau — GEEN prijs (die verschilt per fles).
 function batchForm() {
@@ -104,9 +106,101 @@ export async function render(main, { query }) {
   ] });
 }
 
+// Veel foto's tegelijk: in de gekozen volgorde gekoppeld als voorkant + achterkant per fles (of alleen voorkanten).
+// Vóór het toevoegen zie je per fles welke foto's bij elkaar horen en kun je dat corrigeren.
+// photos: [{ id, blob, dataUrl, solo }]; solo = deze foto is een fles zonder achterkant.
+export function groupPhotos(photos, frontsOnly = false) {
+  const groups = [];
+  for (let i = 0; i < photos.length; i++) {
+    const photo = photos[i], next = photos[i + 1];
+    if (!frontsOnly && !photo.solo && next) { groups.push([photo, next]); i++; } else groups.push([photo]);
+  }
+  return groups;
+}
+
+function multiPhotoCard(onAdd) {
+  let photos = [];
+  let busy = false;
+  const fileInput = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  const chooseBtn = el('button', { class: 'btn secondary', type: 'button', text: '🖼️ Foto\'s kiezen', onClick: () => fileInput.click() });
+  const frontsOnly = checkbox('Alleen voorkanten: elke foto is een aparte fles', { name: 'fronts-only' });
+  const status = el('span', { class: 'muted small' });
+  const grid = el('div', { class: 'multi-groups' });
+  const clearBtn = el('button', { class: 'btn ghost sm', type: 'button', text: 'Alles weghalen', hidden: true, onClick: () => { photos = []; draw(); } });
+  const addBtn = el('button', { class: 'btn gold', type: 'button', hidden: true, onClick: () => {
+    const groups = groupPhotos(photos, frontsOnly.input.checked);
+    for (const [front, back] of groups) onAdd({ blob: front.blob, dataUrl: front.dataUrl }, back ? { blob: back.blob, dataUrl: back.dataUrl } : null, { silent: true });
+    photos = []; draw();
+    toast(`${groups.length} fles${groups.length === 1 ? '' : 'sen'} toegevoegd; de herkenning loopt`, 'ok');
+  } });
+  const card = el('div', { class: 'card' },
+    el('strong', { text: 'Veel foto\'s tegelijk' }),
+    el('p', { class: 'muted small', style: { marginTop: '0.2rem' }, text: 'Kies in één keer alle foto\'s uit je fotobibliotheek. Ze worden gekoppeld in de volgorde waarin je ze kiest: voorkant, achterkant, voorkant, achterkant… Hieronder zie je per fles welke foto\'s bij elkaar horen en kun je dat aanpassen.' }),
+    el('div', { class: 'row' }, chooseBtn, frontsOnly.wrap),
+    fileInput, grid,
+    el('div', { class: 'row between', style: { marginTop: '0.6rem' } }, status, el('div', { class: 'row' }, clearBtn, addBtn)));
+
+  fileInput.addEventListener('change', () => { const files = [...(fileInput.files || [])]; fileInput.value = ''; addFiles(files); });
+  card.addEventListener('dragover', (e) => { e.preventDefault(); card.classList.add('drop-active'); });
+  card.addEventListener('dragleave', () => card.classList.remove('drop-active'));
+  card.addEventListener('drop', (e) => { e.preventDefault(); card.classList.remove('drop-active'); addFiles([...(e.dataTransfer?.files || [])]); });
+  frontsOnly.input.addEventListener('change', draw);
+
+  async function addFiles(files) {
+    if (busy) return;
+    let list = files.filter((f) => !f.type || f.type.startsWith('image/'));
+    const room = MAX_BATCH_PHOTOS - photos.length;
+    if (list.length > room) {
+      toast(`Maximaal ${MAX_BATCH_PHOTOS} foto's per keer (${MAX_BATCH_PHOTOS / 2} flessen met voor- en achterkant). Voeg eerst deze toe en kies daarna de rest.`, 'error');
+      list = list.slice(0, Math.max(0, room));
+    }
+    if (!list.length) return;
+    busy = true; chooseBtn.disabled = true; addBtn.disabled = true;
+    let failed = 0;
+    try {
+      for (const [i, file] of list.entries()) {
+        status.textContent = `Foto's verwerken… ${i + 1}/${list.length}`;
+        try { const photo = await shrinkImage(file); photos.push({ id: crypto.randomUUID(), blob: photo.blob, dataUrl: photo.dataUrl, solo: false }); }
+        catch { failed++; }
+      }
+    } finally { busy = false; chooseBtn.disabled = false; addBtn.disabled = false; }
+    if (failed) toast(`${failed} foto${failed === 1 ? '' : "'s"} kon${failed === 1 ? '' : 'den'} niet worden gelezen en ${failed === 1 ? 'is' : 'zijn'} overgeslagen.`, 'error');
+    draw();
+  }
+
+  function remove(group) { photos = photos.filter((p) => !group.includes(p)); draw(); }
+  function swap(group) { const i = photos.indexOf(group[0]); [photos[i], photos[i + 1]] = [photos[i + 1], photos[i]]; draw(); }
+
+  function draw() {
+    clear(grid);
+    const only = frontsOnly.input.checked;
+    const groups = groupPhotos(photos, only);
+    groups.forEach((group, gi) => {
+      const [front, back] = group;
+      const last = photos.indexOf(group[group.length - 1]) === photos.length - 1;
+      const thumbs = el('div', { class: `multi-thumbs${back ? ' two' : ''}` },
+        el('figure', {}, el('img', { src: front.dataUrl, alt: `Fles ${gi + 1}, voorkant` }), el('figcaption', { text: 'Voor' })),
+        back ? el('figure', {}, el('img', { src: back.dataUrl, alt: `Fles ${gi + 1}, achterkant` }), el('figcaption', { text: 'Achter' })) : null);
+      const actions = el('div', { class: 'multi-actions' });
+      if (back) actions.append(
+        el('button', { class: 'btn ghost sm', type: 'button', text: '⇄ Wissel', title: 'Voor- en achterkant omdraaien', onClick: () => swap(group) }),
+        el('button', { class: 'btn ghost sm', type: 'button', text: 'Geen achterkant', title: 'De tweede foto is de voorkant van de volgende fles', onClick: () => { front.solo = true; draw(); } }));
+      else if (!only && !last) actions.append(el('button', { class: 'btn ghost sm', type: 'button', text: 'Koppel aan volgende', title: 'De volgende foto is de achterkant van deze fles', onClick: () => { front.solo = false; draw(); } }));
+      const removeBtn = el('button', { class: 'btn ghost sm', type: 'button', text: '✕', title: 'Deze fles weghalen', 'aria-label': `Fles ${gi + 1} weghalen`, onClick: () => remove(group) });
+      grid.append(el('div', { class: 'multi-group' }, el('div', { class: 'row between' }, el('strong', { class: 'small', text: `Fles ${gi + 1}` }), removeBtn), thumbs, actions));
+    });
+    const n = groups.length;
+    status.textContent = photos.length ? `${photos.length} foto${photos.length === 1 ? '' : "'s"} → ${n} fles${n === 1 ? '' : 'sen'}${n > 60 ? ' · let op: maximaal 60 herkenningen per uur' : ''}` : '';
+    addBtn.textContent = `＋ ${n} fles${n === 1 ? '' : 'sen'} toevoegen`;
+    addBtn.hidden = !n; clearBtn.hidden = !n;
+  }
+
+  return card;
+}
+
 // ---------------------------------------------------------------------------
 function uploadView(body, existing, { refreshCount }) {
-  body.append(el('p', { class: 'muted small', text: 'Fotografeer wijn na wijn: per wijn de voorkant en eventueel de achterkant, en tik op "Fles toevoegen". De AI-sommelier herkent ze terwijl je verdergaat.' }));
+  body.append(el('p', { class: 'muted small', text: 'Fotografeer wijn na wijn: per wijn de voorkant en eventueel de achterkant, en tik op "Fles toevoegen". Of kies bij "Veel foto\'s tegelijk" in één keer alle foto\'s. De AI-sommelier herkent ze terwijl je verdergaat.' }));
 
   const batch = batchForm();
   let savedMode = 'snel';
@@ -136,6 +230,7 @@ function uploadView(body, existing, { refreshCount }) {
     el('p', { class: 'muted small', style: { marginTop: '0.2rem' }, text: 'Voorkant verplicht, achterkant optioneel (helpt de AI). Herhaal dit per fles; de herkenning loopt intussen door.' }),
     picker.node,
     el('div', { class: 'row', style: { marginTop: '0.6rem', justifyContent: 'flex-end' } }, addBtn)));
+  body.append(multiPhotoCard((front, back, options) => addBottle(front, back, options)));
 
   const progressText = el('span', { class: 'muted small' });
   const startBtn = el('button', { class: 'btn gold sm', type: 'button', text: 'Herkenning starten', hidden: true });
@@ -148,12 +243,12 @@ function uploadView(body, existing, { refreshCount }) {
   const items = []; let running = false;
   startBtn.addEventListener('click', runQueue);
 
-  function addBottle(front, back) {
+  function addBottle(front, back, { silent = false } = {}) {
     const itemMode = mode();
     const item = { id: crypto.randomUUID(), front, back: back || null, status: 'wachten', deferred: itemMode === 'later', quick: itemMode === 'snel', quantity: 1 };
     items.push(item);
     list.append(card(item));
-    toast(`Fles toegevoegd${back ? ' (voor- en achterkant)' : ''}${item.deferred ? ' — gaat naar de wachtrij' : ''}`, 'ok');
+    if (!silent) toast(`Fles toegevoegd${back ? ' (voor- en achterkant)' : ''}${item.deferred ? ' — gaat naar de wachtrij' : ''}`, 'ok');
     updateProgress(); runQueue();
   }
 
@@ -164,11 +259,13 @@ function uploadView(body, existing, { refreshCount }) {
     return { label_image_key: it.front.key, back_image_key: it.back?.key || null };
   }
 
+  // Herkenning met een paar tegelijk, zodat een grote partij sneller klaar is. Nieuwe flessen sluiten vanzelf aan.
   async function runQueue() {
     if (running) return; running = true; startBtn.hidden = true;
-    try {
-      for (const it of items) {
-        if (it.status !== 'wachten') continue;
+    let stop = false, limitToast = false;
+    const next = () => (stop ? null : items.find((i) => i.status === 'wachten'));
+    async function worker() {
+      for (let it = next(); it; it = next()) {
         it.status = 'herkennen'; draw(it); updateProgress();
         try {
           let wine = null, confidence = null, err = null;
@@ -185,12 +282,17 @@ function uploadView(body, existing, { refreshCount }) {
           }
         } catch (e) {
           it.status = 'fout'; it.error = e.message;
-          if (e.status === 429) { toast('AI-limiet bereikt (60 per uur). De rest wacht; probeer later "Herkenning starten".', 'error'); for (const rest of items) if (rest.status === 'herkennen') rest.status = 'wachten'; break; }
-          if (e.status === 401) break;
+          if (e.status === 429) {
+            it.status = 'wachten'; it.error = null; stop = true; // blijft staan voor "Herkenning starten"
+            if (!limitToast) { limitToast = true; toast('AI-limiet bereikt (60 per uur). De rest wacht; probeer later "Herkenning starten".', 'error'); }
+          }
+          if (e.status === 401) stop = true;
         }
         draw(it); updateProgress();
       }
-    } finally { running = false; startBtn.hidden = !items.some((i) => i.status === 'wachten'); updateProgress(); }
+    }
+    try { await Promise.all(Array.from({ length: PARALLEL_RECOGNITIONS }, worker)); }
+    finally { running = false; startBtn.hidden = !items.some((i) => i.status === 'wachten'); updateProgress(); }
   }
 
   function updateProgress() {
