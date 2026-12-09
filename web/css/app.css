@@ -535,3 +535,6 @@ p, h1, h2, h3, li, .small, .muted { overflow-wrap: break-word; }
   .tabs { margin-left: 0; margin-right: 0; padding: 0; }
   .tabs button { font-size: 0.85rem; padding: 0.55rem 0.6rem; }
 }
+
+/* ===== Snel toegevoegd: nog te controleren ================================= */
+.card.needs-check { border-left: 4px solid var(--warn); }

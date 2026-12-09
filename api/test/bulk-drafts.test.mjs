@@ -35,10 +35,13 @@ await mock.module('../../web/js/views/wine.js', { namedExports: {
 globalThis.window = { location: { hash: '#/toevoegen' }, history: { replaceState() {} } };
 const { render } = await import('../../web/js/views/bulk.js');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+// Standaard is snelle invoer; deze tests gaan over "Per fles controleren".
+const chooseMode = (main, mode) => { for (const r of main.querySelectorAll('[name="bulk-mode"]')) r.checked = r.value === mode; };
 
 test('adding bottles retains corrected bulk fields and does not recreate a busy approval button', async () => {
   const main = el('main');
   await render(main, { query: new URLSearchParams() });
+  chooseMode(main, 'controle');
   // Per fles: voorkant kiezen (eerste fotovakje) en "Fles toevoegen".
   const front = main.querySelectorAll('input').find((input) => input.attrs.type === 'file');
   const upload = async () => {
@@ -73,6 +76,7 @@ test('bulk: voor- en achterkant van één fles blijven bij elkaar in herkenning 
   calls.length = 0;
   const main = el('main');
   await render(main, { query: new URLSearchParams() });
+  chooseMode(main, 'controle');
   const [front, back] = main.querySelectorAll('input').filter((input) => input.attrs.type === 'file');
   const choose = async (input, name) => { input.files = [{ type: 'image/jpeg', name }]; await input.fire('change'); await flush(); };
   assert.equal(button(main, 'Fles toevoegen').disabled, true, 'zonder voorkant kan er geen fles bij');
