@@ -99,6 +99,9 @@ function renderNav(active) {
     side.append(link.cloneNode(true));
     bottom.append(link);
   }
+  // Op een smal scherm past niet de hele onderbalk; zet het actieve onderdeel in beeld.
+  const current = bottom.querySelector('a.active');
+  if (current && bottom.scrollWidth > bottom.clientWidth) bottom.scrollLeft = Math.max(0, current.offsetLeft - (bottom.clientWidth - current.offsetWidth) / 2);
   document.getElementById('user-chip').textContent = user ? user.name : '';
   refreshBell();
 }

@@ -75,6 +75,7 @@ route('GET',    '/api/wines/:id', wines.getWine);
 route('PUT',    '/api/wines/:id', wines.updateWine);
 route('DELETE', '/api/wines/:id', wines.deleteWine);
 route('POST',   '/api/wines/:id/favorite', wines.toggleFavorite);
+route('POST',   '/api/wines/:id/check', wines.setChecked);
 route('POST',   '/api/wines/:id/bottles', wines.addBottles);
 route('PUT',    '/api/wines/:id/bottles/:bottleId', wines.updateBottle);
 route('POST',   '/api/wines/:id/bottles/:bottleId/remove', wines.removeBottle);

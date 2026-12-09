@@ -142,7 +142,9 @@ export class MiniMap {
         keep.add(key);
         let img = this.tiles.get(key);
         if (!img) {
-          img = el('img', { class: 'mm-tile', alt: '', draggable: 'false', src: this.source.url(z, wx, ty), loading: 'lazy' });
+          // De pagina stuurt nergens een Referer mee (no-referrer), maar de tegelservers van OpenStreetMap weigeren
+          // tegels zonder Referer. Voor tegels alleen het adres van de site (geen pad of #-route), vóór src gezet.
+          img = el('img', { class: 'mm-tile', alt: '', draggable: 'false', referrerpolicy: 'strict-origin', src: this.source.url(z, wx, ty), loading: 'lazy' });
           img.addEventListener('load', () => img.classList.add('loaded'));
           this.tiles.set(key, img); this.tileLayer.append(img);
         }

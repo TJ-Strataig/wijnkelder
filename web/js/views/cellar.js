@@ -10,7 +10,7 @@ function loadFilters() {
   try { return { ...defaultFilters(), ...JSON.parse(sessionStorage.getItem(FILTER_KEY) || '{}') }; } catch { return defaultFilters(); }
 }
 function defaultFilters() {
-  return { q: '', types: [], country: '', region: '', grape: '', vintageMin: '', vintageMax: '', aging: '', status: '', gifted: false, favorite: false, location: '', priceMin: '', priceMax: '', sort: 'recent', showEmpty: false };
+  return { q: '', types: [], country: '', region: '', grape: '', vintageMin: '', vintageMax: '', aging: '', status: '', gifted: false, favorite: false, toCheck: false, location: '', priceMin: '', priceMax: '', sort: 'recent', showEmpty: false };
 }
 
 export function applyFilters(wines, f) {
@@ -28,6 +28,7 @@ export function applyFilters(wines, f) {
     if (f.status) { const s = drinkStatus(w, year); if (!s || s.key !== f.status) return false; }
     if (f.gifted && !w.any_gifted) return false;
     if (f.favorite && !w.favorite) return false;
+    if (f.toCheck && !w.needs_check) return false;
     if (f.location && !(w.locations || '').split(',').includes(f.location)) return false;
     const price = w.bottles_in_cellar ? (w.cellar_value || 0) / w.bottles_in_cellar : null;
     const refPrice = price || w.estimated_price;
@@ -68,6 +69,7 @@ export function wineCard(w) {
   if (w.producer) body.append(el('div', { class: 'producer', text: w.producer }));
   body.append(el('div', { class: 'meta', text: [typeLabel(w.type), w.region || w.country, (w.grapes || []).slice(0, 2).join(', ')].filter(Boolean).join(' · ') }));
   const badges = el('div', { class: 'badges' });
+  if (w.needs_check) badges.append(el('span', { class: 'badge warn', title: 'Snel toegevoegd op basis van AI-herkenning; gegevens nog nakijken', text: '🔍 Te controleren' }));
   if (status) badges.append(el('span', { class: `badge ${status.cls}`, text: status.label }));
   if (w.aging_wine) badges.append(el('span', { class: 'badge gold', text: 'Bewaarwijn' }));
   if (w.avg_rating) badges.append(el('span', { class: 'badge', title: `${Math.round(w.avg_rating)}/100` }, el('span', { class: 'stars', text: stars(w.avg_rating) })));
@@ -120,8 +122,15 @@ export async function render(main) {
   viewToggle.append(cardsBtn, listBtn);
   main.append(el('div', { class: 'toolbar modern-cellar-toolbar' }, search, sortSel, filterBtn, viewToggle));
 
-  // Type-chips
+  // Type-chips, met vooraan "Te controleren" zolang er snel toegevoegde wijnen zijn die nog nagekeken moeten worden
   const chips = el('div', { class: 'chips', style: { marginBottom: '0.8rem' } });
+  const toCheckCount = wines.filter((w) => w.needs_check && (f.showEmpty || w.bottles_in_cellar > 0)).length;
+  if (!toCheckCount) f.toCheck = false;
+  else {
+    const c = el('button', { class: `chip ${f.toCheck ? 'active' : ''}`, type: 'button', 'aria-pressed': String(!!f.toCheck), text: `🔍 Te controleren (${toCheckCount})` });
+    c.addEventListener('click', () => { f.toCheck = !f.toCheck; c.classList.toggle('active', f.toCheck); c.setAttribute('aria-pressed', String(f.toCheck)); update(); });
+    chips.append(c);
+  }
   for (const [t, label] of Object.entries(TYPE_LABELS)) {
     if (!wines.some((w) => w.type === t)) continue;
     const c = el('button', { class: `chip ${f.types.includes(t) ? 'active' : ''}`, type: 'button', text: `${TYPE_ICONS[t]} ${label}` });

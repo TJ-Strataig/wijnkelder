@@ -40,6 +40,19 @@ export async function render(main, { params, navigate }) {
         el('button', { class: 'btn ghost sm', type: 'button', text: w.favorite ? '★ Favoriet' : '☆ Favoriet', onClick: async () => { await api.post(`/api/wines/${w.id}/favorite`, { favorite: !w.favorite }); reload(); } }),
         el('a', { class: 'btn secondary sm', href: `#/wijn/${w.id}/bewerken`, text: '✎ Bewerken' }))));
 
+    // Snel toegevoegd (bulk) → nog nakijken; "Gecontroleerd" haalt het label weg.
+    if (w.needs_check) {
+      const done = el('button', { class: 'btn gold sm', type: 'button', text: '✓ Gecontroleerd', onClick: async () => {
+        done.disabled = true;
+        try { await api.post(`/api/wines/${w.id}/check`, { checked: true }); toast('Gecontroleerd', 'ok'); await reload(); }
+        catch (e) { toast(e.message, 'error'); done.disabled = false; }
+      } });
+      root.append(el('div', { class: 'card needs-check', role: 'status', style: { marginTop: '0.8rem' } },
+        el('strong', { text: '🔍 Nog te controleren' }),
+        el('p', { class: 'small', style: { margin: '0.3rem 0 0.6rem' }, text: 'Deze wijn is snel toegevoegd op basis van de AI-herkenning. Kijk wijnhuis, naam, jaargang, type en het aantal flessen na, vul eventueel de prijs per fles aan, en tik dan op Gecontroleerd.' }),
+        el('div', { class: 'row' }, el('a', { class: 'btn secondary sm', href: `#/wijn/${w.id}/bewerken`, text: '✎ Gegevens aanpassen' }), done)));
+    }
+
     // Hero
     const hero = el('div', { class: 'detail-hero', style: { marginTop: '0.8rem' } });
     const front = w.label_image_url

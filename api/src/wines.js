@@ -16,6 +16,19 @@ async function photoKeyFromBody(env, v) {
   return v;
 }
 
+// Label "te controleren" (kolom needs_check, migratie 0012). Snel toegevoegde wijnen (AI-herkenning zonder controle)
+// krijgen dit label tot iemand ze heeft nagekeken. Zolang de migratie nog niet is uitgevoerd, werkt de rest van de API
+// gewoon; alleen het zetten of wissen van het label geeft dan een duidelijke melding.
+let needsCheckReady = false;
+export async function requireNeedsCheck(env) {
+  if (needsCheckReady) return;
+  const cols = (await env.DB.prepare('PRAGMA table_info(wines)').all()).results || [];
+  if (!cols.some((c) => c.name === 'needs_check')) {
+    throw new HttpError(503, 'Het label "te controleren" werkt pas na databasemigratie 0012 (zie README). Voeg de wijn tot die tijd toe via de gewone controle.');
+  }
+  needsCheckReady = true;
+}
+
 // Prijsbron-informatie wordt opnieuw opgebouwd uit een vaste set velden; links alleen https.
 function sanitizePriceSource(src) {
   if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
@@ -49,6 +62,7 @@ async function decorateWine(env, w) {
     estimated_price_source: parseJsonField(w.estimated_price_source, null),
     aging_wine: !!w.aging_wine,
     favorite: !!w.favorite,
+    needs_check: !!w.needs_check,
     label_image_url: w.label_image_key ? await signPhotoUrl(env, w.label_image_key) : null,
     back_image_url: w.back_image_key ? await signPhotoUrl(env, w.back_image_key) : null,
   };
@@ -209,9 +223,11 @@ export async function createWine(req, env, { user, writes = mutation(env), compl
   let producerAdjusted = null;
   if (f.producer && !body.producer_as_typed) { const { canonicalProducer } = await import('./producers.js'); const c = await canonicalProducer(env, f.producer); if (c.adjusted_from) { f.producer = c.producer; producerAdjusted = c.adjusted_from; } }
   // Dubbele wijn? Dan geen tweede record, tenzij de app expliciet zegt dat het bewust is (allow_duplicate) of wil bijboeken (merge_into).
+  const needsCheck = body.needs_check === true;
+  if (needsCheck) await requireNeedsCheck(env);
   const dup = await findDuplicateWine(env, { ...f, grapes: parseJsonField(f.grapes, []) });
   if (dup.exact && body.merge_into === dup.exact.id) {
-    const merged = new Request(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(body.bottle || {}), quantity: body.quantity ?? 1, consumed: body.consumed }) });
+    const merged = new Request(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(body.bottle || {}), quantity: body.quantity ?? 1, consumed: body.consumed, ...(needsCheck ? { needs_check: true } : {}) }) });
     return addBottles(merged, env, { user, params: { id: dup.exact.id }, writes, complete });
   }
   if (dup.exact && !body.allow_duplicate) {
@@ -220,7 +236,7 @@ export async function createWine(req, env, { user, writes = mutation(env), compl
   const id = uuid();
   const labelKey = (await photoKeyFromBody(env, body.label_image_key)) ?? null;
   const backKey = (await photoKeyFromBody(env, body.back_image_key)) ?? null;
-  writes.insert('wines', { id, ...f, label_image_key: labelKey, back_image_key: backKey, created_by: user.id });
+  writes.insert('wines', { id, ...f, label_image_key: labelKey, back_image_key: backKey, created_by: user.id, ...(needsCheck ? { needs_check: 1 } : {}) });
 
   // Flessen direct meenemen (aantal + aankoopgegevens), in de kelder of — met "consumed" — direct in de historie.
   const qty = quantity(body.quantity) ?? 1;
@@ -228,7 +244,7 @@ export async function createWine(req, env, { user, writes = mutation(env), compl
   const consumed = consumedFields(body.consumed);
   if (consumed && qty === 0) throw new HttpError(400, 'Een gedronken wijn moet minstens een fles hebben.');
   insertBottles(writes, user, id, qty, bf, consumed);
-  writes.activity(user, consumed ? 'wine.created_consumed' : 'wine.created', 'wine', id, { name: f.name, quantity: qty, place: consumed?.place, producer_adjusted_from: producerAdjusted });
+  writes.activity(user, consumed ? 'wine.created_consumed' : 'wine.created', 'wine', id, { name: f.name, quantity: qty, place: consumed?.place, producer_adjusted_from: producerAdjusted, ...(needsCheck ? { needs_check: true } : {}) });
   complete?.(id);
   await writes.commit();
   const res = await getWine(req, env, { params: { id } });
@@ -301,6 +317,18 @@ export async function toggleFavorite(req, env, { user, params }) {
   return json({ ok: true });
 }
 
+// POST /api/wines/:id/check — label "te controleren" weghalen ({ checked: true }, standaard) of weer zetten ({ checked: false }).
+export async function setChecked(req, env, { user, params }) {
+  const body = await readJson(req, 1000);
+  await requireNeedsCheck(env);
+  const w = await env.DB.prepare('SELECT id, name FROM wines WHERE id = ?').bind(params.id).first();
+  if (!w) throw new HttpError(404, 'Wijn niet gevonden.');
+  const checked = body.checked !== false;
+  await env.DB.prepare('UPDATE wines SET needs_check = ?, updated_at = ? WHERE id = ?').bind(checked ? 0 : 1, nowIso(), w.id).run();
+  await logActivity(env, user.id, checked ? 'wine.checked' : 'wine.needs_check', 'wine', w.id, { name: w.name });
+  return getWine(req, env, { params });
+}
+
 // ---- flessen ---------------------------------------------------------------
 
 export async function addBottles(req, env, { user, params, writes = mutation(env), complete }) {
@@ -310,9 +338,12 @@ export async function addBottles(req, env, { user, params, writes = mutation(env
   const qty = quantity(body.quantity, { min: 1 }) ?? 1;
   const bf = await bottleFields(env, body);
   const consumed = consumedFields(body.consumed);
+  // Bijgeboekt via snelle invoer: de AI vond dat het dezelfde wijn is; ook die wijn moet dan even nagekeken worden.
+  const needsCheck = body.needs_check === true;
+  if (needsCheck) await requireNeedsCheck(env);
   insertBottles(writes, user, w.id, qty, bf, consumed);
-  writes.update('wines', { updated_at: nowIso() }, 'id = ?', [w.id]);
-  writes.activity(user, consumed ? 'bottles.added_consumed' : 'bottles.added', 'wine', w.id, { name: w.name, quantity: qty, gifted: !!bf.gifted, place: consumed?.place });
+  writes.update('wines', { updated_at: nowIso(), ...(needsCheck ? { needs_check: 1 } : {}) }, 'id = ?', [w.id]);
+  writes.activity(user, consumed ? 'bottles.added_consumed' : 'bottles.added', 'wine', w.id, { name: w.name, quantity: qty, gifted: !!bf.gifted, place: consumed?.place, ...(needsCheck ? { needs_check: true } : {}) });
   complete?.(w.id);
   await writes.commit();
   return getWine(req, env, { params });

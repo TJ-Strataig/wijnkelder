@@ -1,7 +1,9 @@
-// Bulk-invoer met twee werkwijzen:
-//  • Direct beoordelen: foto's → herkenning → per fles controleren en goedkeuren (alles in deze sessie).
+// Bulk-invoer met drie werkwijzen:
+//  • Snel (standaard): foto's → herkenning → alleen het aantal flessen aangeven → meteen in de kelder, met het label
+//    "te controleren". Op de wijnpagina kijk je de gegevens later na en haal je het label weg.
+//  • Per fles controleren: foto's → herkenning → per fles alle gegevens controleren en goedkeuren (alles in deze sessie).
 //  • Later beoordelen: foto's + herkenning gaan naar de beoordelingswachtrij op de server; later (bijv. op de desktop)
-//    loop je ze door. Niets komt in de kelder zonder expliciete goedkeuring per fles.
+//    loop je ze door. Bij deze twee komt niets in de kelder zonder expliciete goedkeuring per fles.
 import { el, clear, field, input, select, checkbox, toast, confirmDialog, TYPE_LABELS, wineTitle, money, fmtDateTime, recognitionCorrections } from '../util.js';
 import { api, photoUrl } from '../api.js';
 import { loadWines, invalidateWines } from '../data.js';
@@ -9,8 +11,14 @@ import { destinationForm, duplicateDialog } from './wine.js';
 import { renderTabs } from '../tabs.js';
 import { labelPhotoPicker, recognizeLabel, loadStoredPhoto } from '../photos.js';
 
-const STATUS_LABEL = { wachten: 'In de wachtrij', herkennen: 'Herkennen…', uploaden: 'Opslaan in wachtrij…', controleren: 'Controleren', fout: 'Herkenning mislukt', goedgekeurd: 'Toegevoegd', overgeslagen: 'Overgeslagen', opgeslagen: 'In wachtrij voor later' };
-const STATUS_CLASS = { wachten: '', herkennen: 'warn', uploaden: 'warn', controleren: 'gold', fout: 'bad', goedgekeurd: 'ok', overgeslagen: '', opgeslagen: 'ok' };
+const STATUS_LABEL = { wachten: 'In de wachtrij', herkennen: 'Herkennen…', uploaden: 'Opslaan in wachtrij…', snel: 'Herkend', toevoegen: 'Toevoegen…', controleren: 'Controleren', fout: 'Herkenning mislukt', goedgekeurd: 'Toegevoegd', overgeslagen: 'Overgeslagen', opgeslagen: 'In wachtrij voor later' };
+const STATUS_CLASS = { wachten: '', herkennen: 'warn', uploaden: 'warn', snel: 'gold', toevoegen: 'warn', controleren: 'gold', fout: 'bad', goedgekeurd: 'ok', overgeslagen: '', opgeslagen: 'ok' };
+const MODES = [
+  ['snel', 'Snel: meteen in de kelder', 'Na de herkenning geef je alleen het aantal flessen aan. De wijn komt direct in de kelder met het label "te controleren"; de gegevens kijk je later na op de wijnpagina.'],
+  ['controle', 'Per fles controleren', 'Je controleert per fles alle gegevens en keurt hem goed voordat hij in de kelder komt.'],
+  ['later', 'Later beoordelen', 'Alles gaat naar de beoordelingswachtrij, zodat je het straks (bijv. op de desktop) rustig kunt doorlopen.'],
+];
+const MODE_KEY = 'wijnkelder.bulk-mode';
 const Q_LABEL = { pending: 'Nog herkennen', recognized: 'Te beoordelen', failed: 'Herkenning mislukt', approved: 'Toegevoegd', skipped: 'Overgeslagen' };
 const Q_CLASS = { pending: 'warn', recognized: 'gold', failed: 'bad', approved: 'ok', skipped: '' };
 
@@ -98,15 +106,22 @@ export async function render(main, { query }) {
 
 // ---------------------------------------------------------------------------
 function uploadView(body, existing, { refreshCount }) {
-  body.append(el('p', { class: 'muted small', text: 'Fotografeer fles na fles: per fles de voorkant en eventueel de achterkant, en tik op "Fles toevoegen". De AI-sommelier herkent ze terwijl je verdergaat; jij controleert en keurt elke fles apart goed voordat hij in de kelder komt.' }));
+  body.append(el('p', { class: 'muted small', text: 'Fotografeer wijn na wijn: per wijn de voorkant en eventueel de achterkant, en tik op "Fles toevoegen". De AI-sommelier herkent ze terwijl je verdergaat.' }));
 
   const batch = batchForm();
-  const later = checkbox('Later beoordelen — zet alles in de beoordelingswachtrij, zodat je het straks (bijv. op de desktop) rustig kunt doorlopen');
+  let savedMode = 'snel';
+  try { savedMode = MODES.some(([k]) => k === localStorage.getItem(MODE_KEY)) ? localStorage.getItem(MODE_KEY) : 'snel'; } catch { /* privé-modus */ }
+  const modeRadios = MODES.map(([key]) => el('input', { type: 'radio', name: 'bulk-mode', value: key, checked: key === savedMode }));
+  for (const r of modeRadios) { r.checked = r.value === savedMode; r.addEventListener('change', () => { try { localStorage.setItem(MODE_KEY, mode()); } catch { /* optioneel */ } }); }
+  const mode = () => modeRadios.find((r) => r.checked)?.value || 'snel';
+  const modeBox = el('fieldset', { class: 'bulk-modes', style: { marginTop: '0.4rem', padding: '0.6rem', background: 'var(--paper)', borderRadius: '10px', border: 0 } },
+    el('legend', { class: 'small', text: 'Werkwijze' }),
+    MODES.map(([key, label, help], i) => el('label', { class: 'check', style: { alignItems: 'flex-start' } }, modeRadios[i], el('span', {}, el('strong', { text: label }), el('span', { class: 'muted small', style: { display: 'block' }, text: help })))));
   body.append(el('div', { class: 'card' },
     el('strong', { text: 'Aankoopgegevens voor deze partij' }),
-    el('p', { class: 'muted small', text: 'Datum, winkel en locatie gelden voor alle flessen van deze partij. Aantal en prijs vul je per fles in.' }),
+    el('p', { class: 'muted small', text: 'Datum, winkel en locatie gelden voor alle flessen van deze partij. Het aantal geef je per wijn aan; de prijs per fles vul je in bij "Per fles controleren" of later op de wijnpagina.' }),
     batch.node,
-    el('div', { style: { marginTop: '0.4rem', padding: '0.6rem', background: 'var(--paper)', borderRadius: '10px' } }, later.wrap)));
+    modeBox));
 
   const addBtn = el('button', { class: 'btn gold', type: 'button', text: '＋ Fles toevoegen', disabled: true });
   const picker = labelPhotoPicker({ onChange: () => { addBtn.disabled = !picker.has('front'); } });
@@ -124,8 +139,9 @@ function uploadView(body, existing, { refreshCount }) {
 
   const progressText = el('span', { class: 'muted small' });
   const startBtn = el('button', { class: 'btn gold sm', type: 'button', text: 'Herkenning starten', hidden: true });
+  const addAllBtn = el('button', { class: 'btn gold sm', type: 'button', hidden: true, onClick: () => addAllQuick() });
   const toQueueBtn = el('a', { class: 'btn ghost sm', href: '#/toevoegen?tab=bulk&bulkTab=queue', text: 'Naar de beoordelingswachtrij →', hidden: true });
-  body.append(el('div', { class: 'row between', style: { margin: '1rem 0 0.5rem' } }, progressText, el('div', { class: 'row' }, toQueueBtn, startBtn)));
+  body.append(el('div', { class: 'row between', style: { margin: '1rem 0 0.5rem' } }, progressText, el('div', { class: 'row' }, toQueueBtn, addAllBtn, startBtn)));
   const list = el('div', { class: 'stack' });
   body.append(list);
 
@@ -133,10 +149,11 @@ function uploadView(body, existing, { refreshCount }) {
   startBtn.addEventListener('click', runQueue);
 
   function addBottle(front, back) {
-    const item = { id: crypto.randomUUID(), front, back: back || null, status: 'wachten', deferred: later.input.checked };
+    const itemMode = mode();
+    const item = { id: crypto.randomUUID(), front, back: back || null, status: 'wachten', deferred: itemMode === 'later', quick: itemMode === 'snel', quantity: 1 };
     items.push(item);
     list.append(card(item));
-    toast(`Fles toegevoegd${back ? ' (voor- en achterkant)' : ''}${later.input.checked ? ' — gaat naar de wachtrij' : ''}`, 'ok');
+    toast(`Fles toegevoegd${back ? ' (voor- en achterkant)' : ''}${item.deferred ? ' — gaat naar de wachtrij' : ''}`, 'ok');
     updateProgress(); runQueue();
   }
 
@@ -164,7 +181,7 @@ function uploadView(body, existing, { refreshCount }) {
             it.status = 'opgeslagen'; toQueueBtn.hidden = false; refreshCount();
           } else {
             it.duplicate = wine ? findDuplicate(existing, wine) : null;
-            it.status = wine ? 'controleren' : 'fout';
+            it.status = !wine ? 'fout' : it.quick && wine.name ? 'snel' : 'controleren';
           }
         } catch (e) {
           it.status = 'fout'; it.error = e.message;
@@ -181,12 +198,16 @@ function uploadView(body, existing, { refreshCount }) {
     const parts = [];
     const busy = c('wachten') + c('herkennen') + c('uploaden');
     if (busy) parts.push(`${busy} bezig`);
+    if (c('snel')) parts.push(`${c('snel')} klaar om toe te voegen`);
+    if (c('toevoegen')) parts.push(`${c('toevoegen')} worden toegevoegd`);
     if (c('controleren')) parts.push(`${c('controleren')} te controleren`);
     if (c('opgeslagen')) parts.push(`${c('opgeslagen')} in wachtrij voor later`);
     if (c('goedgekeurd')) parts.push(`${c('goedgekeurd')} toegevoegd`);
     if (c('fout')) parts.push(`${c('fout')} mislukt`);
     if (c('overgeslagen')) parts.push(`${c('overgeslagen')} overgeslagen`);
     progressText.textContent = items.length ? `${items.length} fles${items.length === 1 ? '' : 'sen'} · ${parts.join(' · ')}` : '';
+    addAllBtn.hidden = c('snel') < 2;
+    addAllBtn.textContent = `✓ Alle ${c('snel')} herkende toevoegen`;
   }
   function draw(it) { const old = list.querySelector(`[data-id="${it.id}"]`); const fresh = card(it); old ? old.replaceWith(fresh) : list.append(fresh); }
 
@@ -197,17 +218,80 @@ function uploadView(body, existing, { refreshCount }) {
       el('div', { class: 'row' }, el('span', { class: `badge ${STATUS_CLASS[it.status]}`, text: STATUS_LABEL[it.status] }), it.confidence !== null && it.confidence !== undefined && it.status === 'controleren' ? el('span', { class: 'muted small', text: `zekerheid ${Math.round(it.confidence * 100)}%` }) : null),
       it.status === 'goedgekeurd' ? el('a', { class: 'small', href: `#/wijn/${it.savedId}`, text: 'Bekijken →' }) : null);
     const b = el('div', { class: 'grow' }, head);
-    if (it.status === 'controleren') b.append(reviewBlock(it));
+    if (it.status === 'snel' || it.status === 'toevoegen') b.append(quickBlock(it));
+    else if (it.status === 'controleren') b.append(reviewBlock(it));
     else if (it.status === 'opgeslagen') b.append(el('p', { class: 'small muted', text: it.wine ? `${wineTitle(it.wine)} — staat klaar in de beoordelingswachtrij.` : 'Herkenning mislukt; in de wachtrij kun je de gegevens handmatig invullen of de herkenning opnieuw proberen.' }));
     else if (it.status === 'fout') b.append(el('p', { class: 'small', text: it.error || 'Onbekende fout' }), el('div', { class: 'row' },
       el('button', { class: 'btn sm', type: 'button', text: 'Opnieuw proberen', onClick: () => { it.status = 'wachten'; it.error = null; draw(it); runQueue(); } }),
       el('button', { class: 'btn ghost sm', type: 'button', text: 'Handmatig invullen', onClick: () => { it.wine = { name: '', type: 'rood' }; it.status = 'controleren'; draw(it); } }),
       el('button', { class: 'btn ghost sm', type: 'button', text: 'Overslaan', onClick: () => { it.status = 'overgeslagen'; draw(it); updateProgress(); } })));
-    else if (it.status === 'goedgekeurd') b.append(el('p', { class: 'small', text: `${wineTitle(it.wine)} · ${it.bottle.quantity} fles${it.bottle.quantity === 1 ? '' : 'sen'}${it.bottle.price ? ` · ${money(it.bottle.price)} p.st.` : ''}` }));
+    else if (it.status === 'goedgekeurd') b.append(el('p', { class: 'small', text: `${wineTitle(it.wine)} · ${it.bottle.quantity} fles${it.bottle.quantity === 1 ? '' : 'sen'}${it.bottle.price ? ` · ${money(it.bottle.price)} p.st.` : ''}${it.merged ? ' · bijgeboekt op de wijn die al in de kelder stond' : ''}${it.quick ? ' · te controleren' : ''}` }));
     else if (it.status === 'overgeslagen') b.append(el('button', { class: 'btn ghost sm', type: 'button', text: 'Toch beoordelen', onClick: () => { it.status = it.wine ? 'controleren' : 'wachten'; draw(it); runQueue(); } }));
     else b.append(el('p', { class: 'muted small', text: it.back ? 'Voor- en achterkant' : 'Voorkant' }));
     c.append(thumb, b);
     return c;
+  }
+
+  // Snelle invoer: alleen het aantal; daarna meteen in de kelder met het label "te controleren".
+  function quickBlock(it) {
+    const busy = it.status === 'toevoegen';
+    const w = it.wine;
+    const qty = el('input', { type: 'number', min: 1, max: 500, value: it.quantity, inputmode: 'numeric', 'aria-label': 'Aantal flessen', style: { width: '4.5rem', textAlign: 'center' }, disabled: busy });
+    qty.addEventListener('input', () => { const n = Math.round(Number(qty.value)); if (n >= 1 && n <= 500) it.quantity = n; });
+    const step = (d) => { it.quantity = Math.min(500, Math.max(1, (Math.round(Number(qty.value)) || 1) + d)); qty.value = it.quantity; };
+    const wrap = el('div', { class: 'stack', style: { gap: '0.5rem' } },
+      el('div', {}, el('strong', { text: wineTitle(w) }),
+        el('div', { class: 'small muted', text: [TYPE_LABELS[w.type] || w.type, [w.appellation, w.region, w.country].filter(Boolean)[0], (w.grapes || []).slice(0, 3).join(', ')].filter(Boolean).join(' · ') })));
+    if (it.confidence !== null && it.confidence !== undefined && it.confidence < 0.6) wrap.append(el('div', { class: 'badge warn', text: 'De AI is niet zeker van deze herkenning; kijk hem straks goed na.' }));
+    if (it.duplicate) wrap.append(el('div', { class: 'badge warn', text: `Lijkt al in de kelder te staan (${it.duplicate.bottles_in_cellar}×). Is het precies dezelfde wijn, dan worden de flessen daar bijgeboekt.` }));
+    wrap.append(el('div', { class: 'row' },
+      el('span', { class: 'small', text: 'Aantal flessen' }),
+      el('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'Eén fles minder', text: '−', disabled: busy, onClick: () => step(-1) }),
+      qty,
+      el('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'Eén fles meer', text: '+', disabled: busy, onClick: () => step(1) })));
+    wrap.append(el('div', { class: 'row' },
+      el('button', { class: 'btn gold', type: 'button', text: busy ? 'Toevoegen…' : '✓ Toevoegen', disabled: busy, onClick: () => addQuick(it) }),
+      el('button', { class: 'btn ghost sm', type: 'button', text: 'Nu alles controleren', disabled: busy, onClick: () => { it.quick = false; it.status = 'controleren'; draw(it); updateProgress(); } }),
+      el('button', { class: 'btn ghost sm', type: 'button', text: 'Overslaan', disabled: busy, onClick: () => { it.status = 'overgeslagen'; draw(it); updateProgress(); } })));
+    return wrap;
+  }
+
+  async function addQuick(it) {
+    if (it.status !== 'snel') return;
+    const n = Math.round(Number(it.quantity));
+    if (!(n >= 1 && n <= 500)) { toast('Vul een aantal tussen 1 en 500 in', 'error'); return false; }
+    it.status = 'toevoegen'; draw(it); updateProgress();
+    const bottle = { ...batch.values(), quantity: n, size_ml: it.wine.volume_ml || 750, currency: 'EUR' };
+    try {
+      let keys = {}; try { keys = await uploadKeys(it); } catch { /* foto's optioneel */ }
+      const create = (extra = {}) => api.post('/api/wines', { ...it.wine, ...keys, quantity: n, bottle, needs_check: true, ...extra });
+      let r;
+      try { r = await create(); }
+      catch (e) {
+        if (e.status !== 409 || !e.data?.duplicate) throw e;
+        r = await create({ merge_into: e.data.duplicate.id }); // de AI ziet dezelfde wijn: flessen bijboeken (en die wijn ook laten nakijken)
+        it.merged = true;
+      }
+      it.savedId = r.wine.id; it.bottle = bottle; it.status = 'goedgekeurd';
+      if (!it.merged) existing.push({ id: r.wine.id, name: it.wine.name, producer: it.wine.producer, vintage: it.wine.vintage, bottles_in_cellar: n });
+      invalidateWines();
+      return true;
+    } catch (e) {
+      it.status = 'snel'; toast(e.message, 'error');
+      return false;
+    } finally { draw(it); updateProgress(); }
+  }
+
+  async function addAllQuick() {
+    addAllBtn.disabled = true;
+    let added = 0;
+    try {
+      for (const it of items.filter((i) => i.status === 'snel')) {
+        if (await addQuick(it)) added++;
+        else break; // bij een fout (bijv. geen verbinding) niet de rest ook laten mislukken
+      }
+    } finally { addAllBtn.disabled = false; }
+    if (added) toast(`${added} wijn${added === 1 ? '' : 'en'} toegevoegd, met het label "te controleren"`, 'ok');
   }
 
   function reviewBlock(it) {
