@@ -550,3 +550,17 @@ p, h1, h2, h3, li, .small, .muted { overflow-wrap: break-word; }
 
 /* ===== Snel toegevoegd: nog te controleren ================================= */
 .card.needs-check { border-left: 4px solid var(--warn); }
+
+/* Bulk: veel foto's tegelijk, per fles gegroepeerd */
+.multi-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 0.6rem; margin-top: 0.7rem; }
+.multi-group { border: 1px solid var(--line); border-radius: 10px; padding: 0.45rem; background: var(--paper); display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.multi-thumbs { display: grid; grid-template-columns: 1fr; gap: 0.3rem; }
+.multi-thumbs.two { grid-template-columns: 1fr 1fr; }
+.multi-thumbs figure { margin: 0; position: relative; }
+.multi-thumbs img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; display: block; background: var(--card); }
+.multi-thumbs figcaption { position: absolute; left: 0.25rem; top: 0.25rem; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 0.7rem; padding: 0.05rem 0.4rem; border-radius: 99px; }
+.multi-thumbs:not(.two) figure { max-width: 50%; }
+.multi-actions { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.multi-actions .btn, .multi-group .row .btn { padding-left: 0.5rem; padding-right: 0.5rem; }
+.multi-actions:empty { display: none; }
+.card.drop-active { outline: 2px dashed var(--gold); outline-offset: -4px; }
