@@ -102,8 +102,35 @@ function renderNav(active) {
   // Op een smal scherm past niet de hele onderbalk; zet het actieve onderdeel in beeld.
   const current = bottom.querySelector('a.active');
   if (current && bottom.scrollWidth > bottom.clientWidth) bottom.scrollLeft = Math.max(0, current.offsetLeft - (bottom.clientWidth - current.offsetWidth) / 2);
+  updateNavHints();
   document.getElementById('user-chip').textContent = user ? user.name : '';
   refreshBell();
+}
+
+// Onderbalk: een pijltje met vervaging aan de kant waar nog menu-onderdelen buiten beeld staan.
+function updateNavHints() {
+  const wrap = document.getElementById('bottomnav-wrap');
+  const bottom = document.getElementById('bottomnav');
+  if (!wrap || !bottom || wrap.hidden) return;
+  const max = bottom.scrollWidth - bottom.clientWidth;
+  wrap.classList.toggle('more-left', max > 2 && bottom.scrollLeft > 2);
+  wrap.classList.toggle('more-right', max > 2 && bottom.scrollLeft < max - 2);
+}
+
+function initNavHints() {
+  const wrap = document.getElementById('bottomnav-wrap');
+  const bottom = document.getElementById('bottomnav');
+  if (!wrap || !bottom) return;
+  bottom.addEventListener('scroll', updateNavHints, { passive: true });
+  window.addEventListener('resize', updateNavHints);
+  if ('ResizeObserver' in window) new ResizeObserver(updateNavHints).observe(bottom);
+  for (const arrow of wrap.querySelectorAll('.bottomnav-arrow')) {
+    arrow.addEventListener('click', () => {
+      const direction = arrow.classList.contains('prev') ? -1 : 1;
+      const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      bottom.scrollBy({ left: direction * bottom.clientWidth * 0.7, behavior: smooth ? 'smooth' : 'auto' });
+    });
+  }
 }
 
 function renderMore(main) {
@@ -192,6 +219,8 @@ async function render() {
 
   document.getElementById('topbar').hidden = !loggedIn;
   document.getElementById('bottomnav').hidden = !loggedIn;
+  const navWrap = document.getElementById('bottomnav-wrap');
+  if (navWrap) navWrap.hidden = !loggedIn;
   const group = MENU_GROUPS.find((item) => item.links.some(([link]) => link === path));
   if (loggedIn) {
     const groupPath = group && NAV.some((item) => item.path === group.path) ? group.path : null;
@@ -240,6 +269,7 @@ window.addEventListener('hashchange', render);
 window.addEventListener('wk:logout', () => { invalidateWines(); navigate('/login'); });
 if (!FRAMED) {
   initTheme();
+  initNavHints();
   applyDesign(getDesign());
   render();
 }
