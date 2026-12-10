@@ -46,6 +46,8 @@ export function applyFilters(wines, f) {
   });
   const cmp = {
     recent: (a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''),
+    added: (a, b) => (b.created_at || '').localeCompare(a.created_at || ''),
+    addedAsc: (a, b) => (a.created_at || '').localeCompare(b.created_at || ''),
     name: (a, b) => (a.name || '').localeCompare(b.name || '', 'nl'),
     producer: (a, b) => (a.producer || '').localeCompare(b.producer || '', 'nl'),
     vintage: (a, b) => (a.vintage || 0) - (b.vintage || 0),
@@ -137,7 +139,8 @@ export async function render(main) {
   const filterBtn = el('button', { class: 'btn ghost', type: 'button', text: 'Filters' });
   const selectBtn = el('button', { class: 'btn ghost cellar-select-btn', type: 'button', text: '☑ Selecteren', 'aria-pressed': 'false', title: 'Wijnen selecteren om ze te verwijderen of door de AI te laten controleren' });
   const sortSel = select([
-    ['recent', 'Laatst gewijzigd'], ['name', 'Naam A-Z'], ['producer', 'Producent A-Z'], ['vintage', 'Jaargang oud → jong'], ['vintageDesc', 'Jaargang jong → oud'],
+    ['recent', 'Laatst gewijzigd'], ['added', 'Toegevoegd: nieuwste eerst'], ['addedAsc', 'Toegevoegd: oudste eerst'],
+    ['name', 'Naam A-Z'], ['producer', 'Producent A-Z'], ['vintage', 'Jaargang oud → jong'], ['vintageDesc', 'Jaargang jong → oud'],
     ['rating', 'Beoordeling'], ['bottles', 'Aantal flessen'], ['drink', 'Drinken vóór'], ['price', 'Prijs hoog → laag'], ['confidence', 'AI-zekerheid laag → hoog'],
   ], { value: f.sort, 'aria-label': 'Sorteren' });
   const viewToggle = el('div', { class: 'view-toggle', role: 'group', 'aria-label': 'Weergave' });

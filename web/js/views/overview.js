@@ -19,6 +19,7 @@ const COLUMNS = [
   ['grapes', 'Druiven', (a, b) => text((a.grapes || []).join()).localeCompare(text((b.grapes || []).join()), 'nl')],
   ['drink', 'Drinkvenster', (a, b) => (a.drink_until || 9999) - (b.drink_until || 9999)],
   ['bottles', 'Flessen', (a, b) => a.bottles_in_cellar - b.bottles_in_cellar],
+  ['created', 'Toegevoegd', (a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))],
   ['updated', 'Gewijzigd', (a, b) => String(a.updated_at || '').localeCompare(String(b.updated_at || ''))],
   ['confidence', 'AI', compareConfidence],
 ];
@@ -131,6 +132,7 @@ export async function render(main) {
       el('td', { class: 'ov-grapes', text: (w.grapes || []).join(', ') || '—' }),
       el('td', { text: drinkWindow(w) }),
       el('td', { class: 'num', text: String(w.bottles_in_cellar ?? 0) }),
+      el('td', { class: 'muted small', text: fmtDate(w.created_at) }),
       el('td', { class: 'muted small', text: fmtDate(w.updated_at) }),
       confidenceCell(w),
       el('td', { class: 'ov-actions' }, el('button', { class: 'btn ghost sm', type: 'button', text: '✎', title: 'Deze rij bewerken', 'aria-label': `${wineTitle(w)} bewerken`, onClick: () => { editing = w.id; draw(); } })));
@@ -177,6 +179,7 @@ export async function render(main) {
       el('td', {}, F.grapes),
       el('td', {}, el('div', { class: 'row', style: { gap: '0.25rem', flexWrap: 'nowrap' } }, F.drink_from, F.drink_until)),
       el('td', { class: 'num', text: String(w.bottles_in_cellar ?? 0) }),
+      el('td', { class: 'muted small', text: fmtDate(w.created_at) }),
       el('td', {}, el('a', { class: 'small', href: `#/wijn/${w.id}/bewerken`, text: 'Alle velden →' })),
       confidenceCell(w),
       el('td', { class: 'ov-actions' }, el('div', { class: 'row', style: { gap: '0.3rem', flexWrap: 'nowrap' } }, saveBtn, el('button', { class: 'btn ghost sm', type: 'button', text: 'Annuleren', onClick: cancel }))));

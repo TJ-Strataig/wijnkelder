@@ -40,7 +40,7 @@ Modern is de standaard en wordt lokaal per browser onthouden; Klassiek blijft be
 
 De belangrijkste routes zijn `#/kelder`, `#/toevoegen`, `#/bulk`, `#/wijn/:id`, `#/vanavond`, `#/sommelier`, `#/selecties` (en detail), `#/avonden` (en detail), `#/blindproeven` (en detail), `#/rekken`, `#/herkomst`, `#/wijnhuizen`, `#/historie`, `#/inzichten`, `#/voorraad` en `#/instellingen`. De moderne kelder biedt daarnaast een lijstweergave die op kleine schermen prettig scrollt.
 
-**Zoeken & filteren** op naam, producent, land, streek, type (rood / wit / rosé / mousserend / port / dessert / versterkt / oranje), jaargang (van–tot), druivenras, bewaarwijn, drinkvenster-status, gekregen, favoriet, locatie, prijs — en sorteren op naam, jaargang, beoordeling, aantal, "drinken vóór" of prijs.
+**Zoeken & filteren** op naam, producent, land, streek, type (rood / wit / rosé / mousserend / port / dessert / versterkt / oranje), jaargang (van–tot), druivenras, bewaarwijn, drinkvenster-status, gekregen, favoriet, locatie, prijs — en sorteren op laatst gewijzigd, **datum van toevoegen** (nieuwste of oudste eerst), naam, producent, jaargang, beoordeling, aantal, "drinken vóór", prijs of AI-zekerheid. Het Wijnoverzicht heeft daarvoor de kolom *Toegevoegd*. De datum van toevoegen is wanneer de wijn in de app is aangemaakt; flessen die je later bij een bestaande wijn toevoegt veranderen die datum niet.
 
 **Flessen openen & historie**
 - Een fles "openen" verplaatst hem naar de **historie** met reden (gedronken, weggegeven, verkocht, kurk/beschadigd, anders), datum, wie en opmerking. Terugzetten kan altijd. Bij een gedronken fles staat in de historie een link naar de proefnotitie in Wijnnotities.
