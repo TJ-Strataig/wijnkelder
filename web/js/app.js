@@ -119,6 +119,17 @@ function updateNavHints() {
   wrap.classList.toggle('more-right', max > 2 && bottom.scrollLeft < max - 2);
 }
 
+// Hoogte van de vaste bovenbalk als CSS-variabele, zodat een plakkende actiebalk er net onder blijft (niet erachter).
+function initTopbarHeight() {
+  const bar = document.getElementById('topbar');
+  const root = document.documentElement;
+  if (!bar || !root?.style) return;
+  const set = () => root.style.setProperty('--topbar-h', `${bar.hidden ? 0 : bar.offsetHeight}px`);
+  set();
+  if (typeof ResizeObserver === 'function') new ResizeObserver(set).observe(bar);
+  window.addEventListener('resize', set);
+}
+
 function initNavHints() {
   const wrap = document.getElementById('bottomnav-wrap');
   const bottom = document.getElementById('bottomnav');
@@ -273,6 +284,7 @@ window.addEventListener('wk:logout', () => { invalidateWines(); navigate('/login
 if (!FRAMED) {
   initTheme();
   initNavHints();
+  initTopbarHeight();
   applyDesign(getDesign());
   render();
 }

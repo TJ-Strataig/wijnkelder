@@ -1,7 +1,9 @@
-// Overzicht van de kelder met zoeken, filters en sorteren.
+// Overzicht van de kelder met zoeken, filters en sorteren. Met "Selecteren" kies je tegels om ze in één keer te
+// verwijderen of door de AI te laten controleren (dezelfde acties als in het Wijnoverzicht).
 import { el, clear, select, checkbox, typeLabel, TYPE_LABELS, TYPE_ICONS, stars, drinkStatus, money, uniqSorted, debounce } from '../util.js';
 import { photoUrl } from '../api.js';
 import { loadWines } from '../data.js';
+import { bulkActions, MAX_AI_BATCH } from '../bulkActions.js';
 import { CONFIDENCE_FILTERS, CONFIDENCE_TITLE, confidencePct, confidenceClass, confidenceMatches, compareConfidence } from '../confidence.js';
 
 const FILTER_KEY = 'wijnkelder.filters';
@@ -57,15 +59,32 @@ export function applyFilters(wines, f) {
   return list.sort(cmp);
 }
 
-export function wineCard(w) {
+// select: { checked, onToggle } maakt van de tegel een selectievakje in plaats van een link naar de wijnpagina.
+export function wineCard(w, { select: sel } = {}) {
   const status = drinkStatus(w, year);
-  const card = el('a', { class: 'wine-card', href: `#/wijn/${w.id}` });
+  const card = sel
+    ? el('div', { class: `wine-card selectable${sel.checked ? ' selected' : ''}`, role: 'checkbox', 'aria-checked': String(!!sel.checked), tabindex: '0', dataset: { id: w.id } })
+    : el('a', { class: 'wine-card', href: `#/wijn/${w.id}` });
   const thumb = el('div', { class: 'thumb' });
   if (w.label_image_url) thumb.append(el('img', { src: photoUrl(w.label_image_url), alt: '', loading: 'lazy' }));
   else thumb.append(el('span', { class: 'placeholder', text: TYPE_ICONS[w.type] || '🍇' }));
   thumb.append(el('span', { class: `type-stripe type-${w.type}` }));
   thumb.append(el('span', { class: 'count-badge', text: `${w.bottles_in_cellar} ×` }));
   if (w.favorite) thumb.append(el('span', { class: 'fav', text: '★' }));
+  if (sel) {
+    const mark = el('span', { class: 'select-mark', 'aria-hidden': 'true', text: sel.checked ? '✓' : '' });
+    thumb.append(mark);
+    let checked = !!sel.checked;
+    const toggle = () => {
+      checked = !checked;
+      card.setAttribute('aria-checked', String(checked));
+      card.classList.toggle('selected', checked);
+      mark.textContent = checked ? '✓' : '';
+      sel.onToggle(checked);
+    };
+    card.addEventListener('click', toggle);
+    card.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); } });
+  }
   card.append(thumb);
   const body = el('div', { class: 'body' });
   body.append(el('h3', { text: w.name + (w.vintage ? ` ${w.vintage}` : '') }));
@@ -86,7 +105,7 @@ export function wineCard(w) {
 
 export async function render(main) {
   const f = loadFilters();
-  const wines = await loadWines();
+  let wines = await loadWines();
   const inCellar = wines.filter((w) => w.bottles_in_cellar > 0);
   const totalBottles = inCellar.reduce((s, w) => s + w.bottles_in_cellar, 0);
   const totalPaid = inCellar.reduce((s, w) => s + (w.cellar_value || 0), 0);
@@ -116,6 +135,7 @@ export async function render(main) {
   // Zoekbalk en filterknop
   const search = el('input', { type: 'search', placeholder: 'Zoek op naam, producent, druif, streek, gerecht…', value: f.q, 'aria-label': 'Zoeken' });
   const filterBtn = el('button', { class: 'btn ghost', type: 'button', text: 'Filters' });
+  const selectBtn = el('button', { class: 'btn ghost cellar-select-btn', type: 'button', text: '☑ Selecteren', 'aria-pressed': 'false', title: 'Wijnen selecteren om ze te verwijderen of door de AI te laten controleren' });
   const sortSel = select([
     ['recent', 'Laatst gewijzigd'], ['name', 'Naam A-Z'], ['producer', 'Producent A-Z'], ['vintage', 'Jaargang oud → jong'], ['vintageDesc', 'Jaargang jong → oud'],
     ['rating', 'Beoordeling'], ['bottles', 'Aantal flessen'], ['drink', 'Drinken vóór'], ['price', 'Prijs hoog → laag'], ['confidence', 'AI-zekerheid laag → hoog'],
@@ -126,7 +146,7 @@ export async function render(main) {
   const cardsBtn = el('button', { class: 'btn ghost sm', type: 'button', text: '▦ Kaarten', 'aria-pressed': view === 'cards' });
   const listBtn = el('button', { class: 'btn ghost sm', type: 'button', text: '☷ Lijst', 'aria-pressed': view === 'list' });
   viewToggle.append(cardsBtn, listBtn);
-  main.append(el('div', { class: 'toolbar modern-cellar-toolbar' }, search, sortSel, filterBtn, viewToggle));
+  main.append(el('div', { class: 'toolbar modern-cellar-toolbar' }, search, sortSel, filterBtn, selectBtn, viewToggle));
 
   // Type-chips, met vooraan "Te controleren" zolang er snel toegevoegde wijnen zijn die nog nagekeken moeten worden
   const chips = el('div', { class: 'chips', style: { marginBottom: '0.8rem' } });
@@ -171,9 +191,36 @@ export async function render(main) {
   main.append(filters);
   filterBtn.addEventListener('click', () => { filters.hidden = !filters.hidden; });
 
+  // Selectiemodus: tik tegels aan; de actiebalk (verwijderen, AI-check met model en effort) is die van het Wijnoverzicht.
+  const selected = new Set();
+  let selecting = false;
+  const bulk = bulkActions({
+    selected, getWines: () => wines,
+    onDeleted: (id) => { wines = wines.filter((w) => w.id !== id); },
+    onUpdated: (updated) => { const i = wines.findIndex((w) => w.id === updated.id); if (i >= 0) wines[i] = { ...wines[i], ...updated }; },
+    redraw: () => update(),
+  });
+  const allBox = checkbox('Alle zichtbare wijnen selecteren');
+  const selectBar = el('div', { class: 'cellar-select-bar', hidden: true },
+    allBox.wrap,
+    el('span', { class: 'muted small', text: `Tik op een wijn om hem te selecteren. AI-check: maximaal ${MAX_AI_BATCH} per keer.` }),
+    el('button', { class: 'btn ghost sm', type: 'button', text: 'Klaar', onClick: () => setSelecting(false) }));
+  function setSelecting(on) {
+    selecting = on;
+    if (!on) selected.clear();
+    selectBtn.setAttribute('aria-pressed', String(on));
+    selectBar.hidden = !on;
+    update();
+  }
+  selectBtn.addEventListener('click', () => setSelecting(!selecting));
+  allBox.input.addEventListener('change', () => {
+    for (const w of applyFilters(wines, f)) { if (allBox.input.checked) selected.add(w.id); else selected.delete(w.id); }
+    update();
+  });
+
   const summary = el('div', { class: 'muted small', style: { marginBottom: '0.6rem' } });
   const grid = el('div', { class: 'grid' });
-  main.append(summary, grid);
+  main.append(selectBar, bulk.bar, bulk.results, summary, grid);
 
   function readInputs() {
     f.q = search.value; f.sort = sortSel.value; f.country = country.value; f.region = region.value; f.grape = grape.value; f.location = location.value;
@@ -194,9 +241,19 @@ export async function render(main) {
     summary.textContent = `${list.length} wijnen · ${bottles} flessen${value ? ` · betaald ${money(value)}` : ''}${est ? ` · indicatie ${money(est)}` : ''}`;
     if (!list.length) {
       grid.append(el('div', { class: 'empty', style: { gridColumn: '1 / -1' } }, el('div', { class: 'big', text: '🍇' }), el('p', { text: wines.length ? 'Geen wijnen gevonden met deze filters.' : 'De kelder is nog leeg. Voeg je eerste wijn toe!' })));
+      syncSelection(list);
       return;
     }
-    for (const w of list) grid.append(wineCard(w));
+    for (const w of list) {
+      grid.append(selecting
+        ? wineCard(w, { select: { checked: selected.has(w.id), onToggle: (on) => { if (on) selected.add(w.id); else selected.delete(w.id); syncSelection(list); } } })
+        : wineCard(w));
+    }
+    syncSelection(list);
+  }
+  function syncSelection(list) {
+    allBox.input.checked = list.length > 0 && list.every((w) => selected.has(w.id));
+    bulk.refresh();
   }
   function setView(next) {
     view = next;
