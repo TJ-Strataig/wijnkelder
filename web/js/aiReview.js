@@ -76,8 +76,10 @@ export function effortName(level) {
   return level ? (EFFORT_LABELS[level] || level).replace(/ \(.*\)$/, '').toLowerCase() : null;
 }
 
-export function runReview(wineId, { model, effort, usePhotos = true } = {}) {
-  return api.post('/api/ai/review', { wine_id: wineId, model, effort, use_photos: usePhotos });
+export async function runReview(wineId, { model, effort, usePhotos = true } = {}) {
+  const result = await api.post('/api/ai/review', { wine_id: wineId, model, effort, use_photos: usePhotos });
+  invalidateWines(); // de server heeft de AI-zekerheid van de wijn bijgewerkt
+  return result;
 }
 
 /** Wijzigingen als lijst met per veld een vinkje (standaard aan): veld · nu · voorstel. */

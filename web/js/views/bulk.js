@@ -366,7 +366,7 @@ function uploadView(body, existing, { refreshCount }) {
     const bottle = { ...batch.values(), quantity: n, size_ml: it.wine.volume_ml || 750, currency: 'EUR' };
     try {
       let keys = {}; try { keys = await uploadKeys(it); } catch { /* foto's optioneel */ }
-      const create = (extra = {}) => api.post('/api/wines', { ...it.wine, ...keys, quantity: n, bottle, needs_check: true, ...extra });
+      const create = (extra = {}) => api.post('/api/wines', { ...it.wine, ...keys, ai_confidence: it.confidence ?? undefined, quantity: n, bottle, needs_check: true, ...extra });
       let r;
       try { r = await create(); }
       catch (e) {
@@ -430,7 +430,7 @@ function uploadView(body, existing, { refreshCount }) {
       it.wine = w; it.bottle = bf.values(); const consumed = df.values() || undefined;
       try {
         let keys = {}; try { keys = await uploadKeys(it); } catch { /* foto's optioneel */ }
-        const create = (extra = {}) => api.post('/api/wines', { ...w, ...keys, quantity: it.bottle.quantity, bottle: it.bottle, consumed, ...extra });
+        const create = (extra = {}) => api.post('/api/wines', { ...w, ...keys, ai_confidence: it.confidence ?? undefined, quantity: it.bottle.quantity, bottle: it.bottle, consumed, ...extra });
         let r;
         try { r = await create(); }
         catch (e) {

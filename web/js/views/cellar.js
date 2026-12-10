@@ -2,6 +2,7 @@
 import { el, clear, select, checkbox, typeLabel, TYPE_LABELS, TYPE_ICONS, stars, drinkStatus, money, uniqSorted, debounce } from '../util.js';
 import { photoUrl } from '../api.js';
 import { loadWines } from '../data.js';
+import { CONFIDENCE_FILTERS, CONFIDENCE_TITLE, confidencePct, confidenceClass, confidenceMatches, compareConfidence } from '../confidence.js';
 
 const FILTER_KEY = 'wijnkelder.filters';
 const year = new Date().getFullYear();
@@ -10,7 +11,7 @@ function loadFilters() {
   try { return { ...defaultFilters(), ...JSON.parse(sessionStorage.getItem(FILTER_KEY) || '{}') }; } catch { return defaultFilters(); }
 }
 function defaultFilters() {
-  return { q: '', types: [], country: '', region: '', grape: '', vintageMin: '', vintageMax: '', aging: '', status: '', gifted: false, favorite: false, toCheck: false, location: '', priceMin: '', priceMax: '', sort: 'recent', showEmpty: false };
+  return { q: '', types: [], country: '', region: '', grape: '', vintageMin: '', vintageMax: '', aging: '', status: '', gifted: false, favorite: false, toCheck: false, confidence: '', location: '', priceMin: '', priceMax: '', sort: 'recent', showEmpty: false };
 }
 
 export function applyFilters(wines, f) {
@@ -29,6 +30,7 @@ export function applyFilters(wines, f) {
     if (f.gifted && !w.any_gifted) return false;
     if (f.favorite && !w.favorite) return false;
     if (f.toCheck && !w.needs_check) return false;
+    if (!confidenceMatches(w, f.confidence)) return false;
     if (f.location && !(w.locations || '').split(',').includes(f.location)) return false;
     const price = w.bottles_in_cellar ? (w.cellar_value || 0) / w.bottles_in_cellar : null;
     const refPrice = price || w.estimated_price;
@@ -49,6 +51,7 @@ export function applyFilters(wines, f) {
     rating: (a, b) => (b.avg_rating || 0) - (a.avg_rating || 0),
     bottles: (a, b) => b.bottles_in_cellar - a.bottles_in_cellar,
     drink: (a, b) => (a.drink_until || 9999) - (b.drink_until || 9999),
+    confidence: compareConfidence,
     price: (a, b) => ((b.cellar_value || 0) / (b.bottles_in_cellar || 1)) - ((a.cellar_value || 0) / (a.bottles_in_cellar || 1)),
   }[f.sort] || (() => 0);
   return list.sort(cmp);
@@ -70,6 +73,8 @@ export function wineCard(w) {
   body.append(el('div', { class: 'meta', text: [typeLabel(w.type), w.region || w.country, (w.grapes || []).slice(0, 2).join(', ')].filter(Boolean).join(' · ') }));
   const badges = el('div', { class: 'badges' });
   if (w.needs_check) badges.append(el('span', { class: 'badge warn', title: 'Snel toegevoegd op basis van AI-herkenning; gegevens nog nakijken', text: '🔍 Te controleren' }));
+  const pct = confidencePct(w);
+  if (pct !== null) badges.append(el('span', { class: `badge ${confidenceClass(pct)}`, title: CONFIDENCE_TITLE, 'aria-label': `AI-zekerheid ${pct}%`, text: `🤖 ${pct}%` }));
   if (status) badges.append(el('span', { class: `badge ${status.cls}`, text: status.label }));
   if (w.aging_wine) badges.append(el('span', { class: 'badge gold', text: 'Bewaarwijn' }));
   if (w.avg_rating) badges.append(el('span', { class: 'badge', title: `${Math.round(w.avg_rating)}/100` }, el('span', { class: 'stars', text: stars(w.avg_rating) })));
@@ -113,7 +118,7 @@ export async function render(main) {
   const filterBtn = el('button', { class: 'btn ghost', type: 'button', text: 'Filters' });
   const sortSel = select([
     ['recent', 'Laatst gewijzigd'], ['name', 'Naam A-Z'], ['producer', 'Producent A-Z'], ['vintage', 'Jaargang oud → jong'], ['vintageDesc', 'Jaargang jong → oud'],
-    ['rating', 'Beoordeling'], ['bottles', 'Aantal flessen'], ['drink', 'Drinken vóór'], ['price', 'Prijs hoog → laag'],
+    ['rating', 'Beoordeling'], ['bottles', 'Aantal flessen'], ['drink', 'Drinken vóór'], ['price', 'Prijs hoog → laag'], ['confidence', 'AI-zekerheid laag → hoog'],
   ], { value: f.sort, 'aria-label': 'Sorteren' });
   const viewToggle = el('div', { class: 'view-toggle', role: 'group', 'aria-label': 'Weergave' });
   const viewKey = 'wijnkelder.cellar-view';
@@ -145,7 +150,7 @@ export async function render(main) {
   main.append(chips);
 
   // Uitgebreide filters
-  const filters = el('div', { class: 'filters', hidden: !(f.country || f.region || f.grape || f.vintageMin || f.vintageMax || f.aging || f.status || f.gifted || f.favorite || f.location || f.priceMin || f.priceMax) });
+  const filters = el('div', { class: 'filters', hidden: !(f.country || f.region || f.grape || f.vintageMin || f.vintageMax || f.aging || f.status || f.confidence || f.gifted || f.favorite || f.location || f.priceMin || f.priceMax) });
   const opt = (arr, label) => [['', label], ...arr.map((v) => [v, v])];
   const country = select(opt(uniqSorted(wines.map((w) => w.country)), 'Alle landen'), { value: f.country });
   const region = select(opt(uniqSorted(wines.map((w) => w.region)), 'Alle streken'), { value: f.region });
@@ -157,11 +162,12 @@ export async function render(main) {
   const pMax = el('input', { type: 'number', placeholder: 'Prijs tot €', value: f.priceMax, min: 0 });
   const aging = select([['', 'Bewaarwijn: alles'], ['ja', 'Alleen bewaarwijnen'], ['nee', 'Geen bewaarwijnen']], { value: f.aging });
   const status = select([['', 'Drinkvenster: alles'], ['peak', 'Nu op z\'n best'], ['ok', 'Kan nu gedronken worden'], ['soon', 'Snel drinken'], ['young', 'Te jong'], ['past', 'Over hoogtepunt']], { value: f.status });
+  const confidence = select(CONFIDENCE_FILTERS, { value: f.confidence, 'aria-label': 'AI-zekerheid', title: CONFIDENCE_TITLE });
   const gifted = checkbox('Alleen gekregen flessen', { checked: f.gifted });
   const fav = checkbox('Alleen favorieten', { checked: f.favorite });
   const showEmpty = checkbox('Ook wijnen zonder voorraad', { checked: f.showEmpty });
   const reset = el('button', { class: 'btn ghost sm', type: 'button', text: 'Filters wissen' });
-  filters.append(country, region, grape, location, vMin, vMax, pMin, pMax, aging, status, gifted.wrap, fav.wrap, showEmpty.wrap, reset);
+  filters.append(country, region, grape, location, vMin, vMax, pMin, pMax, aging, status, confidence, gifted.wrap, fav.wrap, showEmpty.wrap, reset);
   main.append(filters);
   filterBtn.addEventListener('click', () => { filters.hidden = !filters.hidden; });
 
@@ -171,7 +177,7 @@ export async function render(main) {
 
   function readInputs() {
     f.q = search.value; f.sort = sortSel.value; f.country = country.value; f.region = region.value; f.grape = grape.value; f.location = location.value;
-    f.vintageMin = vMin.value; f.vintageMax = vMax.value; f.priceMin = pMin.value; f.priceMax = pMax.value; f.aging = aging.value; f.status = status.value;
+    f.vintageMin = vMin.value; f.vintageMax = vMax.value; f.priceMin = pMin.value; f.priceMax = pMax.value; f.aging = aging.value; f.status = status.value; f.confidence = confidence.value;
     f.gifted = gifted.input.checked; f.favorite = fav.input.checked; f.showEmpty = showEmpty.input.checked;
   }
   function update() {
@@ -201,11 +207,11 @@ export async function render(main) {
   listBtn.addEventListener('click', () => setView('list'));
   const debounced = debounce(update, 150);
   search.addEventListener('input', debounced);
-  for (const c of [sortSel, country, region, grape, location, vMin, vMax, pMin, pMax, aging, status, gifted.input, fav.input, showEmpty.input]) c.addEventListener('change', update);
+  for (const c of [sortSel, country, region, grape, location, vMin, vMax, pMin, pMax, aging, status, confidence, gifted.input, fav.input, showEmpty.input]) c.addEventListener('change', update);
   reset.addEventListener('click', () => {
     Object.assign(f, defaultFilters());
     search.value = ''; sortSel.value = 'recent';
-    for (const s of [country, region, grape, location, aging, status]) s.value = '';
+    for (const s of [country, region, grape, location, aging, status, confidence]) s.value = '';
     for (const i of [vMin, vMax, pMin, pMax]) i.value = '';
     gifted.input.checked = fav.input.checked = showEmpty.input.checked = false;
     chips.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));

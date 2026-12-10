@@ -272,3 +272,14 @@ export async function setSetting(env, key, value, userId) {
     'INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at'
   ).bind(key, JSON.stringify(value), userId || null, nowIso()).run();
 }
+
+// AI-zekerheid per wijn (kolom ai_confidence, migratie 0013). Zonder de kolom wordt de zekerheid stil overgeslagen.
+// Een ontbrekende kolom wordt niet onthouden, zodat de app de kolom direct na de migratie gebruikt.
+let aiConfidenceReady = false;
+export async function hasAiConfidence(env) {
+  if (aiConfidenceReady) return true;
+  const cols = (await env.DB.prepare('PRAGMA table_info(wines)').all()).results || [];
+  aiConfidenceReady = cols.some((c) => c.name === 'ai_confidence');
+  return aiConfidenceReady;
+}
+

@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS wines (
   estimated_price_at TEXT,
   favorite           INTEGER NOT NULL DEFAULT 0,
   needs_check        INTEGER NOT NULL DEFAULT 0, -- 1 = snel toegevoegd, nog te controleren (migratie 0012)
+  ai_confidence      REAL,                       -- 0-1: hoe zeker de AI is van de identiteit (migratie 0013)
   notes              TEXT,
   barcode            TEXT,                   -- EAN/UPC
   latitude           REAL,                   -- herkomst (kaart)

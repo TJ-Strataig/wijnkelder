@@ -131,3 +131,25 @@ test('overzicht: AI-check voor de selectie met gekozen model en effort; voorstel
   assert.match(results.textContent, /Opgeslagen \(1 veld\)/);
   assert.deepEqual(errors, []);
 });
+
+test('overzicht: AI-zekerheid als kolom en als filter; een AI-check werkt het percentage meteen bij', async () => {
+  seed(); calls.length = 0; errors.length = 0;
+  db.set('a', { ...db.get('a'), ai_confidence: 0.45 });
+  db.set('b', { ...db.get('b'), ai_confidence: 0.92 });
+  const main = el('main');
+  await render(main, { query: new URLSearchParams() });
+  await flush();
+  const conf = main.querySelectorAll('select').find((s) => s.attrs['aria-label'] === 'AI-zekerheid');
+  conf.value = 'lt70'; await conf.fire('change');
+  assert.deepEqual(rowIds(main), ['a']);
+  assert.match(main.querySelector('tbody').textContent, /45%/);
+  conf.value = 'none'; await conf.fire('change');
+  assert.deepEqual(rowIds(main), ['c']);
+  // AI-check op c (antwoord: zekerheid 90%) → c heeft nu een percentage en valt uit "zonder AI-zekerheid"
+  await tick(main, 'c');
+  await button(main, 'AI-check').click(); await flush();
+  assert.deepEqual(rowIds(main), []);
+  conf.value = 'gte90'; await conf.fire('change');
+  assert.deepEqual(rowIds(main).sort(), ['b', 'c']);
+  assert.deepEqual(errors, []);
+});

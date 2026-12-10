@@ -1,6 +1,6 @@
 // AI-functies: etiket herkennen vanaf een foto, prijsindicatie en spijs-wijn advies uit de eigen kelder.
 // Werkt met Anthropic (Claude) én met elke OpenAI-compatibele API; de beheerder kiest aanbieder, sleutel en model in de app.
-import { HttpError, json, readJson, str, num, strArray, oneOf, rateLimit, WINE_TYPES, logActivity, nowIso, getSetting, setSetting, encryptSecret, decryptSecret, safeHttpsUrl } from './util.js';
+import { HttpError, json, readJson, str, num, strArray, oneOf, rateLimit, WINE_TYPES, logActivity, nowIso, getSetting, setSetting, encryptSecret, decryptSecret, safeHttpsUrl, hasAiConfidence } from './util.js';
 
 const WINE_SCHEMA_HINT = `{
   "name": "naam van de wijn zoals op het etiket (zonder producent als die apart staat)",
@@ -741,6 +741,10 @@ export async function reviewWine(req, env, { user }) {
   const changes = REVIEW_FIELDS.filter((f) => Object.hasOwn(proposal, f) && !sameValue(current[f], proposal[f]))
     .map((field) => ({ field, from: current[field], to: proposal[field] }));
   const note = typeof result?.review_note === 'string' ? result.review_note.trim().slice(0, 1000) || null : null;
+  // De zekerheid is een oordeel over de identiteit van de wijn, geen wijngegeven: die wordt altijd bijgewerkt (ook als je
+  // het voorstel niet overneemt), zodat de kelder het meest recente AI-oordeel toont. "Gewijzigd" blijft ongemoeid.
+  const confidence = safeNum(result?.confidence, 0, 1);
+  if (confidence !== null && await hasAiConfidence(env)) await env.DB.prepare('UPDATE wines SET ai_confidence = ? WHERE id = ?').bind(confidence, w.id).run();
   await logActivity(env, user.id, 'ai.review', 'wine', w.id, { name: w.name, model: cfg.model, effort, photos: photos.length, changes: changes.map((c) => c.field) });
-  return json({ wine_id: w.id, model: cfg.model, effort, photos: photos.length, confidence: safeNum(result?.confidence, 0, 1), note, changes });
+  return json({ wine_id: w.id, model: cfg.model, effort, photos: photos.length, confidence, note, changes });
 }

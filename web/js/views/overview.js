@@ -4,6 +4,7 @@
 import { el, clear, select, checkbox, toast, confirmDialog, typeLabel, TYPE_LABELS, TYPE_ICONS, wineTitle, fmtDate, debounce } from '../util.js';
 import { api, photoUrl } from '../api.js';
 import { loadWines, invalidateWines } from '../data.js';
+import { CONFIDENCE_FILTERS, CONFIDENCE_TITLE, confidencePct, confidenceClass, confidenceMatches, compareConfidence } from '../confidence.js';
 import { aiPicker, effortName, runReview, changesList, applyChanges, reviewSummary, saveWineFields, modelName } from '../aiReview.js';
 
 const MAX_AI_BATCH = 50;
@@ -20,14 +21,20 @@ const COLUMNS = [
   ['drink', 'Drinkvenster', (a, b) => (a.drink_until || 9999) - (b.drink_until || 9999)],
   ['bottles', 'Flessen', (a, b) => a.bottles_in_cellar - b.bottles_in_cellar],
   ['updated', 'Gewijzigd', (a, b) => String(a.updated_at || '').localeCompare(String(b.updated_at || ''))],
+  ['confidence', 'AI', compareConfidence],
 ];
+
+function confidenceCell(w) {
+  const pct = confidencePct(w);
+  return el('td', { class: 'num' }, pct === null ? el('span', { class: 'muted', text: '—' }) : el('span', { class: `badge ${confidenceClass(pct)}`, title: CONFIDENCE_TITLE, text: `${pct}%` }));
+}
 
 const drinkWindow = (w) => (w.drink_from || w.drink_until ? `${w.drink_from || '?'} – ${w.drink_until || '?'}` : '—');
 
 export async function render(main) {
   main.classList.add('wide');
   let wines = await loadWines({ force: true });
-  const state = { q: '', type: '', showEmpty: false, toCheck: false, sort: 'name', dir: 1 };
+  const state = { q: '', type: '', confidence: '', showEmpty: false, toCheck: false, sort: 'name', dir: 1 };
   const selected = new Set();
   let editing = null;
 
@@ -41,12 +48,14 @@ export async function render(main) {
   search.addEventListener('input', debounce(() => { state.q = search.value; draw(); }, 150));
   const typeSel = select([['', 'Alle types'], ...Object.entries(TYPE_LABELS)], { value: '', 'aria-label': 'Type', style: { width: 'auto' } });
   typeSel.addEventListener('change', () => { state.type = typeSel.value; draw(); });
+  const confSel = select(CONFIDENCE_FILTERS, { value: '', 'aria-label': 'AI-zekerheid', title: CONFIDENCE_TITLE, style: { width: 'auto' } });
+  confSel.addEventListener('change', () => { state.confidence = confSel.value; draw(); });
   const empty = checkbox('Ook wijnen zonder flessen');
   empty.input.addEventListener('change', () => { state.showEmpty = empty.input.checked; draw(); });
   const toCheck = checkbox('Alleen te controleren');
   toCheck.input.addEventListener('change', () => { state.toCheck = toCheck.input.checked; draw(); });
   const count = el('span', { class: 'muted small' });
-  main.append(el('div', { class: 'toolbar' }, search, typeSel, empty.wrap, toCheck.wrap, count));
+  main.append(el('div', { class: 'toolbar' }, search, typeSel, confSel, empty.wrap, toCheck.wrap, count));
 
   // Actiebalk voor de selectie
   const selCount = el('strong');
@@ -66,7 +75,7 @@ export async function render(main) {
   allBox.addEventListener('change', () => { for (const w of visible()) { if (allBox.checked) selected.add(w.id); else selected.delete(w.id); } draw(); });
   const headRow = el('tr', {}, el('th', { class: 'ov-check' }, allBox), el('th', { class: 'ov-thumb', 'aria-label': 'Foto' }));
   for (const [key, label] of COLUMNS) {
-    const th = el('th', { class: key === 'bottles' ? 'num' : '' });
+    const th = el('th', { class: key === 'bottles' || key === 'confidence' ? 'num' : '', title: key === 'confidence' ? CONFIDENCE_TITLE : undefined });
     const b = el('button', { class: 'ov-sort', type: 'button', text: label, onClick: () => { state.dir = state.sort === key ? -state.dir : 1; state.sort = key; draw(); } });
     th.append(b);
     headRow.append(th);
@@ -82,6 +91,7 @@ export async function render(main) {
       if (!state.showEmpty && !w.bottles_in_cellar) return false;
       if (state.type && w.type !== state.type) return false;
       if (state.toCheck && !w.needs_check) return false;
+      if (!confidenceMatches(w, state.confidence)) return false;
       if (!q) return true;
       const hay = [w.name, w.producer, w.country, w.region, w.appellation, w.vintage, ...(w.grapes || [])].join(' ').toLowerCase();
       return q.split(/\s+/).every((part) => hay.includes(part));
@@ -131,6 +141,7 @@ export async function render(main) {
       el('td', { text: drinkWindow(w) }),
       el('td', { class: 'num', text: String(w.bottles_in_cellar ?? 0) }),
       el('td', { class: 'muted small', text: fmtDate(w.updated_at) }),
+      confidenceCell(w),
       el('td', { class: 'ov-actions' }, el('button', { class: 'btn ghost sm', type: 'button', text: '✎', title: 'Deze rij bewerken', 'aria-label': `${wineTitle(w)} bewerken`, onClick: () => { editing = w.id; draw(); } })));
     return tr;
   }
@@ -176,6 +187,7 @@ export async function render(main) {
       el('td', {}, el('div', { class: 'row', style: { gap: '0.25rem', flexWrap: 'nowrap' } }, F.drink_from, F.drink_until)),
       el('td', { class: 'num', text: String(w.bottles_in_cellar ?? 0) }),
       el('td', {}, el('a', { class: 'small', href: `#/wijn/${w.id}/bewerken`, text: 'Alle velden →' })),
+      confidenceCell(w),
       el('td', { class: 'ov-actions' }, el('div', { class: 'row', style: { gap: '0.3rem', flexWrap: 'nowrap' } }, saveBtn, el('button', { class: 'btn ghost sm', type: 'button', text: 'Annuleren', onClick: cancel }))));
     tr.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); save(); }
@@ -253,6 +265,9 @@ export async function render(main) {
         job.status = 'bezig'; drawJob(job); update();
         try {
           job.result = await runReview(job.wine.id, choice);
+          // De server bewaart de nieuwe zekerheid direct; de tabel toont hem meteen.
+          const row = wines.find((x) => x.id === job.wine.id);
+          if (row && job.result.confidence !== null && job.result.confidence !== undefined) row.ai_confidence = job.result.confidence;
           job.status = job.result.changes.length ? 'klaar' : 'geen';
         } catch (e) {
           job.status = 'fout'; job.error = e.message;
@@ -267,6 +282,7 @@ export async function render(main) {
     try { await Promise.all(Array.from({ length: PARALLEL_REVIEWS }, worker)); }
     finally {
       aiRunning = false; aiBtn.disabled = false; closeBtn.disabled = false;
+      if (!editing) draw();
       for (const job of jobs) if (job.status === 'wachten') { job.status = 'fout'; job.error = 'Niet gecontroleerd (AI-limiet bereikt).'; drawJob(job); }
       update();
     }
