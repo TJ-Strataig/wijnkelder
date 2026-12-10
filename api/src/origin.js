@@ -9,30 +9,93 @@ export function nameKey(s) {
   return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\b(chateau|domaine|domain|bodega|bodegas|cantina|tenuta|weingut|estate|winery|vineyards?|maison|azienda agricola|quinta)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
-// Eén poging bij Nominatim; geeft {lat, lon, label} of null.
-async function geocodeOnce(query) {
-  const url = `${NOMINATIM}?format=jsonv2&limit=1&accept-language=nl&q=${encodeURIComponent(query)}`;
-  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT, 'Accept': 'application/json' } });
-  if (!res.ok) return null;
-  const data = await res.json().catch(() => []);
-  const hit = Array.isArray(data) && data[0];
+// Nominatim staat maximaal 1 verzoek per seconde toe (https://operations.osmfoundation.org/policies/nominatim/).
+let geocodeDelayMs = 1100;
+let lastGeocodeAt = 0;
+export function setGeocodeDelay(ms) { geocodeDelayMs = ms; lastGeocodeAt = 0; } // alleen voor tests
+
+// De geocodeerdienst weigert of is onbereikbaar: niet hetzelfde als "niet gevonden".
+class GeocoderUnavailable extends Error {}
+
+const plain = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[-‐]/g, ' ').replace(/\s+/g, ' ').trim();
+
+// Landnamen zoals de app ze opslaat (Nederlands, soms Engels of in de eigen taal) → ISO-code, zodat Nominatim alleen
+// in dat land zoekt (anders vindt "Baden" ook Oostenrijk en "Vino Rosso" een restaurant in de VS).
+const COUNTRY_CODES = Object.fromEntries(Object.entries({
+  fr: ['frankrijk', 'france'], it: ['italie', 'italy', 'italia'], es: ['spanje', 'spain', 'espana'], de: ['duitsland', 'germany', 'deutschland'],
+  at: ['oostenrijk', 'austria', 'osterreich'], pt: ['portugal'], ch: ['zwitserland', 'switzerland', 'schweiz', 'suisse', 'svizzera'],
+  hu: ['hongarije', 'hungary', 'magyarorszag'], gr: ['griekenland', 'greece'], si: ['slovenie', 'slovenia'], hr: ['kroatie', 'croatia', 'hrvatska'],
+  ro: ['roemenie', 'romania'], bg: ['bulgarije', 'bulgaria'], ge: ['georgie', 'georgia'], md: ['moldavie', 'moldova'], lb: ['libanon', 'lebanon'],
+  il: ['israel'], tr: ['turkije', 'turkey', 'turkiye'], cy: ['cyprus'], mt: ['malta'], rs: ['servie', 'serbia'], mk: ['noord macedonie', 'north macedonia'],
+  cz: ['tsjechie', 'czechia', 'czech republic'], sk: ['slowakije', 'slovakia'], pl: ['polen', 'poland'], lu: ['luxemburg', 'luxembourg'],
+  be: ['belgie', 'belgium', 'belgique'], nl: ['nederland', 'netherlands'], gb: ['verenigd koninkrijk', 'engeland', 'united kingdom', 'england', 'groot brittannie'],
+  dk: ['denemarken', 'denmark'], se: ['zweden', 'sweden'], us: ['verenigde staten', 'vs', 'usa', 'united states', 'amerika'], ca: ['canada'],
+  mx: ['mexico'], cl: ['chili', 'chile'], ar: ['argentinie', 'argentina'], uy: ['uruguay'], br: ['brazilie', 'brazil', 'brasil'], pe: ['peru'], bo: ['bolivia'],
+  za: ['zuid afrika', 'south africa'], au: ['australie', 'australia'], nz: ['nieuw zeeland', 'new zealand'], cn: ['china'], jp: ['japan'], in: ['india'],
+  ma: ['marokko', 'morocco'], tn: ['tunesie', 'tunisia'], dz: ['algerije', 'algeria'], am: ['armenie', 'armenia'], ua: ['oekraine', 'ukraine'],
+}).flatMap(([code, names]) => names.map((n) => [n, code])));
+export function countryCode(country) { return COUNTRY_CODES[plain(country)] || null; }
+
+// Classificaties en kwaliteitsaanduidingen zijn geen plaatsnamen; Nominatim vindt er niets mee.
+const LONG_TERMS = [
+  /appellation d'origine (contr[oô]l[ée]e|prot[ée]g[ée]e)/gi, /indication g[ée]ographique prot[ée]g[ée]e/gi, /vin de pays( d['e])?/gi,
+  /denominazione di origine controllata( e garantita)?/gi, /indicazione geografica tipica/gi, /denominaci[oó]n de origen( calificada)?/gi, /vino de la tierra( de)?/gi,
+  /denomina[cç][aã]o de origem controlada/gi, /vinho regional/gi, /deutscher qualit[aä]tswein/gi, /qualit[aä]tswein( aus [ÖöO]sterreich)?( mit pr[aä]dikat)?/gi, /pr[aä]dikatswein/gi,
+  /(estate )?wine of origin/gi, /(premier|1er|grand|deuxi[eè]me) cru( class[ée])?/gi, /cru bourgeois/gi, /\bgran reserva\b/gi, /\b(superiore|riserva|reserva|crianza)\b/gi, /\bbiologisch\b/gi,
+];
+const SHORT_TERMS = /(^|[\s,.;/])(AOC|AOP|AC|DOCG|DOCa|DOC|DOQ|DOP|DO|IGP|IGT|IXP|IG|VdP|VdT|VCP|VQA|WO|AVA|DAC|QbA|QmP|GI)(?=$|[\s,.;/])/g;
+
+// Maakt van AI-tekst als "Piemonte (Monferrato, Montegrosso d'Asti)" of "Pays d'Oc IGP (Indication …)" een zoekbare plaatsnaam.
+export function cleanPlace(s) {
+  if (!s) return null;
+  let t = String(s).replace(/\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ');
+  t = t.split(/\s[–—-]\s/)[0];
+  for (const re of LONG_TERMS) t = t.replace(re, ' ');
+  t = t.replace(SHORT_TERMS, '$1').replace(/\s+/g, ' ').replace(/^[\s,;.:/-]+|[\s,;.:/-]+$/g, '').replace(/\s+,/g, ',').trim();
+  return t.length >= 2 ? t.slice(0, 150) : null;
+}
+
+async function waitTurn() {
+  const wait = lastGeocodeAt + geocodeDelayMs - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastGeocodeAt = Date.now();
+}
+
+// Eén poging bij Nominatim; geeft {lat, lon, label} of null (niets gevonden). Gooit GeocoderUnavailable bij een weigering.
+async function geocodeOnce(query, cc = null) {
+  await waitTurn();
+  const url = `${NOMINATIM}?format=jsonv2&limit=1&accept-language=nl${cc ? `&countrycodes=${cc}` : ''}&q=${encodeURIComponent(query)}`;
+  let res;
+  try { res = await fetch(url, { headers: { 'User-Agent': USER_AGENT, 'Accept': 'application/json' } }); } catch { throw new GeocoderUnavailable('onbereikbaar'); }
+  if (!res.ok) throw new GeocoderUnavailable(`HTTP ${res.status}`);
+  const data = await res.json().catch(() => null);
+  if (!Array.isArray(data)) throw new GeocoderUnavailable('ongeldig antwoord');
+  const hit = data[0];
   if (!hit) return null;
   const lat = Number(hit.lat), lon = Number(hit.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   return { lat, lon, label: String(hit.display_name || query).slice(0, 200) };
 }
 
-// Van precies naar grof: producent → appellatie → streek → land.
-async function geocodeWine(w) {
+// Van precies naar grof: producent → appellatie → streek → land. Elke zoekvraag maar één keer.
+export function geocodeAttempts(w) {
+  const cc = countryCode(w.country);
+  const country = w.country ? String(w.country).trim() : null;
+  const producer = cleanPlace(w.producer), appellation = cleanPlace(w.appellation), region = cleanPlace(w.region);
+  const withCountry = (...parts) => [...parts, cc ? null : country].filter(Boolean).join(', ');
   const attempts = [];
-  if (w.producer && (w.region || w.country)) attempts.push({ precision: 'producer', q: [w.producer, w.appellation || w.region, w.country].filter(Boolean).join(', ') });
-  if (w.appellation) attempts.push({ precision: 'appellation', q: [w.appellation, w.region, w.country].filter(Boolean).join(', ') });
-  if (w.region) attempts.push({ precision: 'region', q: [w.region, w.country].filter(Boolean).join(', ') });
-  if (w.country) attempts.push({ precision: 'country', q: w.country });
-  for (const a of attempts) {
-    const hit = await geocodeOnce(a.q);
+  if (producer && (appellation || region || country)) attempts.push({ precision: 'producer', q: withCountry(producer, appellation || region) });
+  if (appellation) attempts.push({ precision: 'appellation', q: withCountry(appellation, region && plain(region) !== plain(appellation) ? region : null) });
+  if (region) attempts.push({ precision: 'region', q: withCountry(region) });
+  if (country) attempts.push({ precision: 'country', q: country });
+  const seen = new Set();
+  return attempts.filter((a) => (seen.has(plain(a.q)) ? false : (seen.add(plain(a.q)), true))).map((a) => ({ ...a, cc }));
+}
+
+async function geocodeWine(w) {
+  for (const a of geocodeAttempts(w)) {
+    const hit = await geocodeOnce(a.q, a.cc);
     if (hit) return { ...hit, precision: a.precision };
-    await new Promise((r) => setTimeout(r, 1100)); // Nominatim: max 1 verzoek per seconde
   }
   return null;
 }
@@ -53,14 +116,21 @@ export async function mapData(req, env) {
     const lat = w.latitude ?? p?.latitude, lon = w.longitude ?? p?.longitude;
     const item = { id: w.id, name: w.name, producer: w.producer, producer_id: p?.id || null, country: w.country, region: w.region, appellation: w.appellation, type: w.type, vintage: w.vintage, bottles: w.bottles };
     if (lat !== null && lat !== undefined && lon !== null && lon !== undefined) located.push({ ...item, lat, lon, precision: w.geo_precision || (p ? 'producer' : null), label: w.geo_label });
-    else missing.push(item);
+    else missing.push({ ...item, unfound: w.geo_precision === NOT_FOUND, searchable: Boolean(w.country || w.region) });
   }
   return json({ located, missing });
 }
 
-// POST /api/map/geocode { wine_id? } — geocodeert één wijn, of (zonder id) maximaal 5 wijnen zonder coördinaten.
+// Markering voor "gezocht, niets gevonden": zo'n wijn blokkeert de rij niet. Wijzigen van de herkomst wist de markering.
+const NOT_FOUND = 'none';
+const GEOCODE_BATCH = 3;
+const PENDING = `w.latitude IS NULL AND (w.geo_precision IS NULL OR w.geo_precision != '${NOT_FOUND}') AND (w.country IS NOT NULL OR w.region IS NOT NULL)
+       AND EXISTS (SELECT 1 FROM bottles b WHERE b.wine_id = w.id AND b.status = 'in_cellar')`;
+
+// POST /api/map/geocode { wine_id? } — geocodeert één wijn, of (zonder id) de volgende paar wijnen zonder coördinaten.
+// Antwoord: { results, remaining, unavailable? } — unavailable: de geocodeerdienst weigerde; probeer later opnieuw.
 export async function geocode(req, env, { user }) {
-  await rateLimit(env, `geo:${user.id}`, 30, 3600);
+  await rateLimit(env, `geo:${user.id}`, 60, 3600);
   const body = await readJson(req, 5000);
   let wines;
   if (body.wine_id) {
@@ -68,26 +138,28 @@ export async function geocode(req, env, { user }) {
     if (!w) throw new HttpError(404, 'Wijn niet gevonden.');
     wines = [w];
   } else {
-    wines = (await env.DB.prepare(
-      `SELECT w.* FROM wines w WHERE w.latitude IS NULL AND (w.country IS NOT NULL OR w.region IS NOT NULL)
-       AND EXISTS (SELECT 1 FROM bottles b WHERE b.wine_id = w.id AND b.status = 'in_cellar') LIMIT 5`
-    ).all()).results;
+    wines = (await env.DB.prepare(`SELECT w.* FROM wines w WHERE ${PENDING} ORDER BY w.created_at, w.id LIMIT ${GEOCODE_BATCH}`).all()).results;
   }
   const results = [];
+  let unavailable = false;
   for (const w of wines) {
-    const hit = await geocodeWine(w);
+    let hit;
+    try { hit = await geocodeWine(w); } catch (e) {
+      if (!(e instanceof GeocoderUnavailable)) throw e;
+      console.warn('geocoding niet beschikbaar', e.message);
+      unavailable = true;
+      break;
+    }
     if (hit) {
       await env.DB.prepare('UPDATE wines SET latitude = ?, longitude = ?, geo_label = ?, geo_precision = ? WHERE id = ?').bind(hit.lat, hit.lon, hit.label, hit.precision, w.id).run();
       results.push({ wine_id: w.id, ok: true, precision: hit.precision, label: hit.label });
     } else {
+      await env.DB.prepare('UPDATE wines SET latitude = NULL, longitude = NULL, geo_label = NULL, geo_precision = ? WHERE id = ?').bind(NOT_FOUND, w.id).run();
       results.push({ wine_id: w.id, ok: false });
     }
   }
-  const remaining = (await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM wines w WHERE w.latitude IS NULL AND (w.country IS NOT NULL OR w.region IS NOT NULL)
-     AND EXISTS (SELECT 1 FROM bottles b WHERE b.wine_id = w.id AND b.status = 'in_cellar')`
-  ).first()).n;
-  return json({ results, remaining });
+  const remaining = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM wines w WHERE ${PENDING}`).first()).n;
+  return json({ results, remaining, ...(unavailable ? { unavailable: true, message: 'De kaartdienst (OpenStreetMap) weigert op dit moment verzoeken. Probeer het later opnieuw.' } : {}) });
 }
 
 // PUT /api/wines/:id/location { latitude, longitude } — handmatig corrigeren (bijv. door een speld te verplaatsen).
@@ -168,7 +240,11 @@ export async function buildProducerProfile(req, env, { user }) {
   };
   // Als de AI geen betrouwbare coördinaten gaf, probeer geocoding op adres/naam.
   if (row.latitude === null && (row.address || row.region)) {
-    const hit = await geocodeOnce([name, row.address || row.region, row.country].filter(Boolean).join(', '));
+    const cc = countryCode(row.country);
+    const hit = await geocodeOnce([cleanPlace(name), cleanPlace(row.address) || cleanPlace(row.region), cc ? null : row.country].filter(Boolean).join(', '), cc).catch((e) => {
+      if (e instanceof GeocoderUnavailable) return null; // profiel toch opslaan, zonder coördinaten
+      throw e;
+    });
     if (hit) { row.latitude = hit.lat; row.longitude = hit.lon; }
   }
   const existing = await env.DB.prepare('SELECT id, notes FROM producers WHERE name_key = ?').bind(key).first();
