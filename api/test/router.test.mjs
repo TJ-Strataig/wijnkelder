@@ -15,7 +15,7 @@ test('late navigation renders are detached, disposed and cannot redirect the cur
   await mock.module('../../web/js/data.js', { namedExports: { invalidateWines() {} } });
   let finishSlow, slowDisposed = 0, currentDisposed = 0;
   const slow = new Promise((resolve) => { finishSlow = resolve; });
-  for (const name of ['login', 'cellar', 'wine', 'add', 'history', 'wishlist', 'settings', 'map', 'tonight', 'chat', 'insights', 'manage', 'producers']) {
+  for (const name of ['login', 'cellar', 'wine', 'add', 'history', 'wishlist', 'settings', 'map', 'tonight', 'chat', 'insights', 'manage', 'producers', 'overview']) {
     await mock.module(`../../web/js/views/${name}.js`, { namedExports: { render: async (main, ctx) => {
       if (name === 'cellar') {
         main.classList.add('slow-class');

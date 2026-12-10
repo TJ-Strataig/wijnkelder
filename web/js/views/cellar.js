@@ -91,6 +91,7 @@ export async function render(main) {
   const head = el('div', { class: 'row between' },
     el('div', {}, el('h1', { text: 'Onze kelder' }), el('div', { class: 'muted small', text: `${totalBottles} flessen · ${inCellar.length} verschillende wijnen` })),
     el('div', { class: 'row' },
+      el('a', { class: 'btn ghost', href: '#/overzicht', title: 'Alle wijnen in één tabel: bewerken, selecteren, verwijderen en AI-check', text: '📋 Overzicht' }),
       el('a', { class: 'btn secondary', href: '#/toevoegen?tab=friends', text: '📷 Bij vrienden gedronken' }),
       el('a', { class: 'btn gold', href: '#/toevoegen', text: '＋ Wijn toevoegen' })));
   main.append(head);

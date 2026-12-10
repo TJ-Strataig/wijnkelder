@@ -5,6 +5,7 @@ import { invalidateWines } from '../data.js';
 import { dishesForWine } from '../pairings.js';
 import { producerPanel } from './producers.js';
 import { WIJNNOTITIES_URL } from '../../config.js';
+import { reviewDialog } from '../aiReview.js';
 
 // Proefnotities maak je in Wijnnotities; deze link opent daar de wijn uit de kelder.
 export function wijnnotitiesUrl(wineId) {
@@ -38,6 +39,7 @@ export async function render(main, { params, navigate }) {
       el('a', { href: '#/kelder', class: 'muted small', text: '← Terug naar de kelder' }),
       el('div', { class: 'row' },
         el('button', { class: 'btn ghost sm', type: 'button', text: w.favorite ? '★ Favoriet' : '☆ Favoriet', onClick: async () => { await api.post(`/api/wines/${w.id}/favorite`, { favorite: !w.favorite }); reload(); } }),
+        el('button', { class: 'btn secondary sm', type: 'button', text: '🤖 AI-check', title: 'Laat de AI alle gegevens opnieuw controleren, met een model naar keuze', onClick: () => reviewDialog(w, { onApplied: reload }) }),
         el('a', { class: 'btn secondary sm', href: `#/wijn/${w.id}/bewerken`, text: '✎ Bewerken' }))));
 
     // Snel toegevoegd (bulk) → nog nakijken; "Gecontroleerd" haalt het label weg.

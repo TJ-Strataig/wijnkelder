@@ -342,7 +342,7 @@ input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; }
 input[type="range"] { height: 44px; }
 /* Geen "plakkende" hover-kleuren op touchscreens */
 @media (hover: none) {
-  .btn:hover { background: var(--bordeaux); }
+  .btn:not(.gold):not(.secondary):not(.ghost):not(.danger):hover { background: var(--bordeaux); }
   .wine-card:hover { transform: none; }
   .sidenav a:hover, .icon-btn:hover { background: transparent; }
 }
@@ -564,3 +564,39 @@ p, h1, h2, h3, li, .small, .muted { overflow-wrap: break-word; }
 .multi-actions .btn, .multi-group .row .btn { padding-left: 0.5rem; padding-right: 0.5rem; }
 .multi-actions:empty { display: none; }
 .card.drop-active { outline: 2px dashed var(--gold); outline-offset: -4px; }
+
+/* Wijnoverzicht (groot scherm) en AI-check */
+.main.wide { max-width: 1600px; }
+.overview-bulk { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.6rem 0.8rem; margin-bottom: 0.8rem; background: var(--card); border: 1px solid var(--gold); border-radius: 12px; box-shadow: var(--shadow); }
+.overview-results:empty { display: none; }
+.overview-results { margin-bottom: 1rem; }
+.overview-table th, .overview-table td { vertical-align: middle; }
+.overview-table tbody tr:hover { background: var(--paper); }
+.overview-table tr.selected { background: color-mix(in srgb, var(--gold-soft) 45%, transparent); }
+.overview-table tr.editing td { background: var(--paper); }
+.overview-table .ov-check { width: 2rem; }
+.overview-table .ov-thumb { width: 44px; padding-top: 0.25rem; padding-bottom: 0.25rem; }
+.overview-table .ov-thumb img { width: 34px; height: 46px; object-fit: cover; border-radius: 6px; display: block; }
+.overview-table .ov-thumb span { font-size: 1.3rem; }
+.overview-table .ov-name a { font-weight: 600; margin-right: 0.3rem; }
+.overview-table .ov-name { min-width: 11rem; }
+.overview-table .ov-grapes { max-width: 14rem; }
+.overview-table .num { text-align: right; }
+.overview-table .ov-actions { white-space: nowrap; text-align: right; }
+.overview-table input, .overview-table select { min-width: 0; width: 100%; padding: 0.3rem 0.4rem; font-size: 0.85rem; }
+.overview-table input.ov-num { width: 5.2rem; }
+.ov-sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; white-space: nowrap; }
+.ov-sort:hover { color: var(--bordeaux-light); }
+.overview-table { min-width: 1000px; }
+.ai-changes { display: grid; gap: 0.15rem; font-size: 0.85rem; }
+.ai-change { display: grid; grid-template-columns: 1.4rem minmax(7rem, 0.7fr) 1fr 1fr; gap: 0.5rem; align-items: start; padding: 0.35rem 0.2rem; border-bottom: 1px solid var(--line); cursor: pointer; }
+.ai-change.head { font-weight: 600; color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; cursor: default; }
+.ai-change-from { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(0, 0, 0, 0.25); overflow-wrap: anywhere; }
+.ai-change-to { overflow-wrap: anywhere; }
+.ai-change-field { font-weight: 600; }
+@media (max-width: 600px) {
+  .ai-change { grid-template-columns: 1.4rem 1fr; }
+  .ai-change-from, .ai-change-to { grid-column: 2; }
+  .ai-change.head { display: none; }
+  .ai-change-to::before { content: '→ '; }
+}

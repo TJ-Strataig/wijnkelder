@@ -226,8 +226,17 @@ export async function chatWithTools(env, { system, messages, tools, maxTokens = 
   return { text: (msg.content || '').trim(), toolCalls, stop: data.choices?.[0]?.finish_reason };
 }
 
-async function chat(env, messages, { maxTokens = 1500, temperature = 0.2, retryInvalidJson = true } = {}) {
-  const cfg = await aiConfig(env);
+// Model per actie: alleen een model uit de lijst van de actieve aanbieder; zonder keuze het model uit Instellingen.
+export function modelFor(cfg, requested) {
+  if (requested === undefined || requested === null || requested === '') return cfg;
+  const id = typeof requested === 'string' ? requested.trim() : '';
+  const provider = PROVIDERS[cfg.provider];
+  if (!provider?.models.some((m) => m.id === id)) throw new HttpError(400, `Kies een model van ${provider?.label || 'de actieve aanbieder'}.`);
+  return { ...cfg, model: id };
+}
+
+async function chat(env, messages, { maxTokens = 1500, temperature = 0.2, retryInvalidJson = true, model } = {}) {
+  const cfg = modelFor(await aiConfig(env), model);
   try {
     return extractJson(await callProvider(cfg, messages, { maxTokens, temperature }));
   } catch (error) {
@@ -258,7 +267,9 @@ export async function getAiSettings(req, env) {
     const cfg = await aiConfig(env);
     active = { provider: cfg.provider, model: cfg.model, source: cfg.source, key_hint: saved?.key_hint || null, updated_at: saved?.updated_at || null, updated_by: saved?.updated_by_name || null };
   } catch { /* niet ingesteld */ }
-  return json({ providers, active, env_fallback: !!env.AI_API_KEY });
+  // Modellen waaruit je per actie (bijv. de AI-check van een wijn) kunt kiezen: die van de actieve aanbieder.
+  const models = active ? PROVIDERS[active.provider].models : [];
+  return json({ providers, active, models, env_fallback: !!env.AI_API_KEY });
 }
 
 // PUT /api/ai/settings — alleen beheerder. { provider, model, api_key? }  (api_key leeg = bestaande sleutel behouden)
@@ -540,4 +551,131 @@ export async function dishesForWine(req, env, { user }) {
     await env.DB.prepare('UPDATE wines SET food_pairings = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(merged), nowIso(), w.id).run();
   }
   return json({ dishes, avoid: Array.isArray(result.avoid) ? result.avoid.slice(0, 5).map((a) => String(a).slice(0, 100)) : [] });
+}
+
+// ---- AI-check van een bestaande wijn --------------------------------------------------------
+
+// Velden die de AI-check mag voorstellen. Prijs, notities, favoriet, flessen en foto's blijven buiten schot.
+export const REVIEW_FIELDS = ['name', 'producer', 'country', 'region', 'appellation', 'type', 'vintage', 'grapes', 'alcohol', 'volume_ml',
+  'sweetness', 'body', 'tannin', 'acidity', 'aging_wine', 'drink_from', 'drink_until', 'peak_from', 'peak_until', 'development',
+  'serving_temp', 'decant_minutes', 'food_pairings', 'description', 'tasting_profile'];
+const MAX_REVIEW_PHOTO_BYTES = 3_700_000; // ~5 MB als base64, de grens van de aanbieders per afbeelding
+
+function toBase64(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(out);
+}
+
+// Opgeslagen etiketfoto als data-URL voor de AI; null als die ontbreekt, te groot is of een formaat heeft dat de AI niet leest.
+async function storedPhotoDataUrl(env, key) {
+  if (!key) return null;
+  const obj = await env.FOTOS.get(key);
+  if (!obj) return null;
+  const type = obj.httpMetadata?.contentType || 'image/jpeg';
+  if (!/^image\/(jpeg|png|webp)$/.test(type)) return null;
+  const bytes = new Uint8Array(await new Response(obj.body).arrayBuffer());
+  if (!bytes.length || bytes.length > MAX_REVIEW_PHOTO_BYTES) return null;
+  return `data:${type};base64,${toBase64(bytes)}`;
+}
+
+function parseStored(v, fallback) {
+  if (!v) return fallback;
+  try { return JSON.parse(v); } catch { return fallback; }
+}
+
+function reviewCurrent(w) {
+  const current = {};
+  for (const f of REVIEW_FIELDS) current[f] = w[f] ?? null;
+  current.grapes = parseStored(w.grapes, []);
+  current.food_pairings = parseStored(w.food_pairings, []);
+  current.tasting_profile = parseStored(w.tasting_profile, null);
+  current.aging_wine = !!w.aging_wine;
+  return current;
+}
+
+function reviewTastingProfile(tp) {
+  if (!tp || typeof tp !== 'object' || Array.isArray(tp)) return null;
+  const out = {};
+  for (const k of ['aromas', 'flavors']) {
+    const list = Array.isArray(tp[k]) ? tp[k].map((x) => String(x).trim().slice(0, 60)).filter(Boolean).slice(0, 20) : [];
+    if (list.length) out[k] = list;
+  }
+  const finish = typeof tp.finish === 'string' ? tp.finish.trim().slice(0, 200) : '';
+  if (finish) out.finish = finish;
+  return Object.keys(out).length ? out : null;
+}
+
+// Alleen velden waarvoor de AI echt een waarde gaf; null/leeg betekent "bestaande waarde laten staan".
+function reviewProposal(raw) {
+  const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const s = sanitizeRecognition(r);
+  const out = {};
+  for (const f of ['name', 'producer', 'country', 'region', 'appellation', 'sweetness', 'body', 'tannin', 'acidity', 'development', 'serving_temp', 'description']) if (s[f]) out[f] = s[f];
+  for (const f of ['vintage', 'alcohol', 'drink_from', 'drink_until', 'peak_from', 'peak_until', 'decant_minutes']) if (s[f] !== null) out[f] = s[f];
+  if (WINE_TYPES.includes(r.type)) out.type = r.type;
+  if (r.volume_ml !== undefined && r.volume_ml !== null && safeNum(r.volume_ml, 50, 30000, true) !== null) out.volume_ml = s.volume_ml;
+  if (typeof r.aging_wine === 'boolean') out.aging_wine = r.aging_wine;
+  if (s.grapes.length) out.grapes = s.grapes;
+  if (s.food_pairings.length) out.food_pairings = s.food_pairings;
+  const tp = reviewTastingProfile(r.tasting_profile);
+  if (tp) out.tasting_profile = tp;
+  return out;
+}
+
+const normText = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+function sameValue(a, b) {
+  const empty = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
+  if (empty(a) && empty(b)) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    const list = (v) => (Array.isArray(v) ? v : []).map(normText).join('|');
+    return list(a) === list(b);
+  }
+  if (typeof a === 'object' || typeof b === 'object') return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  if (typeof a === 'number' || typeof b === 'number') return Number(a) === Number(b);
+  if (typeof a === 'boolean' || typeof b === 'boolean') return !!a === !!b;
+  return normText(a) === normText(b);
+}
+
+// POST /api/ai/review  { wine_id, model? , use_photos? }  -> voorstel per veld; er wordt niets opgeslagen.
+// Toepassen gebeurt daarna door de gebruiker (PUT /api/wines/:id met de gekozen wijzigingen).
+export async function reviewWine(req, env, { user }) {
+  const body = await readJson(req, 5_000);
+  const wineId = str(body.wine_id, { max: 60, required: true, name: 'wine_id' });
+  const cfg = modelFor(await aiConfig(env), body.model);
+  const w = await env.DB.prepare('SELECT * FROM wines WHERE id = ?').bind(wineId).first();
+  if (!w) throw new HttpError(404, 'Wijn niet gevonden.');
+  await rateLimit(env, `ai:${user.id}`, 60, 3600);
+
+  const photos = body.use_photos === false ? [] : (await Promise.all([w.label_image_key, w.back_image_key].map((key) => storedPhotoDataUrl(env, key)))).filter(Boolean);
+  const current = reviewCurrent(w);
+  const year = new Date().getFullYear();
+  const photoText = photos.length === 2 ? 'Foto 1 is de voorkant (hoofdetiket), foto 2 de achterkant van de fles.'
+    : photos.length === 1 ? 'Er is één foto van het etiket.' : 'Er zijn geen foto\'s; werk op basis van de gegevens en je kennis.';
+  const result = await chat(env, [
+    {
+      role: 'system',
+      content:
+        `Je bent een ervaren sommelier en wijnkenner. Je controleert de registratie van een wijn in een wijnkelder-app en verbetert die. ` +
+        `Antwoord uitsluitend met geldige JSON volgens dit schema (Nederlandse teksten), plus het veld "review_note": "1-3 zinnen: wat je hebt gecorrigeerd of aangevuld en waarom":\n${WINE_SCHEMA_HINT}\n` +
+        `Regels: controleer elk veld; corrigeer wat onjuist is en vul ontbrekende gegevens aan. Herhaal gegevens die kloppen ongewijzigd. ` +
+        `Gebruik null alleen als je het echt niet weet; de bestaande waarde blijft dan staan. Verzin geen jaargang. ` +
+        `Als er foto's zijn, zijn die leidend voor naam, producent, jaargang, appellatie, alcohol en inhoud. Schrijf de producent zoals die gangbaar wordt geschreven. ` +
+        `Het is nu ${year}: drinkvenster en hoogtepunt zijn jaartallen die passen bij de jaargang en de bewaarpotentie. "confidence" is 0-1 hoe zeker je bent van de identiteit van de wijn.`,
+    },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: `Huidige gegevens van de wijn:\n${JSON.stringify(current).slice(0, 12000)}\n\n${photoText}` },
+        ...photos.map((url) => ({ type: 'image_url', image_url: { url, detail: 'high' } })),
+      ],
+    },
+  ], { maxTokens: 2200, model: cfg.model });
+
+  const proposal = reviewProposal(result);
+  const changes = REVIEW_FIELDS.filter((f) => Object.hasOwn(proposal, f) && !sameValue(current[f], proposal[f]))
+    .map((field) => ({ field, from: current[field], to: proposal[field] }));
+  const note = typeof result?.review_note === 'string' ? result.review_note.trim().slice(0, 1000) || null : null;
+  await logActivity(env, user.id, 'ai.review', 'wine', w.id, { name: w.name, model: cfg.model, photos: photos.length, changes: changes.map((c) => c.field) });
+  return json({ wine_id: w.id, model: cfg.model, photos: photos.length, confidence: safeNum(result?.confidence, 0, 1), note, changes });
 }
