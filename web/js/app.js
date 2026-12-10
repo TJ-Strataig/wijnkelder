@@ -23,6 +23,7 @@ import * as evenings from './views/evenings.js';
 import * as blindTastings from './views/blindTastings.js';
 import * as locations from './views/locations.js';
 import * as connect from './views/connect.js';
+import * as overview from './views/overview.js';
 
 const NAV = [
   { path: '/kelder', label: 'Kelder', ico: '🍷' },
@@ -51,6 +52,7 @@ const ROUTES = [
   { pattern: /^\/login$/, view: login, public: true },
   { pattern: /^\/registreren$/, view: login, public: true, mode: 'register' },
   { pattern: /^\/kelder$/, view: cellar },
+  { pattern: /^\/overzicht$/, view: overview },
   { pattern: /^\/wijn\/([^/]+)$/, view: wine },
   { pattern: /^\/toevoegen$/, view: add },
   { pattern: /^\/bulk$/, view: add },
@@ -136,6 +138,7 @@ function initNavHints() {
 function renderMore(main) {
   const user = session.user;
   const links = [
+    ['/overzicht', '📋', 'Wijnoverzicht', 'Alle wijnen in één tabel: bewerken, selecteren, verwijderen en AI-check (handig op een groot scherm)'],
     ['/historie', '📜', 'Historie', 'Gedronken flessen, proefnotities, activiteitenlog'],
     ['/sommelier', '🎩', 'De Sommelier', 'Chat, Vanavond: spijs & wijn, restaurantadvies en verlanglijst'],
     ['/inzichten', '👅', 'Inzichten', 'Smaakprofielen, prijs-kwaliteit, jaaroverzicht en statistieken'],
@@ -225,7 +228,7 @@ async function render() {
   if (loggedIn) {
     const groupPath = group && NAV.some((item) => item.path === group.path) ? group.path : null;
     const navPath = groupPath || (path === '/bulk' || path === '/toevoegen' || path.endsWith('/bewerken') ? '/toevoegen'
-      : path.startsWith('/wijn/') ? '/kelder' : NAV.some((item) => item.path === path) ? path : '/meer');
+      : path.startsWith('/wijn/') || path === '/overzicht' ? '/kelder' : NAV.some((item) => item.path === path) ? path : '/meer');
     renderNav(navPath);
   }
 

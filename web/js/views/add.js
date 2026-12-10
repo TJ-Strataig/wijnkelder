@@ -61,6 +61,7 @@ async function friendsView(main, { navigate }) {
       const { image, backImage } = await photos.dataUrls();
       const result = await recognizeLabel(image, backImage, { corrections });
       previousRecognition = result.wine;
+      draft.ai_confidence = result.wine?.confidence ?? null;
       for (const [k, v] of Object.entries(result.wine || {})) {
         if (v !== null && v !== undefined && !['confidence', 'label_image_key'].includes(k) && !Object.hasOwn(corrections, k)) draft[k] = v;
       }
@@ -150,6 +151,7 @@ async function singleView(main, { params, mode, navigate }) {
       const { image, backImage } = await photos.dataUrls();
       const { wine } = await recognizeLabel(image, backImage, { hint: hint.value || undefined, corrections });
       previousRecognition = wine;
+      draft.ai_confidence = wine.confidence ?? null;
       for (const [k, v] of Object.entries(wine)) {
         if (v !== null && v !== undefined && k !== 'confidence' && !Object.hasOwn(corrections, k)) draft[k] = v;
       }

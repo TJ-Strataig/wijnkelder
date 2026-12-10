@@ -3,7 +3,7 @@ import { maybeLastBottle } from './sommelier.js';
 import { mutation } from './mutation.js';
 import {
   HttpError, json, noContent, readJson, uuid, nowIso, str, num, bool, strArray, oneOf, isoDate, quantity,
-  WINE_TYPES, BOTTLE_REMOVE_REASONS, signPhotoUrl, verifyPhotoSig, isValidPhotoKey, safeHttpsUrl, logActivity, SECURITY_HEADERS,
+  WINE_TYPES, BOTTLE_REMOVE_REASONS, signPhotoUrl, verifyPhotoSig, isValidPhotoKey, safeHttpsUrl, logActivity, SECURITY_HEADERS, hasAiConfidence,
 } from './util.js';
 import { validateSlot } from './locations.js';
 
@@ -236,7 +236,10 @@ export async function createWine(req, env, { user, writes = mutation(env), compl
   const id = uuid();
   const labelKey = (await photoKeyFromBody(env, body.label_image_key)) ?? null;
   const backKey = (await photoKeyFromBody(env, body.back_image_key)) ?? null;
-  writes.insert('wines', { id, ...f, label_image_key: labelKey, back_image_key: backKey, created_by: user.id, ...(needsCheck ? { needs_check: 1 } : {}) });
+  // Zekerheid van de AI-herkenning waarmee de wijn is toegevoegd (0-1); alleen bewaren als de kolom er al is.
+  const aiConfidence = num(body.ai_confidence, { min: 0, max: 1, name: 'AI-zekerheid' });
+  const withConfidence = aiConfidence !== null && aiConfidence !== undefined && await hasAiConfidence(env) ? { ai_confidence: aiConfidence } : {};
+  writes.insert('wines', { id, ...f, label_image_key: labelKey, back_image_key: backKey, created_by: user.id, ...(needsCheck ? { needs_check: 1 } : {}), ...withConfidence });
 
   // Flessen direct meenemen (aantal + aankoopgegevens), in de kelder of — met "consumed" — direct in de historie.
   const qty = quantity(body.quantity) ?? 1;

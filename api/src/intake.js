@@ -112,7 +112,7 @@ export async function approveIntake(req, env, { user, params }) {
     const fakeReq = new Request(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...bottle, quantity, consumed }) });
     result = await addBottles(fakeReq, env, { user, params: { id: existingId }, writes, complete });
   } else {
-    const payload = { ...wine, label_image_key: row.label_image_key || null, back_image_key: row.back_image_key || null, quantity, bottle, consumed, allow_duplicate: body.allow_duplicate === true };
+    const payload = { ...wine, ai_confidence: row.confidence ?? undefined, label_image_key: row.label_image_key || null, back_image_key: row.back_image_key || null, quantity, bottle, consumed, allow_duplicate: body.allow_duplicate === true };
     const fakeReq = new Request(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     result = await createWine(fakeReq, env, { user, writes, complete }); // gooit HttpError 409 met duplicate-info als de wijn al bestaat
   }

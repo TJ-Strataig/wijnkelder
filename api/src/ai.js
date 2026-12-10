@@ -1,6 +1,6 @@
 // AI-functies: etiket herkennen vanaf een foto, prijsindicatie en spijs-wijn advies uit de eigen kelder.
 // Werkt met Anthropic (Claude) én met elke OpenAI-compatibele API; de beheerder kiest aanbieder, sleutel en model in de app.
-import { HttpError, json, readJson, str, num, strArray, oneOf, rateLimit, WINE_TYPES, logActivity, nowIso, getSetting, setSetting, encryptSecret, decryptSecret, safeHttpsUrl } from './util.js';
+import { HttpError, json, readJson, str, num, strArray, oneOf, rateLimit, WINE_TYPES, logActivity, nowIso, getSetting, setSetting, encryptSecret, decryptSecret, safeHttpsUrl, hasAiConfidence } from './util.js';
 
 const WINE_SCHEMA_HINT = `{
   "name": "naam van de wijn zoals op het etiket (zonder producent als die apart staat)",
@@ -36,14 +36,22 @@ const WINE_SCHEMA_HINT = `{
 
 // ---- AI-provider: Anthropic (Claude) of OpenAI-compatibel, instelbaar door de beheerder ----------
 
+// Effort (output_config.effort): hoe grondig het model nadenkt. Sonnet 5.5 en Opus 5.5 kennen alle vijf niveaus;
+// zonder keuze geldt de standaard van de API (Sonnet 5.5: high, Opus 5.5: medium).
+export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+// Nadenken telt mee in max_tokens; extra ruimte per niveau voorkomt een afgebroken antwoord. Je betaalt alleen wat
+// het model echt gebruikt, dus een hogere bovengrens kost niets extra.
+const EFFORT_HEADROOM = { low: 1000, medium: 3000, high: 6000, xhigh: 10000, max: 16000 };
+
 export const PROVIDERS = {
   anthropic: {
     label: 'Anthropic (Claude)',
     baseUrl: 'https://api.anthropic.com',
     keyPattern: /^sk-ant-[A-Za-z0-9_-]{20,}$/,
     models: [
-      { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 — aanbevolen (snel en sterk met foto\'s)' },
-      { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 — krachtiger, hogere kosten' },
+      { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 — aanbevolen (snel en sterk met foto\'s)', efforts: EFFORT_LEVELS, default_effort: 'high' },
+      { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 — krachtiger, hogere kosten', efforts: EFFORT_LEVELS, default_effort: 'medium' },
+      // Haiku 4.5 kent geen effort-parameter (de API weigert die); daarom geen effort-keuze.
       { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5 — snel en voordelig; retirement niet vóór 15 okt 2026' },
     ],
   },
@@ -63,6 +71,30 @@ export const PROVIDERS = {
 const DEFAULT_MODEL = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-4o-mini' };
 const CONFIGURABLE_PROVIDERS = ['anthropic'];
 
+function modelInfo(provider, model) {
+  return PROVIDERS[provider]?.models.find((m) => m.id === model) || null;
+}
+
+// Effort die werkelijk geldt: per actie gekozen, anders de per model opgeslagen keuze uit Instellingen.
+// null = niets meesturen (model zonder effort, of de API-standaard).
+function chosenEffort(cfg) {
+  const info = modelInfo(cfg.provider, cfg.model);
+  if (!info?.efforts) return null;
+  const level = cfg.effort || cfg.efforts?.[cfg.model] || null;
+  return info.efforts.includes(level) ? level : null;
+}
+
+/** Effort die het model gebruikt (gekozen of de standaard van het model); null als het model geen effort kent. */
+export function effectiveEffort(cfg) {
+  return chosenEffort(cfg) || modelInfo(cfg.provider, cfg.model)?.default_effort || null;
+}
+
+function anthropicEffortParams(cfg, maxTokens) {
+  const effort = chosenEffort(cfg);
+  const level = effectiveEffort(cfg);
+  return { max_tokens: maxTokens + (level ? EFFORT_HEADROOM[level] : 0), ...(effort ? { output_config: { effort } } : {}) };
+}
+
 function anthropicSamplingParams(model, temperature) {
   if (/^claude-(?:sonnet|opus)-5-5$/.test(model || '')) return {};
   return { temperature };
@@ -78,13 +110,23 @@ async function aiConfig(env) {
     if (!Object.hasOwn(PROVIDERS, saved.provider)) throw new HttpError(500, 'Onbekende AI-aanbieder in de instellingen. Sla de AI-instellingen opnieuw op.');
     let apiKey;
     try { apiKey = await decryptSecret(env, saved.key_enc); } catch { throw new HttpError(500, 'De opgeslagen AI-sleutel kan niet worden ontsleuteld. Sla de sleutel opnieuw op in Instellingen.'); }
-    return { provider: saved.provider, apiKey, model: saved.model || DEFAULT_MODEL[saved.provider], baseUrl: PROVIDERS[saved.provider].baseUrl, source: 'settings' };
+    return { provider: saved.provider, apiKey, model: saved.model || DEFAULT_MODEL[saved.provider], efforts: cleanEfforts(saved.provider, saved.efforts), baseUrl: PROVIDERS[saved.provider].baseUrl, source: 'settings' };
   }
   if (env.AI_API_KEY) {
     const provider = env.AI_PROVIDER === 'anthropic' || /^sk-ant-/.test(env.AI_API_KEY) ? 'anthropic' : 'openai';
     return { provider, apiKey: env.AI_API_KEY, model: env.AI_MODEL || DEFAULT_MODEL[provider], baseUrl: env.AI_BASE_URL || PROVIDERS[provider].baseUrl, source: 'env' };
   }
   throw new HttpError(503, 'AI is nog niet ingesteld. Een beheerder kan onder Instellingen → AI-sommelier een API-sleutel invoeren.');
+}
+
+// Alleen geldige combinaties van model en effort uit de opgeslagen instellingen.
+function cleanEfforts(provider, efforts) {
+  const out = {};
+  if (!efforts || typeof efforts !== 'object') return out;
+  for (const [model, level] of Object.entries(efforts)) {
+    if (modelInfo(provider, model)?.efforts?.includes(level)) out[model] = level;
+  }
+  return out;
 }
 
 // Zet de interne (OpenAI-achtige) berichten om naar de Anthropic Messages API.
@@ -112,14 +154,18 @@ async function callProvider(cfg, messages, { maxTokens, temperature }) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
-        model: cfg.model, max_tokens: maxTokens, ...anthropicSamplingParams(cfg.model, temperature),
+        model: cfg.model, ...anthropicEffortParams(cfg, maxTokens), ...anthropicSamplingParams(cfg.model, temperature),
         system: `${system}\n\nAntwoord uitsluitend met één geldig JSON-object, zonder uitleg of markdown eromheen.`,
         messages: msgs,
       }),
     });
     if (!res.ok) throw await providerError(res);
     const data = await res.json();
-    return (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+    const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+    if (data.stop_reason === 'max_tokens' && !text.trim()) {
+      throw new HttpError(502, 'De AI dacht zo lang na dat er geen ruimte meer was voor een antwoord. Probeer opnieuw of kies een lagere effort.');
+    }
+    return text;
   }
   const url = base.includes('openai.azure.com') && !base.includes('/chat/completions')
     ? `${base}/chat/completions?api-version=2024-10-21`
@@ -203,7 +249,7 @@ export async function chatWithTools(env, { system, messages, tools, maxTokens = 
     const merged = [];
     for (const m of msgs) { const last = merged[merged.length - 1]; if (last && last.role === m.role) { last.content = [...(typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : last.content), ...(typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content)]; } else merged.push({ ...m }); }
     const res = await fetch(`${base}/v1/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: cfg.model, max_tokens: maxTokens, ...anthropicSamplingParams(cfg.model, temperature), system, messages: merged, tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema })) }) });
+      body: JSON.stringify({ model: cfg.model, ...anthropicEffortParams(cfg, maxTokens), ...anthropicSamplingParams(cfg.model, temperature), system, messages: merged, tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema })) }) });
     if (!res.ok) throw await providerError(res);
     const data = await res.json();
     const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim();
@@ -226,8 +272,26 @@ export async function chatWithTools(env, { system, messages, tools, maxTokens = 
   return { text: (msg.content || '').trim(), toolCalls, stop: data.choices?.[0]?.finish_reason };
 }
 
-async function chat(env, messages, { maxTokens = 1500, temperature = 0.2, retryInvalidJson = true } = {}) {
-  const cfg = await aiConfig(env);
+// Model per actie: alleen een model uit de lijst van de actieve aanbieder; zonder keuze het model uit Instellingen.
+export function modelFor(cfg, requested) {
+  if (requested === undefined || requested === null || requested === '') return cfg;
+  const id = typeof requested === 'string' ? requested.trim() : '';
+  const provider = PROVIDERS[cfg.provider];
+  if (!provider?.models.some((m) => m.id === id)) throw new HttpError(400, `Kies een model van ${provider?.label || 'de actieve aanbieder'}.`);
+  return { ...cfg, model: id, effort: null };
+}
+
+// Effort per actie: alleen een niveau dat het gekozen model kent; zonder keuze de instelling voor dat model.
+export function effortFor(cfg, requested) {
+  if (requested === undefined || requested === null || requested === '') return cfg;
+  const info = modelInfo(cfg.provider, cfg.model);
+  if (!info?.efforts) throw new HttpError(400, `${info?.label?.split(' — ')[0] || cfg.model} heeft geen effort-instelling.`);
+  if (typeof requested !== 'string' || !info.efforts.includes(requested)) throw new HttpError(400, `Kies een effort: ${info.efforts.join(', ')}.`);
+  return { ...cfg, effort: requested };
+}
+
+async function chat(env, messages, { maxTokens = 1500, temperature = 0.2, retryInvalidJson = true, model, effort } = {}) {
+  const cfg = effortFor(modelFor(await aiConfig(env), model), effort);
   try {
     return extractJson(await callProvider(cfg, messages, { maxTokens, temperature }));
   } catch (error) {
@@ -256,9 +320,11 @@ export async function getAiSettings(req, env) {
   let active = null;
   try {
     const cfg = await aiConfig(env);
-    active = { provider: cfg.provider, model: cfg.model, source: cfg.source, key_hint: saved?.key_hint || null, updated_at: saved?.updated_at || null, updated_by: saved?.updated_by_name || null };
+    active = { provider: cfg.provider, model: cfg.model, effort: effectiveEffort(cfg), efforts: cfg.efforts || {}, source: cfg.source, key_hint: saved?.key_hint || null, updated_at: saved?.updated_at || null, updated_by: saved?.updated_by_name || null };
   } catch { /* niet ingesteld */ }
-  return json({ providers, active, env_fallback: !!env.AI_API_KEY });
+  // Modellen waaruit je per actie (bijv. de AI-check van een wijn) kunt kiezen: die van de actieve aanbieder.
+  const models = active ? PROVIDERS[active.provider].models : [];
+  return json({ providers, active, models, env_fallback: !!env.AI_API_KEY });
 }
 
 // PUT /api/ai/settings — alleen beheerder. { provider, model, api_key? }  (api_key leeg = bestaande sleutel behouden)
@@ -273,7 +339,16 @@ export async function saveAiSettings(req, env, { user }) {
     throw new HttpError(400, `Een eigen API-adres is niet toegestaan; de sleutel wordt alleen naar ${PROVIDERS[provider].baseUrl} gestuurd.`);
   }
 
+  // Effort wordt per model bewaard: wisselen van model houdt de keuze voor elk model vast. Leeg = standaard van het model.
+  const effortInfo = modelInfo(provider, model);
+  const effort = body.effort === undefined || body.effort === null || body.effort === '' ? null : body.effort;
+  if (effort !== null && !effortInfo?.efforts?.includes(effort)) {
+    throw new HttpError(400, effortInfo?.efforts ? `Kies een effort: ${effortInfo.efforts.join(', ')}.` : 'Dit model heeft geen effort-instelling.');
+  }
+
   const existing = await getSetting(env, 'ai');
+  const efforts = cleanEfforts(provider, existing?.efforts);
+  if (body.effort !== undefined) { if (effort) efforts[model] = effort; else delete efforts[model]; }
   const apiKey = str(body.api_key, { max: 300 });
   let keyEnc = existing?.key_enc, keyHint = existing?.key_hint;
   if (apiKey) {
@@ -283,8 +358,8 @@ export async function saveAiSettings(req, env, { user }) {
   } else if (!keyEnc || existing?.provider !== provider) {
     throw new HttpError(400, 'Vul een API-sleutel in voor deze aanbieder.');
   }
-  await setSetting(env, 'ai', { provider, model, key_enc: keyEnc, key_hint: keyHint, updated_at: nowIso(), updated_by_name: user.name }, user.id);
-  await logActivity(env, user.id, 'ai.settings', 'settings', 'ai', { provider, model, key_changed: !!apiKey, endpoint: PROVIDERS[provider].baseUrl, ...(existing?.base_url ? { removed_base_url: String(existing.base_url).slice(0, 200) } : {}) });
+  await setSetting(env, 'ai', { provider, model, efforts, key_enc: keyEnc, key_hint: keyHint, updated_at: nowIso(), updated_by_name: user.name }, user.id);
+  await logActivity(env, user.id, 'ai.settings', 'settings', 'ai', { provider, model, effort: efforts[model] || null, key_changed: !!apiKey, endpoint: PROVIDERS[provider].baseUrl, ...(existing?.base_url ? { removed_base_url: String(existing.base_url).slice(0, 200) } : {}) });
   return getAiSettings(req, env);
 }
 
@@ -540,4 +615,136 @@ export async function dishesForWine(req, env, { user }) {
     await env.DB.prepare('UPDATE wines SET food_pairings = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(merged), nowIso(), w.id).run();
   }
   return json({ dishes, avoid: Array.isArray(result.avoid) ? result.avoid.slice(0, 5).map((a) => String(a).slice(0, 100)) : [] });
+}
+
+// ---- AI-check van een bestaande wijn --------------------------------------------------------
+
+// Velden die de AI-check mag voorstellen. Prijs, notities, favoriet, flessen en foto's blijven buiten schot.
+export const REVIEW_FIELDS = ['name', 'producer', 'country', 'region', 'appellation', 'type', 'vintage', 'grapes', 'alcohol', 'volume_ml',
+  'sweetness', 'body', 'tannin', 'acidity', 'aging_wine', 'drink_from', 'drink_until', 'peak_from', 'peak_until', 'development',
+  'serving_temp', 'decant_minutes', 'food_pairings', 'description', 'tasting_profile'];
+const MAX_REVIEW_PHOTO_BYTES = 3_700_000; // ~5 MB als base64, de grens van de aanbieders per afbeelding
+
+function toBase64(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(out);
+}
+
+// Opgeslagen etiketfoto als data-URL voor de AI; null als die ontbreekt, te groot is of een formaat heeft dat de AI niet leest.
+async function storedPhotoDataUrl(env, key) {
+  if (!key) return null;
+  const obj = await env.FOTOS.get(key);
+  if (!obj) return null;
+  const type = obj.httpMetadata?.contentType || 'image/jpeg';
+  if (!/^image\/(jpeg|png|webp)$/.test(type)) return null;
+  const bytes = new Uint8Array(await new Response(obj.body).arrayBuffer());
+  if (!bytes.length || bytes.length > MAX_REVIEW_PHOTO_BYTES) return null;
+  return `data:${type};base64,${toBase64(bytes)}`;
+}
+
+function parseStored(v, fallback) {
+  if (!v) return fallback;
+  try { return JSON.parse(v); } catch { return fallback; }
+}
+
+function reviewCurrent(w) {
+  const current = {};
+  for (const f of REVIEW_FIELDS) current[f] = w[f] ?? null;
+  current.grapes = parseStored(w.grapes, []);
+  current.food_pairings = parseStored(w.food_pairings, []);
+  current.tasting_profile = parseStored(w.tasting_profile, null);
+  current.aging_wine = !!w.aging_wine;
+  return current;
+}
+
+function reviewTastingProfile(tp) {
+  if (!tp || typeof tp !== 'object' || Array.isArray(tp)) return null;
+  const out = {};
+  for (const k of ['aromas', 'flavors']) {
+    const list = Array.isArray(tp[k]) ? tp[k].map((x) => String(x).trim().slice(0, 60)).filter(Boolean).slice(0, 20) : [];
+    if (list.length) out[k] = list;
+  }
+  const finish = typeof tp.finish === 'string' ? tp.finish.trim().slice(0, 200) : '';
+  if (finish) out.finish = finish;
+  return Object.keys(out).length ? out : null;
+}
+
+// Alleen velden waarvoor de AI echt een waarde gaf; null/leeg betekent "bestaande waarde laten staan".
+function reviewProposal(raw) {
+  const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const s = sanitizeRecognition(r);
+  const out = {};
+  for (const f of ['name', 'producer', 'country', 'region', 'appellation', 'sweetness', 'body', 'tannin', 'acidity', 'development', 'serving_temp', 'description']) if (s[f]) out[f] = s[f];
+  for (const f of ['vintage', 'alcohol', 'drink_from', 'drink_until', 'peak_from', 'peak_until', 'decant_minutes']) if (s[f] !== null) out[f] = s[f];
+  if (WINE_TYPES.includes(r.type)) out.type = r.type;
+  if (r.volume_ml !== undefined && r.volume_ml !== null && safeNum(r.volume_ml, 50, 30000, true) !== null) out.volume_ml = s.volume_ml;
+  if (typeof r.aging_wine === 'boolean') out.aging_wine = r.aging_wine;
+  if (s.grapes.length) out.grapes = s.grapes;
+  if (s.food_pairings.length) out.food_pairings = s.food_pairings;
+  const tp = reviewTastingProfile(r.tasting_profile);
+  if (tp) out.tasting_profile = tp;
+  return out;
+}
+
+const normText = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+function sameValue(a, b) {
+  const empty = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
+  if (empty(a) && empty(b)) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    const list = (v) => (Array.isArray(v) ? v : []).map(normText).join('|');
+    return list(a) === list(b);
+  }
+  if (typeof a === 'object' || typeof b === 'object') return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  if (typeof a === 'number' || typeof b === 'number') return Number(a) === Number(b);
+  if (typeof a === 'boolean' || typeof b === 'boolean') return !!a === !!b;
+  return normText(a) === normText(b);
+}
+
+// POST /api/ai/review  { wine_id, model?, effort?, use_photos? }  -> voorstel per veld; er wordt niets opgeslagen.
+// Toepassen gebeurt daarna door de gebruiker (PUT /api/wines/:id met de gekozen wijzigingen).
+export async function reviewWine(req, env, { user }) {
+  const body = await readJson(req, 5_000);
+  const wineId = str(body.wine_id, { max: 60, required: true, name: 'wine_id' });
+  const cfg = effortFor(modelFor(await aiConfig(env), body.model), body.effort);
+  const effort = effectiveEffort(cfg);
+  const w = await env.DB.prepare('SELECT * FROM wines WHERE id = ?').bind(wineId).first();
+  if (!w) throw new HttpError(404, 'Wijn niet gevonden.');
+  await rateLimit(env, `ai:${user.id}`, 60, 3600);
+
+  const photos = body.use_photos === false ? [] : (await Promise.all([w.label_image_key, w.back_image_key].map((key) => storedPhotoDataUrl(env, key)))).filter(Boolean);
+  const current = reviewCurrent(w);
+  const year = new Date().getFullYear();
+  const photoText = photos.length === 2 ? 'Foto 1 is de voorkant (hoofdetiket), foto 2 de achterkant van de fles.'
+    : photos.length === 1 ? 'Er is één foto van het etiket.' : 'Er zijn geen foto\'s; werk op basis van de gegevens en je kennis.';
+  const result = await chat(env, [
+    {
+      role: 'system',
+      content:
+        `Je bent een ervaren sommelier en wijnkenner. Je controleert de registratie van een wijn in een wijnkelder-app en verbetert die. ` +
+        `Antwoord uitsluitend met geldige JSON volgens dit schema (Nederlandse teksten), plus het veld "review_note": "1-3 zinnen: wat je hebt gecorrigeerd of aangevuld en waarom":\n${WINE_SCHEMA_HINT}\n` +
+        `Regels: controleer elk veld; corrigeer wat onjuist is en vul ontbrekende gegevens aan. Herhaal gegevens die kloppen ongewijzigd. ` +
+        `Gebruik null alleen als je het echt niet weet; de bestaande waarde blijft dan staan. Verzin geen jaargang. ` +
+        `Als er foto's zijn, zijn die leidend voor naam, producent, jaargang, appellatie, alcohol en inhoud. Schrijf de producent zoals die gangbaar wordt geschreven. ` +
+        `Het is nu ${year}: drinkvenster en hoogtepunt zijn jaartallen die passen bij de jaargang en de bewaarpotentie. "confidence" is 0-1 hoe zeker je bent van de identiteit van de wijn.`,
+    },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: `Huidige gegevens van de wijn:\n${JSON.stringify(current).slice(0, 12000)}\n\n${photoText}` },
+        ...photos.map((url) => ({ type: 'image_url', image_url: { url, detail: 'high' } })),
+      ],
+    },
+  ], { maxTokens: 2200, model: cfg.model, effort: cfg.effort || undefined });
+
+  const proposal = reviewProposal(result);
+  const changes = REVIEW_FIELDS.filter((f) => Object.hasOwn(proposal, f) && !sameValue(current[f], proposal[f]))
+    .map((field) => ({ field, from: current[field], to: proposal[field] }));
+  const note = typeof result?.review_note === 'string' ? result.review_note.trim().slice(0, 1000) || null : null;
+  // De zekerheid is een oordeel over de identiteit van de wijn, geen wijngegeven: die wordt altijd bijgewerkt (ook als je
+  // het voorstel niet overneemt), zodat de kelder het meest recente AI-oordeel toont. "Gewijzigd" blijft ongemoeid.
+  const confidence = safeNum(result?.confidence, 0, 1);
+  if (confidence !== null && await hasAiConfidence(env)) await env.DB.prepare('UPDATE wines SET ai_confidence = ? WHERE id = ?').bind(confidence, w.id).run();
+  await logActivity(env, user.id, 'ai.review', 'wine', w.id, { name: w.name, model: cfg.model, effort, photos: photos.length, changes: changes.map((c) => c.field) });
+  return json({ wine_id: w.id, model: cfg.model, effort, photos: photos.length, confidence, note, changes });
 }

@@ -118,6 +118,7 @@ route('DELETE', '/api/photos/:key+', wines.deletePhoto);
 
 route('POST',   '/api/ai/recognize', ai.recognize);
 route('POST',   '/api/ai/enrich', ai.enrich);
+route('POST',   '/api/ai/review', ai.reviewWine);
 route('POST',   '/api/ai/price', ai.priceEstimate);
 route('POST',   '/api/ai/pair', ai.pairFromCellar);
 route('POST',   '/api/ai/dishes', ai.dishesForWine);

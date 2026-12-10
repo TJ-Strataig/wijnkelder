@@ -33,6 +33,7 @@ test('beoordelingswachtrij: niets in de kelder zonder goedkeuring; goedkeuren me
   assert.equal(ap1.status, 200);
   assert.equal(await cellarCount(env), 6);
   const w = await call(worker, env, `/api/wines/${ap1.json.wine_id}`, { token: tije.token });
+  assert.equal(w.json.wine.ai_confidence, 0.9, 'zekerheid van de herkenning gaat mee naar de wijn');
   assert.equal(w.json.bottles[0].price, 9.95); assert.equal(w.json.bottles[0].location, 'Rek C'); assert.equal(w.json.bottles[0].purchase_place, 'Gall & Gall');
   assert.ok(w.json.wine.label_image_url, 'foto uit de wachtrij hangt aan de wijn');
   // nog eens goedkeuren → geweigerd

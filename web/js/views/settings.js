@@ -5,6 +5,7 @@ import { addPasskey, logout, deviceLabel } from '../auth.js';
 import { getDesign, setDesign } from '../design.js';
 import { renderTabs } from '../tabs.js';
 import { render as renderAdmin } from './admin.js';
+import { fillEffortSelect, EFFORT_HINT, effortName, resetAiSettings } from '../aiReview.js';
 
 export async function render(main, context) {
   if (context.query.get('tab') === 'admin' && session.user?.role !== 'admin') {
@@ -91,7 +92,7 @@ async function personalView(main, { navigate }) {
     if (data.active) {
       const pv = providers[data.active.provider];
       const model = pv?.models.find((m) => m.id === data.active.model);
-      ai.append(el('p', {}, el('span', { class: 'badge ok', text: 'Actief' }), ` ${pv?.label || data.active.provider} · `, el('code', { text: data.active.model }), model ? el('span', { class: 'muted small', text: ` — ${model.label.split(' — ')[1] || ''}` }) : null));
+      ai.append(el('p', {}, el('span', { class: 'badge ok', text: 'Actief' }), ` ${pv?.label || data.active.provider} · `, el('code', { text: data.active.model }), data.active.effort ? ` · effort ${effortName(data.active.effort)}` : '', model ? el('span', { class: 'muted small', text: ` — ${model.label.split(' — ')[1] || ''}` }) : null));
       ai.append(el('p', { class: 'small muted', text: data.active.source === 'settings'
         ? `Sleutel ${data.active.key_hint || ''} · ingesteld door ${data.active.updated_by || 'beheerder'} op ${fmtDateTime(data.active.updated_at)}`
         : 'Gebruikt de sleutel die op de server is geconfigureerd. Een beheerder kan hieronder een eigen sleutel instellen; die krijgt voorrang.' }));
@@ -103,6 +104,16 @@ async function personalView(main, { navigate }) {
 
     const providerSel = select(Object.entries(providers).map(([k, v]) => [k, v.label]), { value: data.active?.provider || 'anthropic' });
     const modelSel = select([]);
+    const effortSel = select([], { 'aria-label': 'Effort' });
+    // Effort per model: bij wisselen van model toont de lijst de opgeslagen keuze voor dát model.
+    function syncEffort() {
+      const pv = providers[providerSel.value];
+      const m = modelSel.value === '__custom' ? null : pv.models.find((x) => x.id === modelSel.value);
+      const saved = data.active?.provider === providerSel.value ? data.active.efforts || {} : {};
+      fillEffortSelect(effortSel, m, saved, { markDefault: false });
+      const own = m?.default_effort && [...effortSel.options].find((o) => o.value === m.default_effort);
+      if (own) own.textContent += ' · standaard van het model';
+    }
     const customModel = input({ placeholder: 'Of typ een modelnaam, bijv. claude-sonnet-5-5', maxlength: 80 });
     const keyInput = el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: data.active?.source === 'settings' && data.active.provider === providerSel.value ? 'Leeg laten = huidige sleutel behouden' : 'sk-ant-… of sk-…', maxlength: 300 });
     const showKey = el('button', { class: 'btn ghost sm', type: 'button', text: '👁', title: 'Sleutel tonen/verbergen', onClick: () => { keyInput.type = keyInput.type === 'password' ? 'text' : 'password'; } });
@@ -118,13 +129,14 @@ async function personalView(main, { navigate }) {
       else if (current) { modelSel.value = '__custom'; customModel.value = current; }
       else modelSel.value = pv.models[0].id;
       customModel.hidden = modelSel.value !== '__custom';
+      syncEffort();
       keyInput.placeholder = data.active?.source === 'settings' && data.active.provider === providerSel.value ? 'Leeg laten = huidige sleutel behouden' : (providerSel.value === 'anthropic' ? 'sk-ant-api03-…' : 'sk-…');
       keyHelp.textContent = providerSel.value === 'anthropic'
         ? 'Maak een sleutel aan op console.anthropic.com → API Keys. De sleutel wordt versleuteld op de server bewaard en is daarna niet meer uit te lezen.'
         : 'Maak een sleutel aan op platform.openai.com → API keys. De sleutel wordt versleuteld op de server bewaard.';
     }
     providerSel.addEventListener('change', fillModels);
-    modelSel.addEventListener('change', () => { customModel.hidden = modelSel.value !== '__custom'; if (!customModel.hidden) customModel.focus(); });
+    modelSel.addEventListener('change', () => { customModel.hidden = modelSel.value !== '__custom'; syncEffort(); if (!customModel.hidden) customModel.focus(); });
     fillModels();
 
     const saveBtn = el('button', { class: 'btn gold sm', type: 'button', text: 'Opslaan' });
@@ -137,7 +149,11 @@ async function personalView(main, { navigate }) {
       if (!model) return toast('Kies of typ een model', 'error');
       saveBtn.disabled = true;
       try {
-        await api.put('/api/ai/settings', { provider: providerSel.value, model, api_key: keyInput.value.trim() || null });
+        const m = providers[providerSel.value].models.find((x) => x.id === model);
+        // Gelijk aan de standaard van het model = niets vastleggen (de API gebruikt dan zelf die standaard).
+        const effort = effortSel.disabled || effortSel.value === m?.default_effort ? '' : effortSel.value;
+        await api.put('/api/ai/settings', { provider: providerSel.value, model, effort, api_key: keyInput.value.trim() || null });
+        resetAiSettings();
         toast('AI-instellingen opgeslagen', 'ok');
         await loadAi();
       } catch (e) { toast(e.message, 'error'); saveBtn.disabled = false; }
@@ -158,6 +174,7 @@ async function personalView(main, { navigate }) {
       el('div', { class: 'form-grid', style: { marginTop: '0.8rem' } },
         field('Aanbieder', providerSel),
         field('Model', modelSel, { hint: 'Vision (foto-herkenning) vereist een model dat afbeeldingen begrijpt; alle bovenstaande modellen kunnen dat.' }),
+        field('Effort', effortSel, { hint: `${EFFORT_HINT} Wordt per model bewaard en geldt voor alle AI-functies; bij de AI-check kies je hem per keer. Haiku 4.5 heeft geen effort.` }),
         el('div', { class: 'full' }, customModel),
         el('div', { class: 'full' }, el('label', { class: 'field' }, el('span', { text: 'API-sleutel' }), el('div', { class: 'row' }, el('div', { class: 'grow' }, keyInput), showKey), keyHelp))),
       el('div', { class: 'row' }, saveBtn, testBtn, removeBtn),

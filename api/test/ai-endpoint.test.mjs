@@ -58,5 +58,5 @@ test('AI-instellingen: geen eigen API-adres, ook niet met behoud van de opgeslag
   assert.equal((await put({})).status, 200);
   assert.equal(JSON.parse((await env.DB.prepare("SELECT value FROM settings WHERE key = 'ai'").first()).value).base_url, undefined);
   const log = env.DB.raw.prepare("SELECT details FROM activity WHERE action = 'ai.settings' ORDER BY rowid DESC LIMIT 1").get();
-  assert.deepEqual(JSON.parse(log.details), { provider: 'anthropic', model: 'claude-sonnet-5-5', key_changed: false, endpoint: 'https://api.anthropic.com', removed_base_url: 'https://evil.example' });
+  assert.deepEqual(JSON.parse(log.details), { provider: 'anthropic', model: 'claude-sonnet-5-5', effort: null, key_changed: false, endpoint: 'https://api.anthropic.com', removed_base_url: 'https://evil.example' });
 });
