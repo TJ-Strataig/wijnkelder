@@ -78,6 +78,8 @@ function sanitizeTastingProfile(tp) {
 }
 
 // Vertaalt de invoer naar databasevelden; wordt gebruikt bij aanmaken en bewerken.
+const ORIGIN_FIELDS = ['producer', 'appellation', 'region', 'country'];
+
 function wineFields(body) {
   const vintage = num(body.vintage, { min: 1800, max: 2100, int: true, name: 'Jaargang' });
   return {
@@ -285,12 +287,14 @@ function insertBottles(writes, user, wineId, qty, bf, consumed) {
 }
 
 export async function updateWine(req, env, { user, params }) {
-  const existing = await env.DB.prepare('SELECT id FROM wines WHERE id = ?').bind(params.id).first();
+  const existing = await env.DB.prepare('SELECT id, producer, appellation, region, country, geo_precision FROM wines WHERE id = ?').bind(params.id).first();
   if (!existing) throw new HttpError(404, 'Wijn niet gevonden.');
   const body = await readJson(req, 200_000);
   const f = wineFields(body);
   const cols = Object.keys(f);
-  const sets = cols.map((c) => `${c} = ?`).join(', ');
+  // Andere herkomst → oude speld (of "niet gevonden") vervalt; de kaart zoekt de locatie opnieuw op. Handmatig geplaatst blijft staan.
+  const originChanged = ORIGIN_FIELDS.some((k) => (existing[k] ?? null) !== (f[k] ?? null)) && existing.geo_precision !== 'manual';
+  const sets = cols.map((c) => `${c} = ?`).join(', ') + (originChanged ? ', latitude = NULL, longitude = NULL, geo_label = NULL, geo_precision = NULL' : '');
   const labelKey = await photoKeyFromBody(env, body.label_image_key);
   const backKey = await photoKeyFromBody(env, body.back_image_key);
   await env.DB.prepare(

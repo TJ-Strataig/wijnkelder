@@ -8,10 +8,15 @@ const TYPE_COLORS = { rood: '#7a1f36', wit: '#c9a24a', rose: '#e07a95', moussere
 const PRECISION_LABEL = { producer: 'wijnhuis', manual: 'handmatig geplaatst', appellation: 'appellatie', region: 'streek', country: 'land' };
 
 let mapInstance = null;
+let active = 0; // telt renders: een lopende zoekronde stopt zodra je de kaart verlaat
 
-export function destroy() { if (mapInstance) { mapInstance.destroy(); mapInstance = null; } }
+export function destroy() { active++; if (mapInstance) { mapInstance.destroy(); mapInstance = null; } }
+
+// Wijnen die nog op te zoeken zijn (land of streek bekend, nog niet geprobeerd of herkomst gewijzigd).
+export const pendingCount = (missing) => missing.filter((w) => !w.unfound && w.searchable !== false).length;
 
 export async function render(main) {
+  const run = ++active;
   main.append(el('h1', { text: 'Herkomst van onze wijnen' }));
   const intro = el('p', { class: 'muted small', text: 'Topografische kaart met alle wijnen in de kelder. Tik op een speld voor de wijnen en het wijnhuis; gouden bollen zijn groepen — tik om in te zoomen.' });
   main.append(intro);
@@ -20,7 +25,8 @@ export async function render(main) {
   const mapEl = el('div', { class: 'minimap' });
   const detail = el('div', { style: { marginTop: '1rem' } });
   const legend = el('div', { class: 'legend', style: { margin: '0.6rem 0' } });
-  main.append(status, mapEl, legend, detail);
+  const missBox = el('div');
+  main.append(status, mapEl, legend, detail, missBox);
 
   const sourceSel = select([['topo', 'Topografisch'], ['street', 'Stratenkaart']], { 'aria-label': 'Kaartstijl', style: { width: 'auto' } });
   const layerSel = select([['cellar', 'In de kelder'], ['consumed', 'Gedronken'], ['both', 'Beide']], { 'aria-label': 'Laag', style: { width: 'auto' } });
@@ -52,29 +58,62 @@ export async function render(main) {
     if (fit && markers.length) map.fitMarkers();
     const bottles = data.located.reduce((s, w) => s + w.bottles, 0);
     if (layer === 'cellar') info.textContent = `${data.located.length} wijnen (${bottles} flessen) op de kaart` + (data.missing.length ? ` · ${data.missing.length} zonder locatie` : '');
-    geoBtn.hidden = !data.missing.length;
-    geoBtn.textContent = `Locaties bepalen (${data.missing.length})`;
+    const pending = pendingCount(data.missing);
+    geoBtn.hidden = !pending || locating;
+    geoBtn.textContent = `Locaties bepalen (${pending})`;
+    drawMissing();
     if (!data.located.length && !data.missing.length) {
       clear(detail); detail.append(el('div', { class: 'empty' }, el('div', { class: 'big', text: '🗺️' }), el('p', { text: 'Nog geen wijnen in de kelder.' })));
     } else if (!data.located.length) {
-      clear(detail); detail.append(el('p', { class: 'muted', text: 'Klik op "Locaties bepalen" om de herkomst van je wijnen op te zoeken (land, streek, appellatie en waar mogelijk het wijnhuis zelf).' }));
+      clear(detail); detail.append(el('p', { class: 'muted', text: 'De herkomst van je wijnen wordt opgezocht (land, streek, appellatie en waar mogelijk het wijnhuis zelf).' }));
     }
   }
 
-  geoBtn.addEventListener('click', async () => {
-    geoBtn.disabled = true; geoBtn.textContent = 'Locaties opzoeken…';
+  // Ontbrekende locaties opzoeken via OpenStreetMap, een paar wijnen per verzoek (de server houdt 1 verzoek per seconde aan).
+  // Gaat vanzelf bij het openen van de kaart; stopt als de kaartdienst weigert of je de kaart verlaat.
+  let locating = false;
+  async function locate() {
+    if (locating) return;
+    locating = true; geoBtn.hidden = true;
+    let found = 0, notFound = 0, stopped = null;
     try {
-      let remaining = 1, rounds = 0;
-      while (remaining > 0 && rounds < 6) { // max 30 wijnen per klik, netjes voor de geocodeerdienst
+      for (let round = 0; round < 60 && run === active; round++) {
         const r = await api.post('/api/map/geocode', {});
-        remaining = r.remaining; rounds++;
-        info.textContent = `Bezig… nog ${remaining} te bepalen`;
-        if (!r.results.length) break;
+        found += r.results.filter((x) => x.ok).length;
+        notFound += r.results.filter((x) => !x.ok).length;
+        if (run !== active) return;
+        if (r.unavailable) { stopped = r.message; break; }
+        await load(false);
+        if (layerSel.value === 'cellar') info.textContent = `${data.located.length} wijnen op de kaart · locaties opzoeken… nog ${r.remaining}`;
+        if (!r.remaining || !r.results.length) break;
       }
-      toast('Locaties bijgewerkt', 'ok');
-      await load(true);
-    } catch (e) { toast(e.message, 'error'); } finally { geoBtn.disabled = false; }
-  });
+    } catch (e) {
+      stopped = e.message;
+    } finally {
+      locating = false;
+    }
+    if (run !== active) return;
+    await load(found > 0).catch(() => {});
+    if (stopped) toast(`Locaties opzoeken gestopt: ${stopped}`, 'error');
+    else if (found || notFound) toast(`${found} locatie${found === 1 ? '' : 's'} gevonden${notFound ? ` · ${notFound} niet gevonden` : ''}`, notFound && !found ? 'error' : 'ok');
+  }
+  geoBtn.addEventListener('click', () => locate());
+
+  // Wijnen zonder locatie, met de reden.
+  function drawMissing() {
+    clear(missBox);
+    if (!data.missing.length) return;
+    const unfound = data.missing.filter((w) => w.unfound).length;
+    const miss = el('details', { class: 'card', style: { marginTop: '1rem' } },
+      el('summary', { text: `${data.missing.length} wijn${data.missing.length === 1 ? '' : 'en'} zonder locatie${unfound ? ` (${unfound} niet gevonden)` : ''}` }));
+    if (unfound) miss.append(el('p', { class: 'small muted', text: 'Niet gevonden: controleer land, streek en appellatie op de wijnpagina. Na een wijziging zoekt de kaart de locatie opnieuw op.' }));
+    for (const w of data.missing) {
+      const where = [w.region, w.country].filter(Boolean).join(', ');
+      const why = w.unfound ? `niet gevonden${where ? ` (${where})` : ''}` : !w.searchable ? 'geen land/streek ingevuld' : `${where} · nog op te zoeken`;
+      miss.append(el('div', { class: 'row between', style: { padding: '0.3rem 0' } }, el('a', { href: `#/wijn/${w.id}`, text: wineTitle(w) }), el('span', { class: 'small muted', text: why })));
+    }
+    missBox.append(miss);
+  }
 
   function showLocation(items) {
     const first = items[0].data;
@@ -105,13 +144,9 @@ export async function render(main) {
     for (const p of producers) detail.append(producerPanel(p, { compact: false, onUpdated: () => load(false) }));
   }
 
-  try { await load(true); } catch (e) { toast(e.message, 'error'); }
-
-  // Wijnen zonder locatie tonen met knop om handmatig te plaatsen
-  if (data.missing.length) {
-    const miss = el('details', { class: 'card', style: { marginTop: '1rem' } }, el('summary', { text: `${data.missing.length} wijnen zonder locatie` }));
-    for (const w of data.missing) miss.append(el('div', { class: 'row between', style: { padding: '0.3rem 0' } }, el('a', { href: `#/wijn/${w.id}`, text: wineTitle(w) }), el('span', { class: 'small muted', text: [w.region, w.country].filter(Boolean).join(', ') || 'geen land/streek ingevuld' })));
-    main.append(miss);
-  }
+  try {
+    await load(true);
+    if (pendingCount(data.missing)) locate();
+  } catch (e) { toast(e.message, 'error'); }
   return { destroy };
 }
