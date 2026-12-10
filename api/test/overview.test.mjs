@@ -153,3 +153,19 @@ test('overzicht: AI-zekerheid als kolom en als filter; een AI-check werkt het pe
   assert.deepEqual(rowIds(main).sort(), ['b', 'c']);
   assert.deepEqual(errors, []);
 });
+
+test('overzicht: kolom Toegevoegd sorteert op datum van toevoegen', async () => {
+  seed(); calls.length = 0; errors.length = 0;
+  db.set('a', { ...db.get('a'), created_at: '2026-11-02 08:00:00' });
+  db.set('b', { ...db.get('b'), created_at: '2026-09-07 06:35:08' });
+  db.set('c', { ...db.get('c'), created_at: '2026-12-10 21:48:30' });
+  const main = el('main');
+  await render(main, { query: new URLSearchParams() });
+  await flush();
+  const head = button(main, 'Toegevoegd');
+  await head.click();
+  assert.deepEqual(rowIds(main), ['b', 'a', 'c'], 'oudste eerst');
+  await head.click();
+  assert.deepEqual(rowIds(main), ['c', 'a', 'b'], 'nieuwste eerst');
+  assert.deepEqual(errors, []);
+});

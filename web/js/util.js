@@ -80,7 +80,8 @@ export function money(v, currency = 'EUR') {
 
 export function fmtDate(d) {
   if (!d) return '—';
-  const date = new Date(d.length === 10 ? d + 'T12:00:00' : d);
+  // Alleen een datum: midden op de dag (geen verspringing door tijdzones). Een SQLite-tijdstip ('YYYY-MM-DD HH:MM:SS') is UTC.
+  const date = new Date(d.length === 10 ? d + 'T12:00:00' : /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(d) ? d.replace(' ', 'T') + 'Z' : d);
   if (Number.isNaN(date.getTime())) return d;
   return date.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' });
 }

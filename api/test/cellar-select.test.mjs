@@ -44,7 +44,7 @@ await mock.module('../../web/js/api.js', { namedExports: {
   },
 } });
 await mock.module('../../web/js/data.js', { namedExports: { loadWines: async () => [...db.values()].map((w) => ({ ...w })), invalidateWines() {} } });
-const { render, wineCard } = await import('../../web/js/views/cellar.js');
+const { render, wineCard, applyFilters } = await import('../../web/js/views/cellar.js');
 const flush = async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve)); };
 const cards = (main) => main.querySelectorAll('.wine-card');
 const cardOf = (main, id) => cards(main).find((c) => c.attrs.dataset?.id === id);
@@ -102,4 +102,29 @@ test('kelder: selecteren, AI-check met gekozen model en effort, voorstel opslaan
   assert.equal(bar.hidden, true);
   assert.equal(cards(main)[0].tag, 'a');
   assert.deepEqual(errors, []);
+});
+
+test('kelder: sorteren op datum van toevoegen, nieuwste of oudste eerst', () => {
+  const list = [
+    wine('midden', { created_at: '2026-10-01 09:00:00', updated_at: '2026-12-09 10:00:00' }),
+    wine('nieuw', { created_at: '2026-12-10 21:48:30', updated_at: '2026-12-10 21:48:30' }),
+    wine('oud', { created_at: '2026-09-07 06:35:08', updated_at: '2026-12-10 22:00:00' }),
+  ];
+  const base = { q: '', types: [], showEmpty: true };
+  assert.deepEqual(applyFilters(list, { ...base, sort: 'added' }).map((w) => w.id), ['nieuw', 'midden', 'oud']);
+  assert.deepEqual(applyFilters(list, { ...base, sort: 'addedAsc' }).map((w) => w.id), ['oud', 'midden', 'nieuw']);
+  // "Laatst gewijzigd" blijft op de wijzigingsdatum sorteren
+  assert.deepEqual(applyFilters(list, { ...base, sort: 'recent' }).map((w) => w.id), ['oud', 'nieuw', 'midden']);
+});
+
+test('datum: een SQLite-tijdstip is UTC, dus vlak voor middernacht UTC is het in Nederland al de volgende dag', () => {
+  const tz = process.env.TZ;
+  process.env.TZ = 'Europe/Amsterdam';
+  try {
+    assert.equal(util.fmtDate('2026-12-09 23:30:00'), '10 dec 2026');
+    assert.equal(util.fmtDate('2026-12-09'), '9 dec 2026');
+    assert.equal(util.fmtDate('2026-12-09T23:30:00.000Z'), '10 dec 2026');
+  } finally {
+    if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+  }
 });
