@@ -126,7 +126,8 @@ test('Vanavond vraagt een compact JSON-antwoord opnieuw op als de AI onleesbare 
   const response = await call(worker, env, '/api/sommelier/tonight', { method: 'POST', token: user.token, body: {} });
   assert.equal(response.status, 200);
   assert.equal(response.json.summary, 'Hersteld advies');
-  assert.deepEqual(tokenLimits, [1200, 2400]);
+  // Sonnet 5.5 denkt standaard op effort high: 6000 tokens extra ruimte bovenop 1200 en 2400.
+  assert.deepEqual(tokenLimits, [7200, 8400]);
 });
 
 test('uitgebreid wijnadvies herhaalt een AI-antwoord dat geen JSON is', async (t) => {
@@ -163,7 +164,7 @@ test('uitgebreid wijnadvies herhaalt een AI-antwoord dat geen JSON is', async (t
   assert.equal(response.status, 200);
   assert.equal(response.json.summary, 'Past goed bij het gerecht');
   assert.deepEqual(response.json.suggestions, []);
-  assert.deepEqual(tokenLimits, [900, 2000]);
+  assert.deepEqual(tokenLimits, [6900, 8000]);
 });
 
 test('fotoherkenning gebruikt en bewaart handmatige correcties', async (t) => {

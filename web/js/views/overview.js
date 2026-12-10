@@ -4,7 +4,7 @@
 import { el, clear, select, checkbox, toast, confirmDialog, typeLabel, TYPE_LABELS, TYPE_ICONS, wineTitle, fmtDate, debounce } from '../util.js';
 import { api, photoUrl } from '../api.js';
 import { loadWines, invalidateWines } from '../data.js';
-import { modelSelect, runReview, changesList, applyChanges, reviewSummary, saveWineFields, modelName } from '../aiReview.js';
+import { aiPicker, effortName, runReview, changesList, applyChanges, reviewSummary, saveWineFields, modelName } from '../aiReview.js';
 
 const MAX_AI_BATCH = 50;
 const PARALLEL_REVIEWS = 3;
@@ -54,8 +54,8 @@ export async function render(main) {
   const delBtn = el('button', { class: 'btn danger sm', type: 'button', text: '🗑 Verwijderen', onClick: () => bulkDelete() });
   const clearBtn = el('button', { class: 'btn ghost sm', type: 'button', text: 'Selectie wissen', onClick: () => { selected.clear(); draw(); } });
   const modelSlot = el('span', { class: 'row', style: { gap: '0.3rem' } }, el('span', { class: 'small muted', text: 'Model' }));
-  let modelSel = null;
-  modelSelect({ style: { width: 'auto' } }).then((sel) => { modelSel = sel; modelSlot.append(sel); })
+  let picker = null;
+  aiPicker({ style: { width: 'auto' } }).then((p) => { picker = p; modelSlot.append(p.model, el('span', { class: 'small muted', text: 'Effort' }), p.effort); })
     .catch((e) => { aiBtn.disabled = true; aiBtn.title = e.message; modelSlot.append(el('span', { class: 'small muted', text: 'AI niet beschikbaar' })); });
   const bulkBar = el('div', { class: 'overview-bulk', hidden: true }, selCount, modelSlot, aiBtn, delBtn, clearBtn);
   const results = el('div', { class: 'stack overview-results' });
@@ -216,10 +216,10 @@ export async function render(main) {
   // ---- AI-check voor de selectie --------------------------------------------------------------
   let aiRunning = false;
   async function runAi() {
-    if (aiRunning || !modelSel) return;
+    if (aiRunning || !picker) return;
     const list = wines.filter((w) => selected.has(w.id));
     if (list.length > MAX_AI_BATCH) { toast(`Maximaal ${MAX_AI_BATCH} wijnen per keer (de AI-limiet is 60 per uur per persoon).`, 'error'); return; }
-    const model = modelSel.value;
+    const choice = picker.value();
     const jobs = list.map((wine) => ({ wine, status: 'wachten', result: null, error: null, picker: null, node: el('div', { class: 'card ai-job' }) }));
     clear(results);
     const progress = el('span', { class: 'muted small' });
@@ -227,7 +227,7 @@ export async function render(main) {
     const closeBtn = el('button', { class: 'btn ghost sm', type: 'button', text: 'Sluiten', onClick: () => { if (!aiRunning) clear(results); } });
     results.append(el('div', { class: 'card overview-ai-head' },
       el('div', { class: 'row between' },
-        el('div', {}, el('strong', { text: `🤖 AI-check · ${modelName(model)}` }), el('div', {}, progress)),
+        el('div', {}, el('strong', { text: `🤖 AI-check · ${modelName(choice.model)}${choice.effort ? ` · effort ${effortName(choice.effort)}` : ''}` }), el('div', {}, progress)),
         el('div', { class: 'row' }, saveAllBtn, closeBtn)),
       el('p', { class: 'muted small', style: { margin: '0.3rem 0 0' }, text: 'Er verandert niets tot je een voorstel opslaat. Vink per wijn uit wat je niet wilt overnemen.' })),
     ...jobs.map((j) => j.node));
@@ -252,7 +252,7 @@ export async function render(main) {
       for (let job = next(); job; job = next()) {
         job.status = 'bezig'; drawJob(job); update();
         try {
-          job.result = await runReview(job.wine.id, { model });
+          job.result = await runReview(job.wine.id, choice);
           job.status = job.result.changes.length ? 'klaar' : 'geen';
         } catch (e) {
           job.status = 'fout'; job.error = e.message;
