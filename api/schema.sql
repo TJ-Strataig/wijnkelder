@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS bottles (
 );
 CREATE INDEX IF NOT EXISTS idx_bottles_wine ON bottles(wine_id);
 CREATE INDEX IF NOT EXISTS idx_bottles_status ON bottles(status);
+CREATE INDEX IF NOT EXISTS idx_bottles_wine_status ON bottles(wine_id, status); -- migratie 0014: tellen per wijn én status
 
 CREATE TABLE IF NOT EXISTS cellar_locations (
   id TEXT PRIMARY KEY,
