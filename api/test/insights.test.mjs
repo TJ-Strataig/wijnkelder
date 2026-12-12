@@ -89,3 +89,36 @@ test('voorraaddoelen, inventarisatie, cadeaus, geen streepjescode meer, meldinge
   // alles vereist login
   for (const p of ['/api/insights/taste', '/api/targets', '/api/gifts', '/api/notifications', '/api/map/consumed']) assert.equal((await call(worker, env, p)).status, 401);
 });
+
+test('waarde: betaald, gekregen en prijs onbekend apart; ontbrekende prijs telt niet als gekregen', async () => {
+  const env = makeEnv();
+  const tije = await seedUser(env, { name: 'Tije' });
+  const mk = async (body) => (await call(worker, env, '/api/wines', { method: 'POST', token: tije.token, body })).json.wine;
+  const rioja = await mk({ name: 'Crianza', type: 'rood', quantity: 6, bottle: { price: 12 }, estimated_price: 15 });
+  const cru = await mk({ name: 'Grand Cru', type: 'wit', quantity: 1, bottle: { price: 180 }, estimated_price: 150 });
+  await mk({ name: 'Prosecco', type: 'mousserend', quantity: 2, bottle: { gifted: true, gifted_from: 'Oma' }, estimated_price: 14 });
+  const partij = await mk({ name: 'Huiswijn', type: 'rood', quantity: 4, estimated_price: 8 }); // grote partij, prijs niet meer bekend
+  await mk({ name: 'Onbekend', type: 'wit', quantity: 1 }); // geen prijs en geen schatting
+  // een afgeboekte fles telt niet mee
+  const gone = env.DB.raw.prepare('SELECT id FROM bottles WHERE wine_id = ? LIMIT 1').get(rioja.id).id;
+  env.DB.raw.prepare("UPDATE bottles SET status = 'consumed' WHERE id = ?").run(gone);
+
+  const r = await call(worker, env, '/api/insights/values', { token: tije.token });
+  assert.equal(r.status, 200, r.text);
+  const d = r.json;
+  assert.equal(d.bottles, 13); assert.equal(d.wines, 5);
+  assert.deepEqual(d.estimate, { total: 5 * 15 + 150 + 2 * 14 + 4 * 8, bottles: 12, without: 1 });
+  assert.equal(d.paid.total, 5 * 12 + 180); assert.equal(d.paid.bottles, 6);
+  assert.equal(d.paid.average, 40); assert.equal(d.paid.median, 12);
+  assert.equal(d.paid.highest.id, cru.id); assert.equal(d.paid.highest.value, 180);
+  assert.equal(d.paid.lowest.id, rioja.id); assert.equal(d.paid.lowest.value, 12);
+  assert.deepEqual(d.gifted, { bottles: 2, estimate: 28, with_estimate: 2 }, 'alleen echt gekregen flessen');
+  assert.deepEqual(d.unknown, { bottles: 5, estimate: 32, with_estimate: 4 }, 'zonder prijs maar niet gekregen');
+  assert.deepEqual(d.paid_vs_estimate, { bottles: 6, paid: 240, estimate: 5 * 15 + 150 });
+  assert.equal(d.estimated_highest.id, cru.id); assert.equal(d.estimated_lowest.id, partij.id);
+  assert.equal(d.most_valuable[0].id, cru.id); assert.equal(d.most_valuable[1].id, rioja.id); assert.equal(d.most_valuable[1].value, 75);
+  assert.deepEqual(d.byType.map((t) => [t.type, t.bottles, t.paid, t.estimate]), [['rood', 9, 60, 107], ['wit', 2, 180, 150], ['mousserend', 2, 0, 28]]);
+  assert.equal(d.paidBands.reduce((s, b) => s + b.n, 0), 6);
+  assert.equal(d.estimateBands.reduce((s, b) => s + b.n, 0), 12);
+  assert.equal((await call(worker, env, '/api/insights/values', {})).status, 401);
+});

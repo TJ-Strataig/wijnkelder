@@ -270,6 +270,12 @@ legend { font-family: var(--font-serif); font-weight: 600; color: var(--bordeaux
 .kpi .v { font-family: var(--font-serif); font-size: 1.7rem; color: var(--bordeaux-light); }
 [data-theme="dark"] .kpi .v { color: var(--gold); }
 .kpi .l { color: var(--muted); font-size: 0.8rem; }
+/* Kleine tegels (voorpagina): altijd drie naast elkaar, klikbaar */
+.kpis.mini { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; }
+.kpis.mini .kpi { padding: 0.55rem 0.75rem; text-decoration: none; color: inherit; display: block; }
+.kpis.mini .kpi:hover { border-color: var(--gold); }
+.kpis.mini .kpi .v { font-size: 1.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpis.mini .kpi .l { font-size: 0.75rem; line-height: 1.25; }
 .bars { display: grid; gap: 0.35rem; }
 .bar { display: grid; grid-template-columns: 110px 1fr 40px; gap: 0.5rem; align-items: center; font-size: 0.85rem; }
 .bar .track { background: var(--paper); border-radius: 6px; height: 12px; overflow: hidden; border: 1px solid var(--line); }

@@ -25,7 +25,7 @@ export async function render(main) {
   main.append(el('h2', { text: 'Statistieken' }));
   main.append(el('div', { class: 'kpis' },
     kpi(t.bottles, 'flessen in de kelder'), kpi(t.wines, 'verschillende wijnen'), kpi(money(t.purchase_value), 'aankoopwaarde'),
-    kpi(money(t.estimated_value), 'geschatte waarde', 'incl. prijsindicatie voor gekregen flessen'), kpi(t.consumed, 'flessen gedronken'), kpi(t.gifted_bottles, 'gekregen flessen'), kpi(t.tastings, 'proefnotities')));
+    kpi(money(t.estimated_value), 'geschatte waarde', 'Betaalde prijs waar bekend, anders de AI-prijsindicatie. Meer onder Inzichten → Waarde'), kpi(t.consumed, 'flessen gedronken'), kpi(t.gifted_bottles, 'gekregen flessen'), kpi(t.tastings, 'proefnotities')));
 
   const grid = el('div', { class: 'grid', style: { marginTop: '1rem', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' } });
   grid.append(

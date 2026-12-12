@@ -1,6 +1,6 @@
 // Overzicht van de kelder met zoeken, filters en sorteren. Met "Selecteren" kies je tegels om ze in één keer te
 // verwijderen of door de AI te laten controleren (dezelfde acties als in het Wijnoverzicht).
-import { el, clear, select, checkbox, typeLabel, TYPE_LABELS, TYPE_ICONS, stars, drinkStatus, money, uniqSorted, debounce } from '../util.js';
+import { el, clear, select, checkbox, typeLabel, TYPE_LABELS, TYPE_ICONS, stars, drinkStatus, uniqSorted, debounce } from '../util.js';
 import { photoUrl } from '../api.js';
 import { loadWines } from '../data.js';
 import { bulkActions, MAX_AI_BATCH } from '../bulkActions.js';
@@ -105,14 +105,21 @@ export function wineCard(w, { select: sel } = {}) {
   return card;
 }
 
+const wholeEuros = (v) => new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(v);
+
 export async function render(main) {
   const f = loadFilters();
   let wines = await loadWines();
   const inCellar = wines.filter((w) => w.bottles_in_cellar > 0);
   const totalBottles = inCellar.reduce((s, w) => s + w.bottles_in_cellar, 0);
-  const totalPaid = inCellar.reduce((s, w) => s + (w.cellar_value || 0), 0);
-  const totalEstimated = inCellar.reduce((s, w) => s + (w.estimated_value || 0), 0);
-  const withoutValue = inCellar.reduce((s, w) => s + (w.bottles_without_value || 0), 0);
+  const bottlesOf = (type) => inCellar.filter((w) => w.type === type).reduce((s, w) => s + w.bottles_in_cellar, 0);
+  const red = bottlesOf('rood');
+  const white = bottlesOf('wit');
+  const otherBottles = totalBottles - red - white;
+  // Indicatieve waarde = alleen de AI-prijsindicatie per fles (niet de betaalde prijs); flessen zonder schatting apart.
+  const estimated = inCellar.filter((w) => w.estimated_price !== null && w.estimated_price !== undefined);
+  const aiValue = estimated.reduce((s, w) => s + w.estimated_price * w.bottles_in_cellar, 0);
+  const withoutEstimate = totalBottles - estimated.reduce((s, w) => s + w.bottles_in_cellar, 0);
 
   const head = el('div', { class: 'row between' },
     el('div', {}, el('h1', { text: 'Onze kelder' }), el('div', { class: 'muted small', text: `${totalBottles} flessen · ${inCellar.length} verschillende wijnen` })),
@@ -122,16 +129,13 @@ export async function render(main) {
       el('a', { class: 'btn gold', href: '#/toevoegen', text: '＋ Wijn toevoegen' })));
   main.append(head);
 
-  // Waarde van de collectie: betaald én geschat (incl. prijsindicatie voor gekregen flessen)
+  // Drie kleine tegels; de uitgebreide waardes staan onder Inzichten → Waarde.
   if (totalBottles > 0) {
-    main.append(el('div', { class: 'kpis', style: { marginBottom: '1rem' } },
-      el('div', { class: 'kpi' }, el('div', { class: 'v', text: money(totalPaid) }), el('div', { class: 'l', text: 'aankoopwaarde (betaald)' })),
-      el('div', { class: 'kpi', title: 'Betaalde prijs waar bekend; anders de prijsindicatie van de wijn' },
-        el('div', { class: 'v', text: money(totalEstimated) }),
-        el('div', { class: 'l', text: withoutValue ? `indicatie totale waarde · ${withoutValue} fles${withoutValue === 1 ? '' : 'sen'} zonder prijs` : 'indicatie totale waarde' })),
-      totalEstimated > totalPaid && totalPaid > 0
-        ? el('div', { class: 'kpi' }, el('div', { class: 'v', text: `+${money(totalEstimated - totalPaid)}` }), el('div', { class: 'l', text: 'waarde gekregen flessen / waardestijging' }))
-        : null));
+    const tile = (href, v, l, title) => el('a', { class: 'kpi', href, title }, el('div', { class: 'v', text: v }), el('div', { class: 'l', text: l }));
+    main.append(el('div', { class: 'kpis mini', style: { margin: '0.8rem 0 1rem' } },
+      tile('#/inzichten?tab=stats', `${red} / ${white}`, `${TYPE_ICONS.rood} rood / ${TYPE_ICONS.wit} wit${otherBottles ? ` · +${otherBottles} overig` : ''}`, 'Flessen rood en wit in de kelder'),
+      tile('#/inzichten?tab=stats', String(totalBottles), `flessen · ${inCellar.length} wijnen`),
+      tile('#/inzichten?tab=waarde', estimated.length ? wholeEuros(aiValue) : '—', withoutEstimate ? `indicatieve waarde (AI) · ${withoutEstimate} zonder` : 'indicatieve waarde (AI)', 'Som van de AI-prijsindicatie per fles; meer onder Inzichten → Waarde')));
   }
 
   // Zoekbalk en filterknop
@@ -239,9 +243,7 @@ export async function render(main) {
     cardsBtn.setAttribute('aria-pressed', String(view === 'cards'));
     listBtn.setAttribute('aria-pressed', String(view === 'list'));
     const bottles = list.reduce((s, w) => s + w.bottles_in_cellar, 0);
-    const value = list.reduce((s, w) => s + (w.cellar_value || 0), 0);
-    const est = list.reduce((s, w) => s + (w.estimated_value || 0), 0);
-    summary.textContent = `${list.length} wijnen · ${bottles} flessen${value ? ` · betaald ${money(value)}` : ''}${est ? ` · indicatie ${money(est)}` : ''}`;
+    summary.textContent = `${list.length} wijnen · ${bottles} flessen`;
     if (!list.length) {
       grid.append(el('div', { class: 'empty', style: { gridColumn: '1 / -1' } }, el('div', { class: 'big', text: '🍇' }), el('p', { text: wines.length ? 'Geen wijnen gevonden met deze filters.' : 'De kelder is nog leeg. Voeg je eerste wijn toe!' })));
       syncSelection(list);

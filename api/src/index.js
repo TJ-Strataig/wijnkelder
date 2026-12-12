@@ -137,6 +137,7 @@ route('DELETE', '/api/intake/:id', intake.deleteIntake);
 route('GET',    '/api/insights/taste', insights.tasteProfiles);
 route('GET',    '/api/insights/price-quality', insights.priceQuality);
 route('GET',    '/api/insights/year', insights.yearReview);
+route('GET',    '/api/insights/values', insights.valueOverview);
 route('GET',    '/api/targets', insights.listTargets);
 route('POST',   '/api/targets', insights.createTarget);
 route('DELETE', '/api/targets/:id', insights.deleteTarget);
