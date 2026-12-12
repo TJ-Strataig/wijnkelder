@@ -6,6 +6,83 @@ const parse = (v, fb) => { try { return v ? JSON.parse(v) : fb; } catch { return
 const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
 const round1 = (n) => (n === null || n === undefined ? null : Math.round(n * 10) / 10);
 
+// ---- Waarde van de kelder ---------------------------------------------------
+// Per fles in de kelder: betaald (prijs ingevuld), gekregen (vlag "gekregen") of prijs onbekend (geen prijs en niet
+// als gekregen gemarkeerd: vergeten, of gekocht in een grote partij). De AI-schatting (prijsindicatie per wijn) staat
+// los daarvan. Zo wordt een ontbrekende prijs nooit als "gekregen" geteld.
+export async function valueOverview(req, env) {
+  const rows = (await env.DB.prepare(
+    `SELECT b.price, b.gifted, b.size_ml, w.id, w.name, w.producer, w.vintage, w.type, w.estimated_price
+     FROM bottles b JOIN wines w ON w.id = b.wine_id WHERE b.status = 'in_cellar'`
+  ).all()).results;
+  const money = (n) => Math.round(n * 100) / 100;
+  const sum = (list, f) => money(list.reduce((s, r) => s + (f(r) || 0), 0));
+  const kind = (r) => (r.gifted ? 'gifted' : r.price !== null && r.price !== undefined ? 'paid' : 'unknown');
+  const group = (list) => {
+    const withEst = list.filter((r) => r.estimated_price !== null && r.estimated_price !== undefined);
+    return { bottles: list.length, estimate: sum(withEst, (r) => r.estimated_price), with_estimate: withEst.length };
+  };
+  const paid = rows.filter((r) => kind(r) === 'paid');
+  const gifted = rows.filter((r) => kind(r) === 'gifted');
+  const unknown = rows.filter((r) => kind(r) === 'unknown');
+  const withEst = rows.filter((r) => r.estimated_price !== null && r.estimated_price !== undefined);
+  // Betaald tegenover geschat: alleen flessen met allebei, anders vergelijk je appels met peren.
+  const both = paid.filter((r) => r.estimated_price !== null && r.estimated_price !== undefined);
+  const paidPrices = paid.map((r) => r.price).sort((a, b) => a - b);
+  const median = (xs) => (xs.length ? (xs.length % 2 ? xs[(xs.length - 1) / 2] : (xs[xs.length / 2 - 1] + xs[xs.length / 2]) / 2) : null);
+
+  // Per wijn (voor hoogste/laagste en de duurste wijnen)
+  const wines = new Map();
+  for (const r of rows) {
+    const w = wines.get(r.id) || { id: r.id, name: r.name, producer: r.producer, vintage: r.vintage, type: r.type, estimated_price: r.estimated_price, bottles: 0, prices: [] };
+    w.bottles += 1;
+    if (kind(r) === 'paid') w.prices.push(r.price);
+    wines.set(r.id, w);
+  }
+  const wineOut = (w, value) => ({ id: w.id, name: w.name, producer: w.producer, vintage: w.vintage, type: w.type, bottles: w.bottles, value: money(value) });
+  const extremes = (list, valueOf) => {
+    const v = list.map((w) => [w, valueOf(w)]).filter(([, x]) => x !== null && x !== undefined);
+    if (!v.length) return { highest: null, lowest: null };
+    v.sort((a, b) => b[1] - a[1]);
+    return { highest: wineOut(...v[0]), lowest: wineOut(...v[v.length - 1]) };
+  };
+  const all = [...wines.values()];
+  const paidExt = extremes(all, (w) => (w.prices.length ? Math.max(...w.prices) : null));
+  const paidLow = extremes(all, (w) => (w.prices.length ? Math.min(...w.prices) : null)).lowest;
+  const estExt = extremes(all, (w) => w.estimated_price);
+
+  const byType = WINE_TYPES.map((t) => {
+    const list = rows.filter((r) => r.type === t);
+    if (!list.length) return null;
+    const p = list.filter((r) => kind(r) === 'paid');
+    return { type: t, bottles: list.length, paid: sum(p, (r) => r.price), paid_bottles: p.length, ...group(list) };
+  }).filter(Boolean).sort((a, b) => b.bottles - a.bottles);
+
+  const BANDS = [[0, 10, 'tot €10'], [10, 20, '€10–20'], [20, 35, '€20–35'], [35, 60, '€35–60'], [60, 100, '€60–100'], [100, Infinity, '€100+']];
+  const bands = (list, valueOf) => BANDS.map(([lo, hi, label]) => ({ label, n: list.filter((r) => valueOf(r) >= lo && valueOf(r) < hi).length }));
+
+  return json({
+    bottles: rows.length,
+    wines: wines.size,
+    estimate: { total: sum(withEst, (r) => r.estimated_price), bottles: withEst.length, without: rows.length - withEst.length },
+    paid: {
+      total: sum(paid, (r) => r.price), bottles: paid.length,
+      average: paid.length ? money(paid.reduce((s, r) => s + r.price, 0) / paid.length) : null,
+      median: median(paidPrices), highest: paidExt.highest, lowest: paidLow,
+    },
+    gifted: group(gifted),
+    unknown: group(unknown),
+    paid_vs_estimate: both.length ? { bottles: both.length, paid: sum(both, (r) => r.price), estimate: sum(both, (r) => r.estimated_price) } : null,
+    estimated_highest: estExt.highest,
+    estimated_lowest: estExt.lowest,
+    most_valuable: all.filter((w) => w.estimated_price).sort((a, b) => b.estimated_price * b.bottles - a.estimated_price * a.bottles).slice(0, 8)
+      .map((w) => ({ ...wineOut(w, w.estimated_price * w.bottles), per_bottle: w.estimated_price })),
+    byType,
+    paidBands: bands(paid, (r) => r.price),
+    estimateBands: bands(withEst, (r) => r.estimated_price),
+  });
+}
+
 // ---- Smaakprofiel per persoon -----------------------------------------------
 // Voor elk huishoudlid: gemiddelde score per type, druif, land en streek, sterke voorkeuren en verschillen tussen personen.
 export async function tasteProfiles(req, env) {

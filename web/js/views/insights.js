@@ -1,4 +1,4 @@
-// Inzichten: smaakprofiel per persoon, prijs-kwaliteit, jaaroverzicht.
+// Inzichten: waarde van de kelder, smaakprofiel per persoon, prijs-kwaliteit, jaaroverzicht.
 import { el, clear, select, typeLabel, TYPE_ICONS, money, stars, wineTitle } from '../util.js';
 import { api } from '../api.js';
 import { renderTabs } from '../tabs.js';
@@ -14,10 +14,67 @@ export async function render(main, { query }) {
   main.append(el('h1', { text: 'Inzichten' }));
   return renderTabs(main, { path: '/inzichten', query, tabs: [
     { key: 'taste', label: '👅 Smaakprofielen', retain: false, render: tasteView },
+    { key: 'waarde', label: '💰 Waarde', retain: false, render: worthView },
     { key: 'value', label: '💶 Prijs & kwaliteit', retain: false, render: valueView },
     { key: 'year', label: '📅 Jaaroverzicht', retain: false, render: yearView },
     { key: 'stats', label: '📊 Statistieken', retain: false, render: renderStats },
   ] });
+}
+
+// Waarde van de kelder. "Gekregen" is alleen wat als gekregen is gemarkeerd; een fles zonder prijs is "prijs onbekend"
+// (vergeten, of gekocht in een grote partij) en telt nooit als gekregen.
+async function worthView(body) {
+  const d = await api.get('/api/insights/values'); clear(body);
+  if (!d.bottles) return body.append(el('div', { class: 'empty' }, el('div', { class: 'big', text: '💰' }), el('p', { text: 'Er liggen nog geen flessen in de kelder.' })));
+  const n = (x) => `${x} fles${x === 1 ? '' : 'sen'}`;
+  const tile = (v, l, sub, title) => el('div', { class: 'kpi', title }, el('div', { class: 'v', text: v }), el('div', { class: 'l', text: l }), sub ? el('div', { class: 'l', text: sub }) : null);
+  const estSub = (g) => (g.with_estimate ? `AI-schatting ${money(g.estimate)}${g.with_estimate < g.bottles ? ` (${g.with_estimate} van ${g.bottles})` : ''}` : 'geen AI-schatting');
+  body.append(el('p', { class: 'muted small', text: `${n(d.bottles)} in de kelder (${d.wines} wijnen). Betaald = flessen met een ingevulde prijs. Gekregen = flessen die als gekregen zijn gemarkeerd. Prijs onbekend = geen prijs ingevuld en niet als gekregen gemarkeerd, bijvoorbeeld omdat je het niet meer weet of in een grote partij hebt gekocht. De AI-schatting is de prijsindicatie per wijn.` }));
+  body.append(el('div', { class: 'kpis' },
+    tile(money(d.estimate.total), 'geschatte waarde (AI)', d.estimate.without ? `${n(d.estimate.without)} zonder schatting` : 'alle flessen geschat', 'Som van de AI-prijsindicatie per fles'),
+    tile(money(d.paid.total), `betaald · ${n(d.paid.bottles)}`, d.paid.average !== null ? `gem. ${money(d.paid.average)} per fles` : null),
+    tile(String(d.gifted.bottles), 'gekregen flessen', estSub(d.gifted)),
+    tile(String(d.unknown.bottles), 'prijs onbekend', estSub(d.unknown), 'Geen prijs ingevuld en niet als gekregen gemarkeerd')));
+
+  const grid = el('div', { class: 'grid', style: { marginTop: '1rem', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' } });
+  const wineLine = (w, extra) => el('div', { class: 'row between', style: { padding: '0.35rem 0', borderBottom: '1px solid var(--line)', gap: '0.5rem' } },
+    el('a', { href: `#/wijn/${w.id}`, style: { textDecoration: 'none', color: 'inherit', minWidth: 0 }, text: `${TYPE_ICONS[w.type] || ''} ${wineTitle(w)}` }),
+    el('span', { class: 'small muted', style: { whiteSpace: 'nowrap' }, text: extra }));
+  const row = (label, value) => el('div', { class: 'row between', style: { padding: '0.3rem 0', borderBottom: '1px solid var(--line)' } }, el('span', { text: label }), el('strong', { text: value }));
+
+  const ext = el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: 'Hoogste en laagste' }));
+  const pair = (title, hi, lo, unit) => {
+    ext.append(el('h3', { text: title }));
+    if (!hi) return ext.append(el('p', { class: 'muted small', text: 'Nog geen gegevens.' }));
+    ext.append(wineLine(hi, `hoogste · ${money(hi.value)}${unit}`), lo && lo.id !== hi.id ? wineLine(lo, `laagste · ${money(lo.value)}${unit}`) : '');
+  };
+  pair('Betaald per fles', d.paid.highest, d.paid.lowest, '');
+  pair('AI-schatting per fles', d.estimated_highest, d.estimated_lowest, '');
+  if (d.paid.median !== null) ext.append(el('p', { class: 'small muted', style: { marginTop: '0.6rem' }, text: `Mediaan betaald: ${money(d.paid.median)} per fles.` }));
+
+  const cmp = el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: 'Betaald tegenover geschat' }));
+  if (d.paid_vs_estimate) {
+    const c = d.paid_vs_estimate; const diff = c.estimate - c.paid;
+    cmp.append(el('p', { class: 'small muted', text: `Alleen flessen met zowel een betaalde prijs als een AI-schatting (${n(c.bottles)}).` }),
+      row('Betaald', money(c.paid)), row('AI-schatting', money(c.estimate)),
+      row(diff >= 0 ? 'Geschat meer waard' : 'Geschat minder waard', `${diff >= 0 ? '+' : '−'}${money(Math.abs(diff))}${c.paid ? ` (${diff >= 0 ? '+' : '−'}${Math.round(Math.abs(diff) / c.paid * 100)}%)` : ''}`));
+  } else cmp.append(el('p', { class: 'muted small', text: 'Nog geen flessen met zowel een prijs als een AI-schatting.' }));
+
+  const top = el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: 'Meest waardevol in de kelder' }), el('p', { class: 'small muted', text: 'Op basis van de AI-schatting × aantal flessen.' }));
+  if (!d.most_valuable.length) top.append(el('p', { class: 'muted small', text: 'Nog geen wijnen met een AI-schatting.' }));
+  for (const w of d.most_valuable) top.append(wineLine(w, `${w.bottles}× ${money(w.per_bottle)} = ${money(w.value)}`));
+
+  const types = el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: 'Per type' }));
+  for (const t of d.byType) types.append(el('div', { style: { padding: '0.35rem 0', borderBottom: '1px solid var(--line)' } },
+    el('div', { class: 'row between' }, el('strong', { text: `${TYPE_ICONS[t.type] || ''} ${typeLabel(t.type)}` }), el('span', { class: 'small muted', text: n(t.bottles) })),
+    el('div', { class: 'small muted', text: `AI-schatting ${t.with_estimate ? money(t.estimate) : '—'}${t.with_estimate && t.with_estimate < t.bottles ? ` (${t.with_estimate} geschat)` : ''} · betaald ${t.paid_bottles ? `${money(t.paid)} (${t.paid_bottles} met prijs)` : '—'}` })));
+
+  const bandCard = el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: 'Prijsklassen' }),
+    el('h3', { text: 'Betaald per fles' }), d.paid.bottles ? bars(d.paidBands) : el('p', { class: 'muted small', text: 'Nog geen prijzen.' }),
+    el('h3', { text: 'AI-schatting per fles' }), d.estimate.bottles ? bars(d.estimateBands) : el('p', { class: 'muted small', text: 'Nog geen schattingen.' }));
+
+  grid.append(cmp, ext, top, types, bandCard);
+  body.append(grid);
 }
 
 async function tasteView(body) {
