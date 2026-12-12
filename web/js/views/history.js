@@ -3,6 +3,7 @@ import { el, clear, select, typeLabel, TYPE_ICONS, stars, money, fmtDate, fmtDat
 import { api, photoUrl } from '../api.js';
 import { tastingNote, wijnnotitiesLink } from './wine.js';
 import { WIJNNOTITIES_URL } from '../../config.js';
+import { zoomable } from '../lightbox.js';
 
 const ACTION_LABELS = {
   'wine.created': 'voegde een wijn toe', 'wine.updated': 'bewerkte een wijn', 'wine.checked': 'controleerde een wijn', 'wine.needs_check': 'markeerde een wijn als te controleren', 'wine.deleted': 'verwijderde een wijn', 'bottles.added': 'voegde flessen toe',
@@ -54,7 +55,7 @@ async function renderBottles(body, hist) {
     summary.textContent = `${rows.length} flessen · ${rows.filter((b) => b.status === 'consumed').length} gedronken${spent ? ` · aankoopwaarde ${money(spent)}` : ''}`;
     for (const b of rows) {
       list.append(el('div', { class: 'history-item' },
-        b.label_image_url ? el('img', { src: photoUrl(b.label_image_url), alt: '' }) : el('div', { class: `ph type-${b.type}`, text: TYPE_ICONS[b.type] || '🍇' }),
+        b.label_image_url ? zoomable(el('img', { src: photoUrl(b.label_image_url), alt: `Etiket van ${b.name}` })) : el('div', { class: `ph type-${b.type}`, text: TYPE_ICONS[b.type] || '🍇' }),
         el('div', {},
           el('a', { href: `#/wijn/${b.wine_id}`, style: { fontWeight: 600, textDecoration: 'none', color: 'inherit' }, text: `${b.producer ? b.producer + ' · ' : ''}${b.name}${b.vintage ? ' ' + b.vintage : ''}` }),
           el('div', { class: 'small muted', text: [typeLabel(b.type), b.region || b.country, b.gifted ? '🎁 gekregen' : money(b.price)].filter(Boolean).join(' · ') }),

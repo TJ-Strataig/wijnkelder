@@ -3,6 +3,7 @@ import { el, clear, toast, confirmDialog, shrinkImage, fmtDateTime, modal } from
 import { api, photoUrl, session } from '../api.js';
 import { labelPhotoPicker } from '../photos.js';
 import { invalidateWines } from '../data.js';
+import { zoomable } from '../lightbox.js';
 
 const QUICK = [
   ['🍷 Wat drinken we vanavond?', 'Wat drinken we vanavond?'],
@@ -51,11 +52,11 @@ export async function render(main) {
 
   function bubble(m) {
     const me = m.role === 'user';
-    const b = el('div', { class: `chat-msg ${me ? 'me' : 'som'}` });
-    if (m.image_url) b.append(el('img', { class: 'chat-img', src: photoUrl(m.image_url), alt: 'Voorkant', loading: 'lazy' }));
-    else if (m.local_image) b.append(el('img', { class: 'chat-img', src: m.local_image, alt: 'Voorkant' }));
-    if (m.back_image_url) b.append(el('img', { class: 'chat-img', src: photoUrl(m.back_image_url), alt: 'Achterkant', loading: 'lazy' }));
-    else if (m.local_back_image) b.append(el('img', { class: 'chat-img', src: m.local_back_image, alt: 'Achterkant' }));
+    const b = el('div', { class: `chat-msg ${me ? 'me' : 'som'}`, 'data-zoom-group': '' });
+    if (m.image_url) b.append(zoomable(el('img', { class: 'chat-img', src: photoUrl(m.image_url), alt: 'Voorkant', loading: 'lazy' })));
+    else if (m.local_image) b.append(zoomable(el('img', { class: 'chat-img', src: m.local_image, alt: 'Voorkant' })));
+    if (m.back_image_url) b.append(zoomable(el('img', { class: 'chat-img', src: photoUrl(m.back_image_url), alt: 'Achterkant', loading: 'lazy' })));
+    else if (m.local_back_image) b.append(zoomable(el('img', { class: 'chat-img', src: m.local_back_image, alt: 'Achterkant' })));
     if (m.content && !['📷 (foto)', '📷 (voor- en achterkant)'].includes(m.content)) b.append(...renderText(m.content));
     if (m.actions?.length) b.append(el('div', { class: 'chat-actions', text: m.actions.map((a) => a.staged_intake_id ? 'etiket herkend · klaar om toe te voegen' : TOOL_LABEL[a.tool] || a.tool).filter((v, i, a) => a.indexOf(v) === i).join(' · ') }));
     if (m.actions?.some((a) => a.staged_intake_id)) b.append(el('a', { class: 'btn ghost sm', href: '#/toevoegen?tab=bulk&bulkTab=queue', text: 'Controleer en voeg toe →' }));

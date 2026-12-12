@@ -6,6 +6,7 @@ import { dishesForWine } from '../pairings.js';
 import { producerPanel } from './producers.js';
 import { WIJNNOTITIES_URL } from '../../config.js';
 import { reviewDialog } from '../aiReview.js';
+import { zoomable } from '../lightbox.js';
 
 // Proefnotities maak je in Wijnnotities; deze link opent daar de wijn uit de kelder.
 export function wijnnotitiesUrl(wineId) {
@@ -58,11 +59,11 @@ export async function render(main, { params, navigate }) {
     // Hero
     const hero = el('div', { class: 'detail-hero', style: { marginTop: '0.8rem' } });
     const front = w.label_image_url
-      ? el('img', { class: 'label-img', src: photoUrl(w.label_image_url), alt: `Voorkant van ${w.name}`, title: 'Voorkant' })
+      ? zoomable(el('img', { class: 'label-img', src: photoUrl(w.label_image_url), alt: `Voorkant van ${w.name}`, title: 'Voorkant' }))
       : el('div', { class: 'label-img', style: { display: 'grid', placeItems: 'center', fontSize: '4rem' }, text: TYPE_ICONS[w.type] || '🍇' });
     // Voor- en achterkant naast elkaar (achterkant alleen als die er is).
     const img = w.back_image_url
-      ? el('div', { class: 'wine-photos' }, front, el('img', { class: 'label-img', src: photoUrl(w.back_image_url), alt: `Achterkant van ${w.name}`, title: 'Achterkant' }))
+      ? el('div', { class: 'wine-photos', 'data-zoom-group': '' }, front, zoomable(el('img', { class: 'label-img', src: photoUrl(w.back_image_url), alt: `Achterkant van ${w.name}`, title: 'Achterkant' })))
       : front;
     const info = el('div', { class: 'stack' });
     info.append(el('h1', { text: w.name + (w.vintage ? ` ${w.vintage}` : ' (non-vintage)') }));

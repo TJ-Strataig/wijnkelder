@@ -9,6 +9,7 @@ import { api, photoUrl } from '../api.js';
 import { loadWines, invalidateWines } from '../data.js';
 import { destinationForm, duplicateDialog } from './wine.js';
 import { renderTabs } from '../tabs.js';
+import { zoomable } from '../lightbox.js';
 import { labelPhotoPicker, recognizeLabel, loadStoredPhoto } from '../photos.js';
 
 const STATUS_LABEL = { wachten: 'In de wachtrij', herkennen: 'Herkennen…', uploaden: 'Opslaan in wachtrij…', snel: 'Herkend', toevoegen: 'Toevoegen…', controleren: 'Controleren', fout: 'Herkenning mislukt', goedgekeurd: 'Toegevoegd', overgeslagen: 'Overgeslagen', opgeslagen: 'In wachtrij voor later' };
@@ -178,9 +179,9 @@ function multiPhotoCard(onAdd) {
     groups.forEach((group, gi) => {
       const [front, back] = group;
       const last = photos.indexOf(group[group.length - 1]) === photos.length - 1;
-      const thumbs = el('div', { class: `multi-thumbs${back ? ' two' : ''}` },
-        el('figure', {}, el('img', { src: front.dataUrl, alt: `Fles ${gi + 1}, voorkant` }), el('figcaption', { text: 'Voor' })),
-        back ? el('figure', {}, el('img', { src: back.dataUrl, alt: `Fles ${gi + 1}, achterkant` }), el('figcaption', { text: 'Achter' })) : null);
+      const thumbs = el('div', { class: `multi-thumbs${back ? ' two' : ''}`, 'data-zoom-group': '' },
+        el('figure', {}, zoomable(el('img', { src: front.dataUrl, alt: `Fles ${gi + 1}, voorkant` })), el('figcaption', { text: 'Voor' })),
+        back ? el('figure', {}, zoomable(el('img', { src: back.dataUrl, alt: `Fles ${gi + 1}, achterkant` })), el('figcaption', { text: 'Achter' })) : null);
       const actions = el('div', { class: 'multi-actions' });
       if (back) actions.append(
         el('button', { class: 'btn ghost sm', type: 'button', text: '⇄ Wissel', title: 'Voor- en achterkant omdraaien', onClick: () => swap(group) }),
@@ -315,7 +316,7 @@ function uploadView(body, existing, { refreshCount }) {
 
   function card(it) {
     const c = el('div', { class: 'card bulk-item', dataset: { id: it.id } });
-    const thumb = el('div', { class: `bulk-thumb${it.back ? ' two' : ''}` }, el('img', { src: it.front.dataUrl, alt: 'Voorkant' }), it.back ? el('img', { src: it.back.dataUrl, alt: 'Achterkant' }) : null);
+    const thumb = el('div', { class: `bulk-thumb${it.back ? ' two' : ''}`, 'data-zoom-group': '' }, zoomable(el('img', { src: it.front.dataUrl, alt: 'Voorkant' })), it.back ? zoomable(el('img', { src: it.back.dataUrl, alt: 'Achterkant' })) : null);
     const head = el('div', { class: 'row between' },
       el('div', { class: 'row' }, el('span', { class: `badge ${STATUS_CLASS[it.status]}`, text: STATUS_LABEL[it.status] }), it.confidence !== null && it.confidence !== undefined && it.status === 'controleren' ? el('span', { class: 'muted small', text: `zekerheid ${Math.round(it.confidence * 100)}%` }) : null),
       it.status === 'goedgekeurd' ? el('a', { class: 'small', href: `#/wijn/${it.savedId}`, text: 'Bekijken →' }) : null);
@@ -505,9 +506,9 @@ async function queueView(body, existing, { refreshCount }) {
 
   function queueCard(it) {
     const c = el('div', { class: 'card bulk-item' });
-    const thumb = el('div', { class: `bulk-thumb${it.back_image_url ? ' two' : ''}` });
-    if (it.label_image_url) thumb.append(el('img', { src: photoUrl(it.label_image_url), alt: 'Voorkant', loading: 'lazy' }));
-    if (it.back_image_url) thumb.append(el('img', { src: photoUrl(it.back_image_url), alt: 'Achterkant', loading: 'lazy' }));
+    const thumb = el('div', { class: `bulk-thumb${it.back_image_url ? ' two' : ''}`, 'data-zoom-group': '' });
+    if (it.label_image_url) thumb.append(zoomable(el('img', { src: photoUrl(it.label_image_url), alt: 'Voorkant', loading: 'lazy' })));
+    if (it.back_image_url) thumb.append(zoomable(el('img', { src: photoUrl(it.back_image_url), alt: 'Achterkant', loading: 'lazy' })));
     const head = el('div', { class: 'row between' },
       el('div', { class: 'row' }, el('span', { class: `badge ${Q_CLASS[it.status]}`, text: Q_LABEL[it.status] }), it.confidence !== null && it.confidence !== undefined && it.status === 'recognized' ? el('span', { class: 'muted small', text: `zekerheid ${Math.round(it.confidence * 100)}%` }) : null),
       it.status === 'approved' && it.approved_wine_id ? el('a', { class: 'small', href: `#/wijn/${it.approved_wine_id}`, text: 'Bekijken →' }) : null);

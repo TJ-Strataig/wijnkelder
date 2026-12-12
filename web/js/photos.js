@@ -3,6 +3,7 @@
 // kanten kan lezen (druiven, alcohol, inhoud en bottelaar staan vaak alleen op het achteretiket).
 import { el, clear, toast, shrinkImage } from './util.js';
 import { api, photoUrl } from './api.js';
+import { zoomable } from './lightbox.js';
 
 /** Herkenning met voorkant en optioneel achterkant (data-URL's). */
 export function recognizeLabel(image, backImage, extra = {}) {
@@ -52,7 +53,7 @@ export function labelPhotoPicker({ front = null, back = null, onChange = () => {
       const src = cur?.dataUrl || (cur?.url ? photoUrl(cur.url) : null);
       if (src) {
         box.classList.add('filled');
-        box.append(el('img', { src, alt: label }), el('span', { class: 'label-photo-tag', text: label }));
+        box.append(zoomable(el('img', { src, alt: label })), el('span', { class: 'label-photo-tag', text: label })); // tik = vergroten; "Vervangen" kiest een nieuwe
         actions.append(el('button', { class: 'btn ghost sm', type: 'button', text: 'Vervangen', onClick: pick }));
         if (optional) actions.append(el('button', { class: 'btn ghost sm', type: 'button', text: 'Verwijderen', onClick: () => { state[side] = null; draw(); onChange(side); } }));
       } else {
