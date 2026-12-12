@@ -52,6 +52,7 @@ route('POST',   '/api/auth/logout-everywhere', auth.logoutEverywhere);
 route('GET',    '/api/links', links.listLinks);
 route('POST',   '/api/links/authorize', links.authorize);
 route('POST',   '/api/links/claude', links.createClaudeLink);
+route('POST',   '/api/links/:id/claude-write', links.setClaudeWrite);
 route('DELETE', '/api/links/:id', links.revokeLink);
 route('GET',    '/api/auth/passkeys', auth.listMyPasskeys);
 route('POST',   '/api/auth/passkeys/options', auth.addPasskeyOptions);

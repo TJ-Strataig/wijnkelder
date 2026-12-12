@@ -151,6 +151,19 @@ export async function createClaudeLink(req, env, { user }) {
   return json({ id, token, write, expires_at: expiresAt, mcp_url: `${new URL(req.url).origin}/mcp` }, 201);
 }
 
+// Rechten van een bestaande Claude-sleutel wijzigen (alleen lezen ↔ lezen en wijzigen); de sleutel zelf blijft gelijk.
+// Alleen het lid zelf, ingelogd met een passkey-sessie, en alleen voor een actieve sleutel.
+export async function setClaudeWrite(req, env, { user, params }) {
+  const body = await readJson(req, 1000);
+  if (typeof body.write !== 'boolean') throw new HttpError(400, 'write moet true of false zijn.');
+  const client = body.write ? CLAUDE_RW_CLIENT : CLAUDE_CLIENT;
+  const res = await env.DB.prepare('UPDATE app_links SET client = ? WHERE id = ? AND user_id = ? AND client IN (?, ?) AND revoked_at IS NULL AND expires_at > ?')
+    .bind(client, params.id, user.id, ...CLAUDE_CLIENTS, nowIso()).run();
+  if (!res.meta.changes) throw new HttpError(404, 'Claude-koppeling niet gevonden.');
+  await logActivity(env, user.id, 'link.updated', 'app_link', params.id, { app: APP_NAMES[client] });
+  return json({ ok: true, id: params.id, write: body.write, app: APP_NAMES[client] });
+}
+
 // Geeft het lid achter een geldige Claude-sleutel, of null.
 export function claudeKeyFrom(req) {
   for (const h of [CLAUDE_KEY_HEADER, 'Authorization']) {

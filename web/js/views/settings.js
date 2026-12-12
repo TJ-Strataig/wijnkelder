@@ -70,10 +70,12 @@ async function personalView(main, { navigate }) {
     for (const l of links) {
       lk.append(el('div', { class: 'row between', style: { padding: '0.4rem 0', borderBottom: '1px solid var(--line)' } },
         el('div', {}, el('strong', { text: l.app }), el('div', { class: 'small muted', text: `Gekoppeld ${fmtDateTime(l.created_at)}${l.last_used_at ? ` · laatst gebruikt ${fmtDateTime(l.last_used_at)}` : ''}` })),
-        el('button', { class: 'btn ghost sm', type: 'button', text: 'Intrekken', onClick: async () => {
-          if (!(await confirmDialog('Koppeling intrekken', `${l.app} heeft daarna geen toegang meer tot de wijnkelder.`, { okLabel: 'Intrekken', danger: true }))) return;
-          try { await api.del(`/api/links/${encodeURIComponent(l.id)}`); toast('Koppeling ingetrokken'); loadLinks(); } catch (e) { toast(e.message, 'error'); }
-        } })));
+        el('div', { class: 'row', style: { gap: '0.4rem', flexWrap: 'wrap', justifyContent: 'flex-end' } },
+          (l.client === 'claude' || l.client === 'claude-rw') ? claudeWriteButton(l) : null,
+          el('button', { class: 'btn ghost sm', type: 'button', text: 'Intrekken', onClick: async () => {
+            if (!(await confirmDialog('Koppeling intrekken', `${l.app} heeft daarna geen toegang meer tot de wijnkelder.`, { okLabel: 'Intrekken', danger: true }))) return;
+            try { await api.del(`/api/links/${encodeURIComponent(l.id)}`); toast('Koppeling ingetrokken'); loadLinks(); } catch (e) { toast(e.message, 'error'); }
+          } }))));
     }
     lk.append(el('h3', { text: 'Claude (connector)' }),
       el('p', { class: 'small muted', text: 'Praat in de Claude-app over jullie kelder: Claude kan wijnen zoeken, details en proefnotities lezen en de historie bekijken. Met een sleutel "lezen en wijzigen" kan Claude ook flessen afboeken (en terugzetten) en wijngegevens bewerken; verwijderen en wijnen toevoegen kan niet. Je maakt hier een persoonlijke sleutel die je in Claude invult; zonder die sleutel heeft niemand toegang.' }),
@@ -82,6 +84,19 @@ async function personalView(main, { navigate }) {
         el('button', { class: 'btn secondary sm', type: 'button', text: '✏️ Koppel met Claude (lezen en wijzigen)', onClick: () => createClaudeKey(true) })));
   }
   loadLinks();
+
+  // Bestaande Claude-sleutel: wijzigen toestaan of terug naar alleen lezen. De sleutel in Claude blijft dezelfde.
+  function claudeWriteButton(l) {
+    const write = l.client === 'claude';
+    return el('button', { class: 'btn ghost sm', type: 'button', text: write ? '✏️ Wijzigen toestaan' : '👁 Alleen lezen maken', onClick: async () => {
+      const ok = await confirmDialog(write ? 'Wijzigen toestaan' : 'Alleen lezen maken', write
+        ? 'Claude kan met deze sleutel dan ook flessen afboeken, een afboeking terugdraaien en wijngegevens bewerken, op jouw naam; elke wijziging staat in het activiteitenlog met "via Claude". Verwijderen en wijnen toevoegen kan niet. De sleutel in Claude blijft dezelfde. In Claude kun je per tool instellen of Claude eerst om toestemming vraagt.'
+        : 'Claude kan met deze sleutel daarna alleen nog lezen. De sleutel in Claude blijft dezelfde.',
+      { okLabel: write ? 'Wijzigen toestaan' : 'Alleen lezen maken' });
+      if (!ok) return;
+      try { await api.post(`/api/links/${encodeURIComponent(l.id)}/claude-write`, { write }); toast(write ? 'Claude mag nu ook wijzigen' : 'Claude mag nu alleen lezen', 'ok'); loadLinks(); } catch (e) { toast(e.message, 'error'); }
+    } });
+  }
 
   async function createClaudeKey(write) {
     const ok = await confirmDialog(write ? 'Koppelen met Claude (lezen en wijzigen)' : 'Koppelen met Claude (alleen lezen)',

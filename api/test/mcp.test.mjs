@@ -358,3 +358,39 @@ test('mcp: schrijftools zijn begrensd per sleutel', async () => {
   // lezen blijft werken
   assert.equal((await tool(env, rw, 'zoek_wijnen', {})).isError, false);
 });
+
+test('mcp: bestaande sleutel omzetten naar lezen en wijzigen (en terug), alleen door het lid zelf', async () => {
+  const { env, tije } = await setup();
+  const angela = await seedUser(env, { name: 'Angela' });
+  const wine = await seedWine(env, tije, { name: 'Barolo', type: 'rood', quantity: 1 });
+  const key = await newClaudeKey(env, tije);
+  const names = async () => (await rpc(env, key.token, 'tools/list')).json.result.tools.map((t) => t.name);
+  assert.ok(!(await names()).includes('wijn_bewerken'));
+  const path = `/api/links/${key.id}/claude-write`;
+
+  // niet zonder login, niet door een ander lid, niet met de Claude-sleutel zelf, niet zonder geldige waarde
+  assert.equal((await call(worker, env, path, { method: 'POST', body: { write: true } })).status, 401);
+  assert.equal((await call(worker, env, path, { method: 'POST', token: angela.token, body: { write: true } })).status, 404);
+  assert.equal((await call(worker, env, path, { method: 'POST', token: key.token, body: { write: true } })).status, 401);
+  assert.equal((await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: 'ja' } })).status, 400);
+  assert.ok(!(await names()).includes('wijn_bewerken'));
+
+  let r = await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: true } });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.app, 'Claude (connector, lezen en wijzigen)');
+  assert.ok((await names()).includes('wijn_bewerken'), 'zelfde sleutel ziet nu de schrijftools');
+  assert.equal((await tool(env, key.token, 'wijn_bewerken', { wijn_id: wine.id, favoriet: true })).isError, false);
+  assert.ok(env.DB.raw.prepare("SELECT 1 FROM activity WHERE action = 'link.updated' AND user_id = ?").get(tije.id));
+
+  r = await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: false } });
+  assert.equal(r.status, 200);
+  assert.ok(!(await names()).includes('wijn_bewerken'));
+  assert.equal((await rpc(env, key.token, 'tools/call', { name: 'wijn_bewerken', arguments: { wijn_id: wine.id, favoriet: false } })).json.error.code, -32602);
+
+  // een Wijnnotities-koppeling of ingetrokken sleutel kan niet worden omgezet
+  env.DB.raw.prepare("INSERT INTO app_links (id, user_id, client, token_hash, expires_at) VALUES ('wn', ?, 'wijnnotities', 'h', '2999-01-01T00:00:00.000Z')").run(tije.id);
+  assert.equal((await call(worker, env, '/api/links/wn/claude-write', { method: 'POST', token: tije.token, body: { write: true } })).status, 404);
+  assert.equal(env.DB.raw.prepare("SELECT client FROM app_links WHERE id = 'wn'").get().client, 'wijnnotities');
+  await call(worker, env, `/api/links/${key.id}`, { method: 'DELETE', token: tije.token });
+  assert.equal((await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: true } })).status, 404);
+});

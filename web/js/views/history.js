@@ -9,7 +9,7 @@ const ACTION_LABELS = {
   'bottle.removed': 'haalde een fles uit de kelder', 'bottle.restored': 'zette een fles terug', 'tasting.added': 'schreef een proefnotitie', 'user.registered': 'werd lid van het huishouden',
   'user.login': 'logde in', 'invite.created': 'maakte een uitnodiging', 'invite.revoked': 'trok een uitnodiging in', 'user.updated': 'wijzigde een gebruiker', 'user.removed': 'verwijderde een gebruiker',
   'passkey.added': 'voegde een passkey toe', 'passkey.removed': 'verwijderde een passkey', 'ai.recognize': 'liet een etiket herkennen', 'ai.price': 'haalde een prijsindicatie op', 'ai.settings': 'wijzigde de AI-instellingen', 'producer.profiled': 'vroeg een wijnhuisprofiel op', 'wine.created_consumed': 'voegde een al gedronken wijn toe aan de historie', 'bottles.added_consumed': 'voegde een gedronken fles toe aan de historie', 'chat.message': 'sprak met de Sommelier', 'chat.offtopic': 'kreeg een niet-wijnvraag geweigerd door de Sommelier', 'inventory.finished': 'rondde een inventarisatie af', 'ai.restaurant': 'liet een wijnkaart lezen', 'intake.added': 'zette een foto in de beoordelingswachtrij', 'intake.approved': 'keurde een fles uit de wachtrij goed', 'intake.removed': 'verwijderde een item uit de wachtrij', 'intake.cleanup': 'ruimde de wachtrij op', 'wine.located': 'plaatste een wijn op de kaart',
-  'link.created': 'koppelde Wijnnotities aan de wijnkelder', 'link.revoked': 'trok een koppeling met Wijnnotities in',
+  'link.created': 'maakte een koppeling met een app', 'link.updated': 'wijzigde de rechten van een koppeling', 'link.revoked': 'trok een koppeling met een app in',
 };
 
 export async function render(main) {
