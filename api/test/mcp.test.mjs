@@ -12,8 +12,8 @@ async function setup() {
   return { env, tije };
 }
 
-async function newClaudeKey(env, user) {
-  const r = await call(worker, env, '/api/links/claude', { method: 'POST', token: user.token });
+async function newClaudeKey(env, user, { write = false } = {}) {
+  const r = await call(worker, env, '/api/links/claude', { method: 'POST', token: user.token, body: { write } });
   assert.equal(r.status, 201, JSON.stringify(r.json));
   return r.json;
 }
@@ -81,7 +81,7 @@ test('mcp: sleutel aanmaken kan alleen ingelogd; wordt één keer getoond, als h
   assert.equal((await rpc(env, key.token, 'ping')).status, 401);
   // maximaal 3 tegelijk
   for (let i = 0; i < 3; i++) await newClaudeKey(env, tije);
-  assert.equal((await call(worker, env, '/api/links/claude', { method: 'POST', token: tije.token })).status, 409);
+  assert.equal((await call(worker, env, '/api/links/claude', { method: 'POST', token: tije.token, body: { write: true } })).status, 409, 'max 3, beide soorten samen');
 });
 
 test('mcp: sleutel stopt bij een uitgeschakeld lid of na de vervaldatum', async () => {
@@ -233,4 +233,164 @@ test('mcp: sleutel werkt in X-API-Key en in Authorization (met of zonder Bearer)
   assert.equal(r.status, 401);
   // en X-API-Key geeft geen toegang tot de gewone API
   assert.equal((await call(worker, env, '/api/wines', { headers: { 'X-API-Key': token } })).status, 401);
+});
+
+test('mcp: alleen-lezen-sleutel ziet en mag geen schrijftools; sleutel "lezen en wijzigen" wel', async () => {
+  const { env, tije } = await setup();
+  const wine = await seedWine(env, tije, { name: 'Barolo', type: 'rood', quantity: 1 });
+  const bottle = env.DB.raw.prepare('SELECT id FROM bottles WHERE wine_id = ?').get(wine.id).id;
+  const ro = await newClaudeKey(env, tije);
+  const rw = await newClaudeKey(env, tije, { write: true });
+  assert.equal(ro.write, false); assert.equal(rw.write, true);
+  assert.deepEqual(env.DB.raw.prepare('SELECT client FROM app_links ORDER BY client').all().map((r) => r.client), ['claude', 'claude-rw']);
+  const links = (await call(worker, env, '/api/links', { token: tije.token })).json.links.map((l) => l.app).sort();
+  assert.deepEqual(links, ['Claude (connector, alleen lezen)', 'Claude (connector, lezen en wijzigen)']);
+
+  let r = await rpc(env, ro.token, 'tools/list');
+  assert.ok(!r.json.result.tools.some((t) => ['fles_afboeken', 'afboeking_terugdraaien', 'wijn_bewerken'].includes(t.name)));
+  for (const [name, args] of [['fles_afboeken', { fles_id: bottle, reden: 'consumed' }], ['wijn_bewerken', { wijn_id: wine.id, favoriet: true }], ['afboeking_terugdraaien', { fles_id: bottle }]]) {
+    r = await rpc(env, ro.token, 'tools/call', { name, arguments: args });
+    assert.equal(r.json.error.code, -32602, name);
+  }
+  assert.equal(env.DB.raw.prepare('SELECT status FROM bottles WHERE id = ?').get(bottle).status, 'in_cellar');
+  assert.equal(env.DB.raw.prepare('SELECT favorite FROM wines WHERE id = ?').get(wine.id).favorite, 0);
+
+  r = await rpc(env, rw.token, 'tools/list');
+  const tools = Object.fromEntries(r.json.result.tools.map((t) => [t.name, t]));
+  assert.equal(Object.keys(tools).length, 9);
+  for (const n of ['fles_afboeken', 'afboeking_terugdraaien', 'wijn_bewerken']) assert.equal(tools[n].annotations.readOnlyHint, false, n);
+  assert.equal(tools.fles_afboeken.annotations.destructiveHint, true);
+  assert.deepEqual(tools.wijn_bewerken.inputSchema.properties.drinken_tot.type, ['integer', 'null'], 'nullable gepubliceerd als JSON-schema');
+  assert.ok(!JSON.stringify(r.json.result).includes('nullable'));
+  r = await rpc(env, rw.token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {} });
+  assert.match(r.json.result.instructions, /fles_afboeken/);
+  assert.doesNotMatch(r.json.result.instructions, /Alles is alleen-lezen/);
+  // een schrijfsleutel werkt ook niet buiten /mcp
+  assert.equal((await call(worker, env, `/api/wines/${wine.id}`, { method: 'PUT', token: rw.token, body: { name: 'x', type: 'rood' } })).status, 401);
+  assert.equal((await call(worker, env, '/api/link/wines', { token: rw.token, origin: null })).status, 401);
+});
+
+test('mcp: fles afboeken en terugdraaien via de app-functies, met logboek "via Claude"', async () => {
+  const { env, tije } = await setup();
+  const wine = await seedWine(env, tije, { name: 'Barolo', producer: 'Vajra', vintage: 2018, type: 'rood', quantity: 2 });
+  const rw = (await newClaudeKey(env, tije, { write: true })).token;
+  const d = (await tool(env, rw, 'wijn_details', { id: wine.id })).structuredContent;
+  assert.equal(d.flessen.length, 2);
+  const fles = d.flessen[0].id;
+  assert.match(fles, /^[0-9a-f-]{36}$/);
+
+  let res = await tool(env, rw, 'fles_afboeken', { fles_id: fles, reden: 'consumed', datum: '2026-12-01', notitie: 'Met kerst' });
+  assert.equal(res.isError, false, res.content[0].text);
+  assert.equal(res.structuredContent.nog_in_kelder, 1);
+  assert.equal(res.structuredContent.afgeboekt.wijn, 'Vajra Barolo 2018');
+  const b = env.DB.raw.prepare('SELECT status, removed_at, removed_reason, removed_note, removed_by FROM bottles WHERE id = ?').get(fles);
+  assert.deepEqual({ ...b }, { status: 'consumed', removed_at: '2026-12-01', removed_reason: 'consumed', removed_note: 'Met kerst', removed_by: tije.id });
+  const act = env.DB.raw.prepare("SELECT user_id, details FROM activity WHERE action = 'bottle.removed'").get();
+  assert.equal(act.user_id, tije.id);
+  assert.deepEqual(JSON.parse(act.details), { name: 'Barolo', reason: 'consumed', via: 'Claude' });
+
+  // al afgeboekt, onbekende fles, toekomstige datum, ongeldige reden
+  for (const args of [{ fles_id: fles, reden: 'consumed' }, { fles_id: 'bestaat-niet', reden: 'consumed' }, { fles_id: d.flessen[1].id, reden: 'consumed', datum: '2999-01-01' }, { fles_id: d.flessen[1].id, reden: 'opgedronken' }, { fles_id: d.flessen[1].id }]) {
+    res = await tool(env, rw, 'fles_afboeken', args);
+    assert.equal(res.isError, true, JSON.stringify(args));
+  }
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM bottles WHERE status = 'in_cellar'").get().n, 1);
+
+  // terugdraaien
+  const gone = (await tool(env, rw, 'wijn_details', { id: wine.id })).structuredContent.eerder_uit_de_kelder;
+  assert.equal(gone[0].id, fles);
+  res = await tool(env, rw, 'afboeking_terugdraaien', { fles_id: fles });
+  assert.equal(res.isError, false, res.content[0].text);
+  assert.equal(res.structuredContent.nog_in_kelder, 2);
+  assert.equal(env.DB.raw.prepare('SELECT status FROM bottles WHERE id = ?').get(fles).status, 'in_cellar');
+  assert.deepEqual(JSON.parse(env.DB.raw.prepare("SELECT details FROM activity WHERE action = 'bottle.restored'").get().details), { via: 'Claude' });
+  res = await tool(env, rw, 'afboeking_terugdraaien', { fles_id: fles });
+  assert.equal(res.isError, true, 'ligt al in de kelder');
+});
+
+test('mcp: wijn bewerken wijzigt alleen de opgegeven velden', async () => {
+  const { env, tije } = await setup();
+  const wine = await seedWine(env, tije, {
+    name: 'Chablis', producer: 'William Fèvre', type: 'wit', country: 'Frankrijk', region: 'Bourgogne', appellation: 'Chablis Premier Cru',
+    vintage: 2021, grapes: ['Chardonnay'], alcohol: 12.5, drink_from: 2023, drink_until: 2027, food_pairings: ['oesters'], description: 'Strak en mineraal.',
+    notes: 'Gekocht in Chablis', tasting_profile: { aromas: ['citrus', 'vuursteen'], finish: 'lang' }, estimated_price: 32, quantity: 1,
+  });
+  env.DB.raw.prepare("UPDATE wines SET latitude = 47.8, longitude = 3.8, geo_precision = 'appellation' WHERE id = ?").run(wine.id);
+  const rw = (await newClaudeKey(env, tije, { write: true })).token;
+  const row = () => ({ ...env.DB.raw.prepare('SELECT * FROM wines WHERE id = ?').get(wine.id) });
+  const before = row();
+
+  let res = await tool(env, rw, 'wijn_bewerken', { wijn_id: wine.id, drinken_tot: 2030, past_bij: ['oesters', 'zeebaars'], favoriet: true, eigen_notities: null });
+  assert.equal(res.isError, false, res.content[0].text);
+  assert.deepEqual(res.structuredContent.gewijzigd.sort(), ['drinken_tot', 'eigen_notities', 'favoriet', 'past_bij']);
+  const after = row();
+  assert.equal(after.drink_until, 2030);
+  assert.equal(after.food_pairings, JSON.stringify(['oesters', 'zeebaars']));
+  assert.equal(after.favorite, 1);
+  assert.equal(after.notes, null);
+  for (const k of Object.keys(before)) {
+    if (['drink_until', 'food_pairings', 'favorite', 'notes', 'updated_at'].includes(k)) continue;
+    assert.deepEqual(after[k], before[k], `veld ${k} mag niet veranderen`);
+  }
+  assert.deepEqual(JSON.parse(env.DB.raw.prepare("SELECT details FROM activity WHERE action = 'wine.updated'").get().details), { name: 'Chablis', via: 'Claude' });
+
+  // herkomst wijzigen → kaartlocatie wordt opnieuw gezocht (zoals in de app)
+  res = await tool(env, rw, 'wijn_bewerken', { wijn_id: wine.id, appellatie: 'Chablis Grand Cru' });
+  assert.equal(res.isError, false);
+  assert.equal(row().latitude, null);
+
+  for (const args of [{ wijn_id: wine.id }, { wijn_id: wine.id, naam: null }, { wijn_id: wine.id, type: 'cola' }, { wijn_id: wine.id, drinken_van: 2031 },
+    { wijn_id: wine.id, alcohol: 'veel' }, { wijn_id: wine.id, druiven: 'Chardonnay' }, { wijn_id: wine.id, label_image_key: 'x' }, { wijn_id: 'bestaat-niet', favoriet: true }]) {
+    res = await tool(env, rw, 'wijn_bewerken', args);
+    assert.equal(res.isError, true, JSON.stringify(args));
+  }
+  assert.equal(row().drink_from, 2023);
+});
+
+test('mcp: schrijftools zijn begrensd per sleutel', async () => {
+  const { env, tije } = await setup();
+  const wine = await seedWine(env, tije, { name: 'Huiswijn', type: 'rood', quantity: 1 });
+  const rw = (await newClaudeKey(env, tije, { write: true })).token;
+  for (let i = 0; i < 30; i++) assert.equal((await tool(env, rw, 'wijn_bewerken', { wijn_id: wine.id, favoriet: i % 2 === 0 })).isError, false, `wijziging ${i + 1}`);
+  const res = await tool(env, rw, 'wijn_bewerken', { wijn_id: wine.id, favoriet: true });
+  assert.equal(res.isError, true);
+  assert.match(res.content[0].text, /Te veel/);
+  // lezen blijft werken
+  assert.equal((await tool(env, rw, 'zoek_wijnen', {})).isError, false);
+});
+
+test('mcp: bestaande sleutel omzetten naar lezen en wijzigen (en terug), alleen door het lid zelf', async () => {
+  const { env, tije } = await setup();
+  const angela = await seedUser(env, { name: 'Angela' });
+  const wine = await seedWine(env, tije, { name: 'Barolo', type: 'rood', quantity: 1 });
+  const key = await newClaudeKey(env, tije);
+  const names = async () => (await rpc(env, key.token, 'tools/list')).json.result.tools.map((t) => t.name);
+  assert.ok(!(await names()).includes('wijn_bewerken'));
+  const path = `/api/links/${key.id}/claude-write`;
+
+  // niet zonder login, niet door een ander lid, niet met de Claude-sleutel zelf, niet zonder geldige waarde
+  assert.equal((await call(worker, env, path, { method: 'POST', body: { write: true } })).status, 401);
+  assert.equal((await call(worker, env, path, { method: 'POST', token: angela.token, body: { write: true } })).status, 404);
+  assert.equal((await call(worker, env, path, { method: 'POST', token: key.token, body: { write: true } })).status, 401);
+  assert.equal((await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: 'ja' } })).status, 400);
+  assert.ok(!(await names()).includes('wijn_bewerken'));
+
+  let r = await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: true } });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.app, 'Claude (connector, lezen en wijzigen)');
+  assert.ok((await names()).includes('wijn_bewerken'), 'zelfde sleutel ziet nu de schrijftools');
+  assert.equal((await tool(env, key.token, 'wijn_bewerken', { wijn_id: wine.id, favoriet: true })).isError, false);
+  assert.ok(env.DB.raw.prepare("SELECT 1 FROM activity WHERE action = 'link.updated' AND user_id = ?").get(tije.id));
+
+  r = await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: false } });
+  assert.equal(r.status, 200);
+  assert.ok(!(await names()).includes('wijn_bewerken'));
+  assert.equal((await rpc(env, key.token, 'tools/call', { name: 'wijn_bewerken', arguments: { wijn_id: wine.id, favoriet: false } })).json.error.code, -32602);
+
+  // een Wijnnotities-koppeling of ingetrokken sleutel kan niet worden omgezet
+  env.DB.raw.prepare("INSERT INTO app_links (id, user_id, client, token_hash, expires_at) VALUES ('wn', ?, 'wijnnotities', 'h', '2999-01-01T00:00:00.000Z')").run(tije.id);
+  assert.equal((await call(worker, env, '/api/links/wn/claude-write', { method: 'POST', token: tije.token, body: { write: true } })).status, 404);
+  assert.equal(env.DB.raw.prepare("SELECT client FROM app_links WHERE id = 'wn'").get().client, 'wijnnotities');
+  await call(worker, env, `/api/links/${key.id}`, { method: 'DELETE', token: tije.token });
+  assert.equal((await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: true } })).status, 404);
 });

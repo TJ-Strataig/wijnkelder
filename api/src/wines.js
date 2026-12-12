@@ -286,7 +286,7 @@ function insertBottles(writes, user, wineId, qty, bf, consumed) {
   return ids;
 }
 
-export async function updateWine(req, env, { user, params }) {
+export async function updateWine(req, env, { user, params, via }) {
   const existing = await env.DB.prepare('SELECT id, producer, appellation, region, country, geo_precision FROM wines WHERE id = ?').bind(params.id).first();
   if (!existing) throw new HttpError(404, 'Wijn niet gevonden.');
   const body = await readJson(req, 200_000);
@@ -300,7 +300,7 @@ export async function updateWine(req, env, { user, params }) {
   await env.DB.prepare(
     `UPDATE wines SET ${sets}${labelKey === undefined ? '' : ', label_image_key = ?'}${backKey === undefined ? '' : ', back_image_key = ?'}, updated_at = ? WHERE id = ?`
   ).bind(...cols.map((c) => f[c]), ...(labelKey === undefined ? [] : [labelKey]), ...(backKey === undefined ? [] : [backKey]), nowIso(), params.id).run();
-  await logActivity(env, user.id, 'wine.updated', 'wine', params.id, { name: f.name });
+  await logActivity(env, user.id, 'wine.updated', 'wine', params.id, { name: f.name, ...(via ? { via } : {}) });
   return getWine(req, env, { params });
 }
 
@@ -369,7 +369,7 @@ export async function updateBottle(req, env, { user, params }) {
 }
 
 // "Verwijderen" = fles uit de kelder halen met een reden; de fles gaat naar de historie.
-export async function removeBottle(req, env, { user, params }) {
+export async function removeBottle(req, env, { user, params, via }) {
   const b = await env.DB.prepare('SELECT b.*, w.name FROM bottles b JOIN wines w ON w.id = b.wine_id WHERE b.id = ?').bind(params.bottleId).first();
   if (!b) throw new HttpError(404, 'Fles niet gevonden.');
   if (b.status !== 'in_cellar') throw new HttpError(409, 'Deze fles is al uit de kelder.');
@@ -385,7 +385,7 @@ export async function removeBottle(req, env, { user, params }) {
     bindings: [b.id, token], conflict: 'Deze fles is al uit de kelder.',
   });
   writes.update('wines', { updated_at: nowIso() }, 'id = ?', [b.wine_id]);
-  writes.activity(user, 'bottle.removed', 'wine', b.wine_id, { name: b.name, reason });
+  writes.activity(user, 'bottle.removed', 'wine', b.wine_id, { name: b.name, reason, ...(via ? { via } : {}) });
   writes.update('bottles', { status: reason, removed_by: user.id, removed_at: removedAt, removed_reason: reason, removed_note: note }, 'id = ?', [b.id]);
   await writes.commit();
   const res = await getWine(req, env, { params: { id: b.wine_id } });
@@ -395,11 +395,11 @@ export async function removeBottle(req, env, { user, params }) {
   return json({ ...data, last_bottle: last });
 }
 
-export async function restoreBottle(req, env, { user, params }) {
+export async function restoreBottle(req, env, { user, params, via }) {
   const b = await env.DB.prepare('SELECT * FROM bottles WHERE id = ?').bind(params.bottleId).first();
   if (!b) throw new HttpError(404, 'Fles niet gevonden.');
   await env.DB.prepare("UPDATE bottles SET status = 'in_cellar', removed_by = NULL, removed_at = NULL, removed_reason = NULL, removed_note = NULL WHERE id = ?").bind(b.id).run();
-  await logActivity(env, user.id, 'bottle.restored', 'wine', b.wine_id);
+  await logActivity(env, user.id, 'bottle.restored', 'wine', b.wine_id, via ? { via } : undefined);
   return getWine(req, env, { params: { id: b.wine_id } });
 }
 

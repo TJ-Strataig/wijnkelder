@@ -70,24 +70,43 @@ async function personalView(main, { navigate }) {
     for (const l of links) {
       lk.append(el('div', { class: 'row between', style: { padding: '0.4rem 0', borderBottom: '1px solid var(--line)' } },
         el('div', {}, el('strong', { text: l.app }), el('div', { class: 'small muted', text: `Gekoppeld ${fmtDateTime(l.created_at)}${l.last_used_at ? ` · laatst gebruikt ${fmtDateTime(l.last_used_at)}` : ''}` })),
-        el('button', { class: 'btn ghost sm', type: 'button', text: 'Intrekken', onClick: async () => {
-          if (!(await confirmDialog('Koppeling intrekken', `${l.app} heeft daarna geen toegang meer tot de wijnkelder.`, { okLabel: 'Intrekken', danger: true }))) return;
-          try { await api.del(`/api/links/${encodeURIComponent(l.id)}`); toast('Koppeling ingetrokken'); loadLinks(); } catch (e) { toast(e.message, 'error'); }
-        } })));
+        el('div', { class: 'row', style: { gap: '0.4rem', flexWrap: 'wrap', justifyContent: 'flex-end' } },
+          (l.client === 'claude' || l.client === 'claude-rw') ? claudeWriteButton(l) : null,
+          el('button', { class: 'btn ghost sm', type: 'button', text: 'Intrekken', onClick: async () => {
+            if (!(await confirmDialog('Koppeling intrekken', `${l.app} heeft daarna geen toegang meer tot de wijnkelder.`, { okLabel: 'Intrekken', danger: true }))) return;
+            try { await api.del(`/api/links/${encodeURIComponent(l.id)}`); toast('Koppeling ingetrokken'); loadLinks(); } catch (e) { toast(e.message, 'error'); }
+          } }))));
     }
     lk.append(el('h3', { text: 'Claude (connector)' }),
-      el('p', { class: 'small muted', text: 'Praat in de Claude-app over jullie kelder: Claude kan wijnen zoeken, details en proefnotities lezen en de historie bekijken. Alleen lezen — Claude kan niets wijzigen. Je maakt hier een persoonlijke sleutel die je in Claude invult; zonder die sleutel heeft niemand toegang.' }),
-      el('button', { class: 'btn secondary sm', type: 'button', text: '🔗 Koppel met Claude', onClick: () => createClaudeKey() }));
+      el('p', { class: 'small muted', text: 'Praat in de Claude-app over jullie kelder: Claude kan wijnen zoeken, details en proefnotities lezen en de historie bekijken. Met een sleutel "lezen en wijzigen" kan Claude ook flessen afboeken (en terugzetten) en wijngegevens bewerken; verwijderen en wijnen toevoegen kan niet. Je maakt hier een persoonlijke sleutel die je in Claude invult; zonder die sleutel heeft niemand toegang.' }),
+      el('div', { class: 'row', style: { gap: '0.5rem', flexWrap: 'wrap' } },
+        el('button', { class: 'btn secondary sm', type: 'button', text: '🔗 Koppel met Claude (alleen lezen)', onClick: () => createClaudeKey(false) }),
+        el('button', { class: 'btn secondary sm', type: 'button', text: '✏️ Koppel met Claude (lezen en wijzigen)', onClick: () => createClaudeKey(true) })));
   }
   loadLinks();
 
-  async function createClaudeKey() {
-    const ok = await confirmDialog('Koppelen met Claude',
-      'Er wordt een sleutel gemaakt waarmee Claude de kelder kan lezen: wijnen, flessen (met prijs en locatie), proefnotities, historie en wijnhuizen. Wat Claude opvraagt, gaat naar Anthropic, net als de rest van je gesprek. Inloggegevens, gebruikers en AI-sleutels worden nooit gedeeld. Je kunt de sleutel hier altijd intrekken.',
+  // Bestaande Claude-sleutel: wijzigen toestaan of terug naar alleen lezen. De sleutel in Claude blijft dezelfde.
+  function claudeWriteButton(l) {
+    const write = l.client === 'claude';
+    return el('button', { class: 'btn ghost sm', type: 'button', text: write ? '✏️ Wijzigen toestaan' : '👁 Alleen lezen maken', onClick: async () => {
+      const ok = await confirmDialog(write ? 'Wijzigen toestaan' : 'Alleen lezen maken', write
+        ? 'Claude kan met deze sleutel dan ook flessen afboeken, een afboeking terugdraaien en wijngegevens bewerken, op jouw naam; elke wijziging staat in het activiteitenlog met "via Claude". Verwijderen en wijnen toevoegen kan niet. De sleutel in Claude blijft dezelfde. In Claude kun je per tool instellen of Claude eerst om toestemming vraagt.'
+        : 'Claude kan met deze sleutel daarna alleen nog lezen. De sleutel in Claude blijft dezelfde.',
+      { okLabel: write ? 'Wijzigen toestaan' : 'Alleen lezen maken' });
+      if (!ok) return;
+      try { await api.post(`/api/links/${encodeURIComponent(l.id)}/claude-write`, { write }); toast(write ? 'Claude mag nu ook wijzigen' : 'Claude mag nu alleen lezen', 'ok'); loadLinks(); } catch (e) { toast(e.message, 'error'); }
+    } });
+  }
+
+  async function createClaudeKey(write) {
+    const ok = await confirmDialog(write ? 'Koppelen met Claude (lezen en wijzigen)' : 'Koppelen met Claude (alleen lezen)',
+      'Er wordt een sleutel gemaakt waarmee Claude de kelder kan lezen: wijnen, flessen (met prijs en locatie), proefnotities, historie en wijnhuizen. '
+      + (write ? 'Claude kan daarnaast flessen afboeken, een afboeking terugdraaien en wijngegevens bewerken, op jouw naam; elke wijziging staat in het activiteitenlog met "via Claude". In Claude kun je per tool instellen of Claude eerst om toestemming vraagt. ' : '')
+      + 'Wat Claude opvraagt, gaat naar Anthropic, net als de rest van je gesprek. Inloggegevens, gebruikers en AI-sleutels worden nooit gedeeld. Je kunt de sleutel hier altijd intrekken.',
       { okLabel: 'Sleutel maken' });
     if (!ok) return;
     let r;
-    try { r = await api.post('/api/links/claude', {}); } catch (e) { toast(e.message, 'error'); return; }
+    try { r = await api.post('/api/links/claude', { write }); } catch (e) { toast(e.message, 'error'); return; }
     const copyField = (label, value) => {
       const inp = el('input', { readonly: true, value, 'aria-label': label, style: { fontFamily: 'ui-monospace, monospace', fontSize: '0.85rem' } });
       const btn = el('button', { class: 'btn ghost sm', type: 'button', text: 'Kopiëren', onClick: async () => {
@@ -96,9 +115,9 @@ async function personalView(main, { navigate }) {
       return el('div', { class: 'field' }, el('label', { text: label }), el('div', { class: 'row', style: { gap: '0.4rem', flexWrap: 'nowrap' } }, inp, btn));
     };
     modal({
-      title: 'Koppel met Claude',
+      title: r.write ? 'Koppel met Claude (lezen en wijzigen)' : 'Koppel met Claude (alleen lezen)',
       body: el('div', { class: 'stack' },
-        el('p', { class: 'badge warn', text: 'De sleutel wordt maar één keer getoond. Deel hem met niemand: wie hem heeft, kan de kelder lezen.' }),
+        el('p', { class: 'badge warn', text: `De sleutel wordt maar één keer getoond. Deel hem met niemand: wie hem heeft, kan de kelder ${r.write ? 'lezen en wijzigen' : 'lezen'}.` }),
         copyField('Adres (URL)', r.mcp_url),
         copyField('Sleutel', r.token),
         el('ol', { class: 'small', style: { paddingLeft: '1.2rem', margin: 0 } },
