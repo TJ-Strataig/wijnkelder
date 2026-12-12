@@ -204,3 +204,33 @@ test('mcp: tools lezen de kelder; argumenten worden gecontroleerd; niets wordt g
   const after = JSON.stringify([env.DB.raw.prepare('SELECT * FROM wines ORDER BY id').all(), env.DB.raw.prepare('SELECT * FROM bottles ORDER BY id').all(), env.DB.raw.prepare('SELECT * FROM tasting_notes').all()]);
   assert.equal(after, before, 'de tools wijzigen niets');
 });
+
+test('mcp: sleutel werkt in X-API-Key en in Authorization (met of zonder Bearer); duidelijke melding zonder sleutel', async () => {
+  const { env, tije } = await setup();
+  const { token } = await newClaudeKey(env, tije);
+  const ok = async (headers) => {
+    const r = await rpc(env, null, 'tools/list', undefined, { headers });
+    assert.equal(r.status, 200, `${JSON.stringify(headers)} → ${r.text}`);
+    assert.ok(r.json.result.tools.length);
+  };
+  await ok({ 'X-API-Key': token });
+  await ok({ 'x-api-key': ` ${token} ` });
+  await ok({ 'X-API-Key': `Bearer ${token}` });
+  await ok({ Authorization: `Bearer ${token}` });
+  await ok({ Authorization: `bearer ${token}` });
+  await ok({ Authorization: token });
+  // gebruikt: last_used_at gevuld
+  assert.ok(env.DB.raw.prepare("SELECT last_used_at FROM app_links WHERE client = 'claude'").get().last_used_at);
+
+  let r = await rpc(env, null, 'tools/list');
+  assert.equal(r.status, 401);
+  assert.match(r.json.error.message, /Geen sleutel ontvangen.*X-API-Key/);
+  r = await rpc(env, null, 'tools/list', undefined, { headers: { 'X-API-Key': `wkc_${'C'.repeat(43)}` } });
+  assert.equal(r.status, 401);
+  assert.match(r.json.error.message, /Ongeldige, verlopen of ingetrokken/);
+  // andere sleutelsoorten in X-API-Key werken niet
+  r = await rpc(env, null, 'tools/list', undefined, { headers: { 'X-API-Key': tije.token } });
+  assert.equal(r.status, 401);
+  // en X-API-Key geeft geen toegang tot de gewone API
+  assert.equal((await call(worker, env, '/api/wines', { headers: { 'X-API-Key': token } })).status, 401);
+});

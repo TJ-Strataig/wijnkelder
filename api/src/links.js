@@ -125,7 +125,10 @@ async function touchLink(env, row) {
 // en omgekeerd werkt een sessie- of Wijnnotities-sleutel niet op /mcp.
 const CLAUDE_CLIENT = 'claude';
 const CLAUDE_PREFIX = 'wkc_';
-const CLAUDE_TOKEN_RE = /^Bearer\s+(wkc_[A-Za-z0-9_-]{43})$/;
+// De sleutel mag in de header X-API-Key staan (zo vul je hem in Claude in: "No sign-in" + eigen header) of in
+// Authorization, met of zonder "Bearer". Spaties eromheen worden genegeerd.
+const CLAUDE_KEY_RE = /^(?:bearer\s+)?(wkc_[A-Za-z0-9_-]{43})$/i;
+export const CLAUDE_KEY_HEADER = 'X-API-Key';
 const CLAUDE_TTL_MS = 180 * 24 * 3600 * 1000;
 const MAX_CLAUDE_LINKS = 3;
 
@@ -144,13 +147,21 @@ export async function createClaudeLink(req, env, { user }) {
 }
 
 // Geeft het lid achter een geldige Claude-sleutel, of null.
+export function claudeKeyFrom(req) {
+  for (const h of [CLAUDE_KEY_HEADER, 'Authorization']) {
+    const m = (req.headers.get(h) || '').trim().match(CLAUDE_KEY_RE);
+    if (m) return m[1];
+  }
+  return null;
+}
+
 export async function authenticateClaude(env, req) {
-  const m = (req.headers.get('Authorization') || '').match(CLAUDE_TOKEN_RE);
-  if (!m) return null;
+  const key = claudeKeyFrom(req);
+  if (!key) return null;
   const row = await env.DB.prepare(
     `SELECT l.id AS link_id, l.client, l.expires_at, l.revoked_at, l.last_used_at, u.id, u.name, u.disabled
      FROM app_links l JOIN users u ON u.id = l.user_id WHERE l.token_hash = ?`
-  ).bind(await sha256Hex(m[1])).first();
+  ).bind(await sha256Hex(key)).first();
   if (!row || row.client !== CLAUDE_CLIENT || row.revoked_at || row.disabled || row.expires_at < nowIso()) return null;
   await touchLink(env, row);
   return { id: row.id, name: row.name, linkId: row.link_id };
