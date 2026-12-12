@@ -16,6 +16,7 @@ import * as blindTastings from './blindTastings.js';
 import * as locations from './locations.js';
 import * as exportData from './export.js';
 import * as links from './links.js';
+import * as mcp from './mcp.js';
 
 const routes = [];
 // auth: true = sessie (passkey-login), 'link' = koppelsleutel van een gekoppelde app, false = publiek.
@@ -50,6 +51,7 @@ route('POST',   '/api/auth/logout', auth.logout);
 route('POST',   '/api/auth/logout-everywhere', auth.logoutEverywhere);
 route('GET',    '/api/links', links.listLinks);
 route('POST',   '/api/links/authorize', links.authorize);
+route('POST',   '/api/links/claude', links.createClaudeLink);
 route('DELETE', '/api/links/:id', links.revokeLink);
 route('GET',    '/api/auth/passkeys', auth.listMyPasskeys);
 route('POST',   '/api/auth/passkeys/options', auth.addPasskeyOptions);
@@ -181,10 +183,18 @@ route('POST',   '/api/ai/test', ai.testAi, { admin: true });
 
 export default {
   async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    // Claude-connector (MCP): eigen sleutel en eigen regels (geen sessie, geen CORS, geen browserverzoeken).
+    if (url.pathname === '/mcp') {
+      try { return await mcp.handleMcp(req, env); } catch (e) {
+        const status = e instanceof HttpError ? e.status : 500;
+        if (status >= 500) console.error(e);
+        return json({ error: e instanceof HttpError ? e.message : 'Er ging iets mis op de server.' }, status);
+      }
+    }
     const cors = corsHeaders(env, req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, ...SECURITY_HEADERS } });
 
-    const url = new URL(req.url);
     try {
       // CORS-afdwinging: verzoeken met een Origin-header moeten van de webapp komen.
       const origin = req.headers.get('Origin');

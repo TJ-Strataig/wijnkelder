@@ -15,6 +15,8 @@ import {
 } from './util.js';
 
 const CLIENTS = { wijnnotities: { name: 'Wijnnotities', redirectEnv: 'WIJNNOTITIES_REDIRECT' } };
+// Namen in het overzicht; 'claude' is geen OAuth-client (geen authorize/token-stroom), alleen een zelf aangemaakte sleutel.
+const APP_NAMES = { wijnnotities: 'Wijnnotities', claude: 'Claude (connector, alleen lezen)' };
 const CODE_TTL_MS = 2 * 60 * 1000;
 const TOKEN_TTL_MS = 365 * 24 * 3600 * 1000;
 const TOKEN_PREFIX = 'wkl_';
@@ -85,7 +87,7 @@ export async function listLinks(req, env, { user }) {
     `SELECT id, client, created_at, last_used_at, expires_at FROM app_links
      WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC`
   ).bind(user.id, nowIso()).all()).results;
-  return json({ links: rows.map((r) => ({ ...r, app: CLIENTS[r.client]?.name || r.client })) });
+  return json({ links: rows.map((r) => ({ ...r, app: APP_NAMES[r.client] || r.client })) });
 }
 
 export async function revokeLink(req, env, { user, params }) {
@@ -106,11 +108,52 @@ export async function authenticateLink(env, req) {
     `SELECT l.id AS link_id, l.client, l.expires_at, l.revoked_at, l.last_used_at, u.id, u.name, u.role, u.disabled
      FROM app_links l JOIN users u ON u.id = l.user_id WHERE l.token_hash = ?`
   ).bind(hash).first();
-  if (!row || row.revoked_at || row.disabled || row.expires_at < nowIso()) return null;
+  if (!row || !Object.hasOwn(CLIENTS, row.client) || row.revoked_at || row.disabled || row.expires_at < nowIso()) return null;
+  await touchLink(env, row);
+  return { id: row.id, name: row.name, role: row.role, linkId: row.link_id, client: row.client };
+}
+
+async function touchLink(env, row) {
   if (!row.last_used_at || Date.now() - Date.parse(row.last_used_at) > 3600 * 1000) {
     await env.DB.prepare('UPDATE app_links SET last_used_at = ? WHERE id = ?').bind(nowIso(), row.link_id).run();
   }
-  return { id: row.id, name: row.name, role: row.role, linkId: row.link_id, client: row.client };
+}
+
+// ---- Claude-connector (MCP): zelf aangemaakte sleutel, alleen lezen, alleen geldig op /mcp ---------------------
+// Een ingelogd lid (passkey) maakt de sleutel aan in Instellingen; hij wordt één keer getoond en daarna alleen als
+// SHA-256-hash bewaard. Andere prefix dan de Wijnnotities-sleutel, dus hij werkt niet op /api/link/* of als sessie,
+// en omgekeerd werkt een sessie- of Wijnnotities-sleutel niet op /mcp.
+const CLAUDE_CLIENT = 'claude';
+const CLAUDE_PREFIX = 'wkc_';
+const CLAUDE_TOKEN_RE = /^Bearer\s+(wkc_[A-Za-z0-9_-]{43})$/;
+const CLAUDE_TTL_MS = 180 * 24 * 3600 * 1000;
+const MAX_CLAUDE_LINKS = 3;
+
+export async function createClaudeLink(req, env, { user }) {
+  await rateLimit(env, `claude-link:${user.id}`, 10, 3600);
+  const active = (await env.DB.prepare('SELECT COUNT(*) AS n FROM app_links WHERE user_id = ? AND client = ? AND revoked_at IS NULL AND expires_at > ?')
+    .bind(user.id, CLAUDE_CLIENT, nowIso()).first()).n;
+  if (active >= MAX_CLAUDE_LINKS) throw new HttpError(409, `Je hebt al ${MAX_CLAUDE_LINKS} Claude-koppelingen. Trek er eerst een in.`);
+  const token = CLAUDE_PREFIX + randomToken(32);
+  const id = uuid();
+  const expiresAt = plusIso(CLAUDE_TTL_MS);
+  await env.DB.prepare('INSERT INTO app_links (id, user_id, client, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, user.id, CLAUDE_CLIENT, await sha256Hex(token), expiresAt).run();
+  await logActivity(env, user.id, 'link.created', 'app_link', id, { app: 'Claude' });
+  return json({ id, token, expires_at: expiresAt, mcp_url: `${new URL(req.url).origin}/mcp` }, 201);
+}
+
+// Geeft het lid achter een geldige Claude-sleutel, of null.
+export async function authenticateClaude(env, req) {
+  const m = (req.headers.get('Authorization') || '').match(CLAUDE_TOKEN_RE);
+  if (!m) return null;
+  const row = await env.DB.prepare(
+    `SELECT l.id AS link_id, l.client, l.expires_at, l.revoked_at, l.last_used_at, u.id, u.name, u.disabled
+     FROM app_links l JOIN users u ON u.id = l.user_id WHERE l.token_hash = ?`
+  ).bind(await sha256Hex(m[1])).first();
+  if (!row || row.client !== CLAUDE_CLIENT || row.revoked_at || row.disabled || row.expires_at < nowIso()) return null;
+  await touchLink(env, row);
+  return { id: row.id, name: row.name, linkId: row.link_id };
 }
 
 // ---- koppel-API -------------------------------------------------------------------------------------------

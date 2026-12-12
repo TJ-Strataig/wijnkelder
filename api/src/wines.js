@@ -131,7 +131,7 @@ async function bottleFields(env, body) {
   };
 }
 
-const WINE_LIST_SQL = `
+export const WINE_LIST_SQL = `
   SELECT w.*,
     (SELECT COUNT(*) FROM bottles b WHERE b.wine_id = w.id AND b.status = 'in_cellar') AS bottles_in_cellar,
     (SELECT COUNT(*) FROM bottles b WHERE b.wine_id = w.id) AS bottles_total,

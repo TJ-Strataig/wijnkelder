@@ -107,6 +107,16 @@ Wijnnotities is de proefnotitie-app. Alleen leden van de wijnkelder (Angela en T
 - **Intrekken**: in de wijnkelder onder *Instellingen → Gekoppelde apps*, of in Wijnnotities met *Ontkoppelen*. Een uitgeschakeld of verwijderd lid verliest de koppeling direct; de sleutel verloopt na een jaar.
 - **Configuratie**: `WIJNNOTITIES_REDIRECT` in `api/wrangler.toml` is het exacte terugkeeradres (`https://wijnnotities.pages.dev/#/wijnkelder-koppeling`); `WIJNNOTITIES_URL` in `web/config.js` is het adres voor de links vanuit de historie en de wijnpagina.
 
+### Koppeling met Claude (connector, alleen lezen)
+
+Vanuit de Claude-app (claude.ai, de desktop-app) kun je over jullie kelder praten: "Welke rode wijn moet ik dit jaar opdrinken?", "Wat past uit onze kelder bij hertenstoof?", "Wat vonden we van de Barolo?". Claude gebruikt daarvoor de MCP-server van de Worker op `https://<jouw-worker>.workers.dev/mcp` (Streamable HTTP).
+
+- **Koppelen**: in de wijnkelder *Instellingen → Gekoppelde apps → 🔗 Koppel met Claude*. Je krijgt het adres en een persoonlijke sleutel (`wkc_…`), **één keer** getoond. In Claude: *Customize → Connectors → + Add → Add custom connector*, naam *Wijnkelder*, het adres als URL, inloggen met *API key*, verzenden als *Authorization: Bearer*, en de sleutel plakken. In een gesprek zet je de connector aan via **+** → *Connectors*.
+- **Wat Claude kan** (zes tools, allemaal alleen-lezen): `zoek_wijnen`, `wijn_details` (incl. flessen met prijs en locatie, eerdere flessen, proefnotities), `kelder_overzicht` (totalen, waarde, drinkstatus), `historie`, `proefnotities` en `wijnhuis`. Er is géén tool die iets wijzigt.
+- **Wat Claude nooit krijgt**: gebruikers en hun gegevens, passkeys, sessies, AI-sleutels, koppelingen, foto's en het activiteitenlog. Wat Claude via de tools opvraagt, gaat (zoals de rest van het gesprek) naar Anthropic.
+- **Beveiliging**: zonder geldige sleutel geeft `/mcp` niets terug (401). De sleutel (256 bits willekeur) wordt alleen als SHA-256-hash bewaard, werkt uitsluitend op `/mcp` (niet als sessie en niet op de Wijnnotities-koppeling, en omgekeerd), verloopt na 180 dagen, stopt direct bij intrekken of als het lid wordt uitgeschakeld, en maximaal 3 per lid. Verzoeken vanuit een browser (met `Origin`-header) worden geweigerd. Begrenzing: 20 mislukte pogingen per IP per 10 minuten, en per sleutel 120 verzoeken per uur en 1.000 per dag (zodat de dagelijkse D1-limiet niet opraakt).
+- **Intrekken**: *Instellingen → Gekoppelde apps → Intrekken*; verwijder de connector daarna ook in Claude.
+
 ### Gegevensbehoud bij bewerken en tellen
 
 Wijninvoer en flessen bijboeken/afboeken worden atomair opgeslagen: ongeldige invoer of een databasefout laat geen gedeeltelijke voorraadmutatie achter. Aantallen moeten gehele getallen zijn. Een wachtrij-item kan maar eenmaal worden goedgekeurd, ook vanaf twee apparaten tegelijk. Te grote JSON-gegevens worden geweigerd, niet afgekapt.
