@@ -1,0 +1,400 @@
+// MCP-server voor Claude (eigen connector, "custom connector" in de Claude-app): Claude kan de kelder doorzoeken en
+// erover praten. Alleen lezen.
+//
+// Beveiliging:
+// - Elke aanroep vraagt een Claude-sleutel (wkc_…, 256 bits) die een ingelogd lid in Instellingen aanmaakt. Alleen de
+//   SHA-256-hash staat in de database; intrekbaar; verloopt na 180 dagen; stopt als het lid wordt uitgeschakeld.
+// - Sessie- en Wijnnotities-sleutels werken hier niet, en de Claude-sleutel werkt nergens anders.
+// - Alleen tools die lezen; er is geen tool die iets wijzigt. Uitvoer is een vaste lijst velden: geen gebruikers,
+//   e-mailadressen, inloggegevens, AI-sleutels, koppelingen, foto's of activiteitenlog.
+// - Verzoeken uit een browser (met Origin-header) worden geweigerd; Claude belt server-naar-server.
+// - Pogingen met een ongeldige sleutel en het aantal verzoeken per sleutel zijn begrensd.
+//
+// Transport: MCP "Streamable HTTP" zonder sessies; elk JSON-RPC-verzoek krijgt direct een JSON-antwoord.
+import { json, rateLimit, clientIp, WINE_TYPES, SECURITY_HEADERS } from './util.js';
+import { authenticateClaude } from './links.js';
+import { WINE_LIST_SQL } from './wines.js';
+import { nameKey } from './origin.js';
+
+const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const DEFAULT_VERSION = '2025-06-18';
+const MAX_BODY = 64 * 1024;
+const SERVER_INFO = { name: 'wijnkelder', title: 'Wijnkelder', version: '1.0.0' };
+const INSTRUCTIONS = 'Dit is de wijnkelder van een Nederlands huishouden. Gebruik de tools om wijnen te zoeken (zoek_wijnen), '
+  + 'details van één wijn te bekijken (wijn_details), een overzicht van de kelder te krijgen (kelder_overzicht), te zien wat er '
+  + 'gedronken is (historie, proefnotities) en informatie over een wijnhuis op te vragen (wijnhuis). Alles is alleen-lezen. '
+  + 'Drinkstatus: op_dronk, laatste_jaar (drinken vóór eind dit jaar), over_datum, nog_te_jong of onbekend. Scores zijn 1-100. '
+  + 'Prijzen in euro. Antwoord in het Nederlands, tenzij de gebruiker een andere taal gebruikt.';
+
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const DRINK_STATUSES = ['op_dronk', 'laatste_jaar', 'over_datum', 'nog_te_jong', 'onbekend'];
+const SORTS = ['naam', 'producent', 'jaargang_oud', 'jaargang_jong', 'drinken_voor', 'toegevoegd_nieuw', 'score', 'flessen'];
+const REASONS = ['consumed', 'gifted_away', 'sold', 'damaged', 'other'];
+const REASON_LABELS = { consumed: 'gedronken', gifted_away: 'weggegeven', sold: 'verkocht', damaged: 'beschadigd', other: 'anders' };
+
+const TOOLS = [
+  {
+    name: 'zoek_wijnen', title: 'Wijnen zoeken',
+    description: 'Zoekt wijnen in de kelder. Zonder filters: alle wijnen met flessen in de kelder. Geeft per wijn een korte samenvatting met id; gebruik wijn_details voor alles over één wijn.',
+    inputSchema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        tekst: { type: 'string', maxLength: 100, description: 'Zoekwoorden; zoekt in naam, producent, herkomst, druiven, gerechten, beschrijving en eigen notities (alle woorden moeten voorkomen).' },
+        type: { type: 'string', enum: WINE_TYPES, description: 'Soort wijn.' },
+        land: { type: 'string', maxLength: 100, description: 'Land (deel van de naam is genoeg), bijv. "Frankrijk".' },
+        streek: { type: 'string', maxLength: 150, description: 'Streek of appellatie, bijv. "Bourgogne" of "Barolo".' },
+        druif: { type: 'string', maxLength: 80, description: 'Druivenras, bijv. "Nebbiolo".' },
+        drinkstatus: { type: 'string', enum: DRINK_STATUSES, description: 'Op basis van het drinkvenster en het huidige jaar.' },
+        jaargang_van: { type: 'integer', minimum: 1800, maximum: 2100 },
+        jaargang_tot: { type: 'integer', minimum: 1800, maximum: 2100 },
+        ook_zonder_flessen: { type: 'boolean', description: 'Ook wijnen waarvan geen flessen meer in de kelder liggen (standaard niet).' },
+        sorteer: { type: 'string', enum: SORTS, description: 'Standaard: drinken_voor (wat het eerst op moet, eerst).' },
+        limiet: { type: 'integer', minimum: 1, maximum: 50, description: 'Maximaal aantal wijnen (standaard 20).' },
+      },
+    },
+    annotations: { title: 'Wijnen zoeken', ...READ_ONLY },
+    run: searchWines,
+  },
+  {
+    name: 'wijn_details', title: 'Wijn bekijken',
+    description: 'Alles over één wijn: herkomst, druiven, beschrijving, smaakprofiel, drinkvenster, serveeradvies, flessen in de kelder (met locatie, aankoop en prijs), eerder gedronken flessen en proefnotities.',
+    inputSchema: {
+      type: 'object', additionalProperties: false, required: ['id'],
+      properties: { id: { type: 'string', maxLength: 60, description: 'Het id uit zoek_wijnen.' } },
+    },
+    annotations: { title: 'Wijn bekijken', ...READ_ONLY },
+    run: wineDetails,
+  },
+  {
+    name: 'kelder_overzicht', title: 'Overzicht van de kelder',
+    description: 'Totalen van de kelder: aantal wijnen en flessen, verdeling per soort en land, waarde, en welke wijnen nu op dronk zijn, dit jaar op moeten of over datum zijn.',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+    annotations: { title: 'Overzicht van de kelder', ...READ_ONLY },
+    run: cellarOverview,
+  },
+  {
+    name: 'historie', title: 'Historie',
+    description: 'Flessen die uit de kelder zijn gegaan (gedronken, weggegeven, verkocht…), nieuwste eerst, met wie en eventuele score.',
+    inputSchema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        sinds: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Alleen vanaf deze datum (JJJJ-MM-DD).' },
+        reden: { type: 'string', enum: REASONS, description: 'consumed = gedronken, gifted_away = weggegeven, sold = verkocht, damaged = beschadigd, other = anders.' },
+        limiet: { type: 'integer', minimum: 1, maximum: 100, description: 'Standaard 30.' },
+      },
+    },
+    annotations: { title: 'Historie', ...READ_ONLY },
+    run: history,
+  },
+  {
+    name: 'proefnotities', title: 'Proefnotities',
+    description: 'Proefnotities van het huishouden (datum, wie, score 1-100, kleur, neus, smaak, afdronk, gelegenheid, wat erbij gegeten werd), nieuwste eerst.',
+    inputSchema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        wijn_id: { type: 'string', maxLength: 60, description: 'Alleen notities van deze wijn.' },
+        min_score: { type: 'integer', minimum: 1, maximum: 100 },
+        limiet: { type: 'integer', minimum: 1, maximum: 100, description: 'Standaard 30.' },
+      },
+    },
+    annotations: { title: 'Proefnotities', ...READ_ONLY },
+    run: tastingNotes,
+  },
+  {
+    name: 'wijnhuis', title: 'Wijnhuis',
+    description: 'Profiel van een wijnhuis (geschiedenis, stijl, eigen notities) en welke wijnen ervan in de kelder liggen.',
+    inputSchema: {
+      type: 'object', additionalProperties: false, required: ['naam'],
+      properties: { naam: { type: 'string', maxLength: 200, description: 'Naam van het wijnhuis, zoals in de kelder.' } },
+    },
+    annotations: { title: 'Wijnhuis', ...READ_ONLY },
+    run: producer,
+  },
+];
+const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
+
+// ---- HTTP + JSON-RPC ----------------------------------------------------------------------------------------------
+
+class ArgError extends Error {}
+
+function rpcResult(id, result) { return { jsonrpc: '2.0', id, result }; }
+function rpcError(id, code, message) { return { jsonrpc: '2.0', id: id ?? null, error: { code, message } }; }
+function reply(body, status = 200, extra = {}) {
+  if (body === null) return new Response(null, { status, headers: { ...SECURITY_HEADERS, ...extra } });
+  return json(body, status, extra);
+}
+
+export async function handleMcp(req, env) {
+  if (req.headers.get('Origin')) return reply({ error: 'Niet toegestaan vanuit een browser.' }, 403);
+  if (req.method !== 'POST') return reply({ error: 'Gebruik POST.' }, 405, { Allow: 'POST' });
+
+  const user = await authenticateClaude(env, req);
+  if (!user) {
+    await rateLimit(env, `mcp-fail:${clientIp(req)}`, 20, 600); // gooit 429 na te veel mislukte pogingen
+    return reply(rpcError(null, -32001, 'Ongeldige, verlopen of ingetrokken sleutel. Maak een nieuwe aan in de Wijnkelder onder Instellingen.'), 401,
+      { 'WWW-Authenticate': 'Bearer realm="wijnkelder"' });
+  }
+  // Ruim genoeg voor gesprekken, maar een op hol geslagen client kan de dagelijkse D1-limiet niet opmaken.
+  await rateLimit(env, `mcp:${user.linkId}`, 120, 3600);
+  await rateLimit(env, `mcp-day:${user.linkId}`, 1000, 86400);
+
+  const pv = req.headers.get('MCP-Protocol-Version');
+  if (pv && !PROTOCOL_VERSIONS.includes(pv)) return reply(rpcError(null, -32600, `Niet-ondersteunde protocolversie ${pv}.`), 400);
+  if (!/^application\/json\b/i.test(req.headers.get('Content-Type') || '')) return reply(rpcError(null, -32700, 'Content-Type moet application/json zijn.'), 415);
+
+  const text = await req.text();
+  if (text.length > MAX_BODY) return reply(rpcError(null, -32600, 'Verzoek te groot.'), 413);
+  let msg;
+  try { msg = JSON.parse(text); } catch { return reply(rpcError(null, -32700, 'Ongeldige JSON.'), 400); }
+
+  const batch = Array.isArray(msg);
+  const messages = batch ? msg : [msg];
+  if (!messages.length || messages.length > 20) return reply(rpcError(null, -32600, 'Ongeldig verzoek.'), 400);
+  const out = [];
+  for (const m of messages) {
+    const r = await handleMessage(env, m);
+    if (r) out.push(r);
+  }
+  if (!out.length) return reply(null, 202); // alleen meldingen of antwoorden
+  return reply(batch ? out : out[0]);
+}
+
+async function handleMessage(env, m) {
+  if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0') return rpcError(m?.id, -32600, 'Ongeldig JSON-RPC-bericht.');
+  const isRequest = typeof m.method === 'string' && (typeof m.id === 'string' || typeof m.id === 'number');
+  if (!isRequest) return null; // melding (bijv. notifications/initialized) of antwoord van de client
+  const params = m.params && typeof m.params === 'object' ? m.params : {};
+  switch (m.method) {
+    case 'initialize': {
+      const asked = typeof params.protocolVersion === 'string' ? params.protocolVersion : null;
+      return rpcResult(m.id, {
+        protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : DEFAULT_VERSION,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: SERVER_INFO,
+        instructions: INSTRUCTIONS,
+      });
+    }
+    case 'ping':
+      return rpcResult(m.id, {});
+    case 'tools/list':
+      return rpcResult(m.id, { tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations })) });
+    case 'tools/call': {
+      const tool = typeof params.name === 'string' ? TOOL_BY_NAME.get(params.name) : null;
+      if (!tool) return rpcError(m.id, -32602, `Onbekende tool: ${String(params.name).slice(0, 60)}`);
+      try {
+        const args = validateArgs(tool.inputSchema, params.arguments ?? {});
+        const data = await tool.run(env, args);
+        return rpcResult(m.id, { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data, isError: false });
+      } catch (e) {
+        if (e instanceof ArgError) return rpcResult(m.id, { content: [{ type: 'text', text: e.message }], isError: true });
+        console.error('mcp tool', tool.name, e);
+        return rpcResult(m.id, { content: [{ type: 'text', text: 'Er ging iets mis bij het lezen van de kelder.' }], isError: true });
+      }
+    }
+    default:
+      return rpcError(m.id, -32601, `Onbekende methode: ${m.method.slice(0, 60)}`);
+  }
+}
+
+// Controleert argumenten tegen het (eenvoudige) schema van de tool: onbekende velden, typen, grenzen, keuzelijsten.
+function validateArgs(schema, args) {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new ArgError('Argumenten moeten een object zijn.');
+  const out = {};
+  for (const key of Object.keys(args)) if (!Object.hasOwn(schema.properties, key)) throw new ArgError(`Onbekend argument: ${key.slice(0, 40)}`);
+  for (const key of schema.required || []) if (args[key] === undefined || args[key] === null || args[key] === '') throw new ArgError(`${key} is verplicht.`);
+  for (const [key, def] of Object.entries(schema.properties)) {
+    const v = args[key];
+    if (v === undefined || v === null || v === '') continue;
+    if (def.type === 'string') {
+      if (typeof v !== 'string') throw new ArgError(`${key} moet tekst zijn.`);
+      if (v.length > def.maxLength) throw new ArgError(`${key} is te lang.`);
+      if (def.enum && !def.enum.includes(v)) throw new ArgError(`${key} moet een van deze zijn: ${def.enum.join(', ')}.`);
+      if (def.pattern && !new RegExp(def.pattern).test(v)) throw new ArgError(`${key} heeft een ongeldig formaat.`);
+      out[key] = v.trim();
+    } else if (def.type === 'integer') {
+      if (!Number.isInteger(v) || v < def.minimum || v > def.maximum) throw new ArgError(`${key} moet een geheel getal zijn van ${def.minimum} tot ${def.maximum}.`);
+      out[key] = v;
+    } else if (def.type === 'boolean') {
+      if (typeof v !== 'boolean') throw new ArgError(`${key} moet true of false zijn.`);
+      out[key] = v;
+    }
+  }
+  return out;
+}
+
+// ---- gegevens -----------------------------------------------------------------------------------------------------
+
+const parse = (v, fallback) => { if (!v) return fallback; try { return JSON.parse(v); } catch { return fallback; } };
+const plain = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const round = (n, d = 0) => (n === null || n === undefined ? null : Math.round(n * 10 ** d) / 10 ** d);
+const thisYear = () => new Date().getUTCFullYear();
+
+function drinkStatus(w, year = thisYear()) {
+  if (w.drink_until && w.drink_until < year) return 'over_datum';
+  if (w.drink_from && w.drink_from > year) return 'nog_te_jong';
+  if (w.drink_until && w.drink_until === year) return 'laatste_jaar';
+  if (w.drink_from || w.drink_until) return 'op_dronk';
+  return 'onbekend';
+}
+
+function summary(w) {
+  return {
+    id: w.id, naam: w.name, producent: w.producer, jaargang: w.vintage, type: w.type,
+    land: w.country, streek: w.region, appellatie: w.appellation, druiven: parse(w.grapes, []),
+    flessen_in_kelder: w.bottles_in_cellar, drinkvenster: { van: w.drink_from, tot: w.drink_until }, drinkstatus: drinkStatus(w),
+    gemiddelde_score: round(w.avg_rating), favoriet: !!w.favorite,
+  };
+}
+
+async function wineRows(env) {
+  return (await env.DB.prepare(`${WINE_LIST_SQL} ORDER BY w.name`).all()).results;
+}
+
+async function searchWines(env, a) {
+  const words = a.tekst ? plain(a.tekst).split(/\s+/).filter(Boolean) : [];
+  let list = (await wineRows(env)).filter((w) => {
+    if (!a.ook_zonder_flessen && !w.bottles_in_cellar) return false;
+    if (a.type && w.type !== a.type) return false;
+    if (a.land && !plain(w.country).includes(plain(a.land))) return false;
+    if (a.streek && !plain(`${w.region} ${w.appellation}`).includes(plain(a.streek))) return false;
+    if (a.druif && !parse(w.grapes, []).some((g) => plain(g).includes(plain(a.druif)))) return false;
+    if (a.drinkstatus && drinkStatus(w) !== a.drinkstatus) return false;
+    if (a.jaargang_van && !(w.vintage >= a.jaargang_van)) return false;
+    if (a.jaargang_tot && !(w.vintage && w.vintage <= a.jaargang_tot)) return false;
+    if (words.length) {
+      const hay = plain([w.name, w.producer, w.country, w.region, w.appellation, w.vintage, ...parse(w.grapes, []), ...parse(w.food_pairings, []), w.description, w.notes].join(' '));
+      if (!words.every((x) => hay.includes(x))) return false;
+    }
+    return true;
+  });
+  const by = {
+    naam: (x, y) => (x.name || '').localeCompare(y.name || '', 'nl'),
+    producent: (x, y) => (x.producer || '').localeCompare(y.producer || '', 'nl'),
+    jaargang_oud: (x, y) => (x.vintage || 9999) - (y.vintage || 9999),
+    jaargang_jong: (x, y) => (y.vintage || 0) - (x.vintage || 0),
+    drinken_voor: (x, y) => (x.drink_until || 9999) - (y.drink_until || 9999),
+    toegevoegd_nieuw: (x, y) => String(y.created_at || '').localeCompare(String(x.created_at || '')),
+    score: (x, y) => (y.avg_rating || 0) - (x.avg_rating || 0),
+    flessen: (x, y) => (y.bottles_in_cellar || 0) - (x.bottles_in_cellar || 0),
+  }[a.sorteer || 'drinken_voor'];
+  list = list.sort(by);
+  const limit = a.limiet || 20;
+  return { jaar: thisYear(), gevonden: list.length, getoond: Math.min(limit, list.length), wijnen: list.slice(0, limit).map(summary) };
+}
+
+async function wineDetails(env, a) {
+  const w = await env.DB.prepare(`${WINE_LIST_SQL} WHERE w.id = ?`).bind(a.id).first();
+  if (!w) throw new ArgError('Geen wijn met dit id. Zoek eerst met zoek_wijnen.');
+  const bottles = (await env.DB.prepare(
+    `SELECT b.status, b.size_ml, b.price, b.gifted, b.gifted_from, b.gift_occasion, b.purchase_date, b.purchase_place, b.location,
+            b.added_at, b.removed_at, b.removed_reason, b.removed_note, s.name AS slot, r.name AS rack, cl.name AS place
+     FROM bottles b LEFT JOIN slots s ON s.id = b.slot_id LEFT JOIN racks r ON r.id = s.rack_id LEFT JOIN cellar_locations cl ON cl.id = r.location_id
+     WHERE b.wine_id = ? ORDER BY b.added_at DESC LIMIT 100`
+  ).bind(w.id).all()).results;
+  const notes = await notesFor(env, { wineId: w.id, limit: 30 });
+  const inCellar = bottles.filter((b) => b.status === 'in_cellar');
+  const gone = bottles.filter((b) => b.status !== 'in_cellar');
+  return {
+    ...summary(w),
+    alcohol: w.alcohol, inhoud_ml: w.volume_ml, zoetheid: w.sweetness, body: w.body, tannine: w.tannin, zuurgraad: w.acidity,
+    bewaarwijn: !!w.aging_wine, hoogtepunt: { van: w.peak_from, tot: w.peak_until }, ontwikkeling: w.development,
+    serveertemperatuur: w.serving_temp, decanteren_minuten: w.decant_minutes, past_bij: parse(w.food_pairings, []),
+    beschrijving: w.description, smaakprofiel: parse(w.tasting_profile, null), eigen_notities: w.notes,
+    prijsindicatie: w.estimated_price ? { per_fles: w.estimated_price, min: w.estimated_price_min, max: w.estimated_price_max } : null,
+    ai_zekerheid: w.ai_confidence ?? null, te_controleren: !!w.needs_check, toegevoegd: w.created_at,
+    flessen: inCellar.map((b) => ({
+      inhoud_ml: b.size_ml, prijs: b.price, gekregen: !!b.gifted, gekregen_van: b.gifted_from, gelegenheid: b.gift_occasion,
+      aankoopdatum: b.purchase_date, gekocht_bij: b.purchase_place,
+      locatie: [b.place, b.rack, b.slot].filter(Boolean).join(' › ') || b.location || null, toegevoegd: b.added_at,
+    })),
+    eerder_uit_de_kelder: gone.map((b) => ({ datum: b.removed_at, reden: REASON_LABELS[b.removed_reason] || b.removed_reason || b.status, notitie: b.removed_note })),
+    proefnotities: notes,
+  };
+}
+
+async function notesFor(env, { wineId = null, minScore = null, limit = 30 }) {
+  const where = [];
+  const bind = [];
+  if (wineId) { where.push('t.wine_id = ?'); bind.push(wineId); }
+  if (minScore) { where.push('t.rating >= ?'); bind.push(minScore); }
+  const rows = (await env.DB.prepare(
+    `SELECT t.tasted_at, t.rating, t.appearance, t.nose, t.palate, t.finish, t.notes, t.occasion, t.paired_with, t.would_buy_again,
+            u.name AS by_name, w.id AS wine_id, w.name, w.producer, w.vintage
+     FROM tasting_notes t JOIN wines w ON w.id = t.wine_id LEFT JOIN users u ON u.id = t.user_id
+     ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY t.tasted_at DESC, t.created_at DESC LIMIT ?`
+  ).bind(...bind, limit).all()).results;
+  return rows.map((t) => ({
+    datum: t.tasted_at, door: t.by_name, score: t.rating, kleur: t.appearance, neus: t.nose, smaak: t.palate, afdronk: t.finish,
+    notitie: t.notes, gelegenheid: t.occasion, gegeten: t.paired_with, opnieuw_kopen: t.would_buy_again === null ? null : !!t.would_buy_again,
+    ...(wineId ? {} : { wijn: { id: t.wine_id, naam: t.name, producent: t.producer, jaargang: t.vintage } }),
+  }));
+}
+
+async function tastingNotes(env, a) {
+  return { proefnotities: await notesFor(env, { wineId: a.wijn_id || null, minScore: a.min_score || null, limit: a.limiet || 30 }) };
+}
+
+async function cellarOverview(env) {
+  const year = thisYear();
+  const list = (await wineRows(env)).filter((w) => w.bottles_in_cellar > 0);
+  const count = (key) => {
+    const m = new Map();
+    for (const w of list) { const k = key(w) || 'onbekend'; m.set(k, (m.get(k) || 0) + w.bottles_in_cellar); }
+    return [...m.entries()].sort((x, y) => y[1] - x[1]).map(([naam, flessen]) => ({ naam, flessen }));
+  };
+  const byStatus = (s) => list.filter((w) => drinkStatus(w, year) === s);
+  const short = (w) => ({ id: w.id, naam: w.name, producent: w.producer, jaargang: w.vintage, flessen: w.bottles_in_cellar, drinken_tot: w.drink_until });
+  return {
+    jaar: year,
+    wijnen: list.length,
+    flessen: list.reduce((s, w) => s + w.bottles_in_cellar, 0),
+    per_soort: count((w) => w.type),
+    per_land: count((w) => w.country).slice(0, 15),
+    waarde: {
+      aankoop: round(list.reduce((s, w) => s + (w.cellar_value || 0), 0), 2),
+      indicatie: round(list.reduce((s, w) => s + (w.estimated_value || 0), 0), 2),
+      flessen_zonder_prijs: list.reduce((s, w) => s + (w.bottles_without_value || 0), 0),
+    },
+    drinkstatus: Object.fromEntries(DRINK_STATUSES.map((s) => [s, byStatus(s).length])),
+    dit_jaar_opdrinken: byStatus('laatste_jaar').map(short).slice(0, 20),
+    over_datum: byStatus('over_datum').sort((x, y) => x.drink_until - y.drink_until).map(short).slice(0, 20),
+  };
+}
+
+async function history(env, a) {
+  const where = ["b.status != 'in_cellar'"];
+  const bind = [];
+  if (a.sinds) { where.push('b.removed_at >= ?'); bind.push(a.sinds); }
+  if (a.reden) { where.push('b.removed_reason = ?'); bind.push(a.reden); }
+  const rows = (await env.DB.prepare(
+    `SELECT b.removed_at, b.removed_reason, b.removed_note, b.status, w.id AS wine_id, w.name, w.producer, w.vintage, w.type, ur.name AS by_name,
+            (SELECT rating FROM tasting_notes t WHERE t.bottle_id = b.id ORDER BY t.created_at DESC LIMIT 1) AS rating
+     FROM bottles b JOIN wines w ON w.id = b.wine_id LEFT JOIN users ur ON ur.id = b.removed_by
+     WHERE ${where.join(' AND ')} ORDER BY b.removed_at DESC LIMIT ?`
+  ).bind(...bind, a.limiet || 30).all()).results;
+  return {
+    flessen: rows.map((b) => ({
+      datum: b.removed_at, reden: REASON_LABELS[b.removed_reason] || b.removed_reason || b.status, notitie: b.removed_note, door: b.by_name, score: b.rating,
+      wijn: { id: b.wine_id, naam: b.name, producent: b.producer, jaargang: b.vintage, type: b.type },
+    })),
+  };
+}
+
+async function producer(env, a) {
+  const key = nameKey(a.naam);
+  if (!key) throw new ArgError('Ongeldige naam.');
+  const profile = await env.DB.prepare(
+    'SELECT name, country, region, description, founded, owner, winemaker, hectares, philosophy, signature_wines, website, address, notes, confidence FROM producers WHERE name_key = ?'
+  ).bind(key).first();
+  const wines = (await wineRows(env)).filter((w) => w.producer && nameKey(w.producer) === key);
+  if (!profile && !wines.length) throw new ArgError('Dit wijnhuis staat niet in de kelder. Controleer de naam met zoek_wijnen.');
+  return {
+    naam: profile?.name || wines[0]?.producer,
+    profiel: profile ? {
+      land: profile.country, streek: profile.region, beschrijving: profile.description, opgericht: profile.founded, eigenaar: profile.owner,
+      wijnmaker: profile.winemaker, hectare: profile.hectares, filosofie: profile.philosophy, bekendste_wijnen: parse(profile.signature_wines, []),
+      website: profile.website, adres: profile.address, eigen_notities: profile.notes, ai_zekerheid: profile.confidence,
+    } : null,
+    wijnen: wines.map(summary),
+  };
+}

@@ -75,8 +75,42 @@ async function personalView(main, { navigate }) {
           try { await api.del(`/api/links/${encodeURIComponent(l.id)}`); toast('Koppeling ingetrokken'); loadLinks(); } catch (e) { toast(e.message, 'error'); }
         } })));
     }
+    lk.append(el('h3', { text: 'Claude (connector)' }),
+      el('p', { class: 'small muted', text: 'Praat in de Claude-app over jullie kelder: Claude kan wijnen zoeken, details en proefnotities lezen en de historie bekijken. Alleen lezen — Claude kan niets wijzigen. Je maakt hier een persoonlijke sleutel die je in Claude invult; zonder die sleutel heeft niemand toegang.' }),
+      el('button', { class: 'btn secondary sm', type: 'button', text: '🔗 Koppel met Claude', onClick: () => createClaudeKey() }));
   }
   loadLinks();
+
+  async function createClaudeKey() {
+    const ok = await confirmDialog('Koppelen met Claude',
+      'Er wordt een sleutel gemaakt waarmee Claude de kelder kan lezen: wijnen, flessen (met prijs en locatie), proefnotities, historie en wijnhuizen. Wat Claude opvraagt, gaat naar Anthropic, net als de rest van je gesprek. Inloggegevens, gebruikers en AI-sleutels worden nooit gedeeld. Je kunt de sleutel hier altijd intrekken.',
+      { okLabel: 'Sleutel maken' });
+    if (!ok) return;
+    let r;
+    try { r = await api.post('/api/links/claude', {}); } catch (e) { toast(e.message, 'error'); return; }
+    const copyField = (label, value) => {
+      const inp = el('input', { readonly: true, value, 'aria-label': label, style: { fontFamily: 'ui-monospace, monospace', fontSize: '0.85rem' } });
+      const btn = el('button', { class: 'btn ghost sm', type: 'button', text: 'Kopiëren', onClick: async () => {
+        try { await navigator.clipboard.writeText(value); toast(`${label} gekopieerd`, 'ok'); } catch { inp.select(); toast('Selecteer en kopieer de tekst handmatig', 'error'); }
+      } });
+      return el('div', { class: 'field' }, el('label', { text: label }), el('div', { class: 'row', style: { gap: '0.4rem', flexWrap: 'nowrap' } }, inp, btn));
+    };
+    modal({
+      title: 'Koppel met Claude',
+      body: el('div', { class: 'stack' },
+        el('p', { class: 'badge warn', text: 'De sleutel wordt maar één keer getoond. Deel hem met niemand: wie hem heeft, kan de kelder lezen.' }),
+        copyField('Adres (URL)', r.mcp_url),
+        copyField('Sleutel', r.token),
+        el('ol', { class: 'small', style: { paddingLeft: '1.2rem', margin: 0 } },
+          el('li', { text: 'Open claude.ai (of de Claude-app op de computer) → Customize → Connectors → + Add → Add custom connector.' }),
+          el('li', { text: 'Naam: Wijnkelder. Plak het adres hierboven bij de URL.' }),
+          el('li', { text: 'Kies bij inloggen "API key", verzenden als "Authorization: Bearer", en plak de sleutel.' }),
+          el('li', { text: 'Zet de connector in een gesprek aan via de + knop → Connectors, en vraag bijvoorbeeld: "Welke rode wijn moet ik dit jaar opdrinken?"' })),
+        el('p', { class: 'small muted', text: `Geldig tot ${fmtDateTime(r.expires_at)}. Intrekken kan onder Gekoppelde apps.` })),
+      onClose: () => loadLinks(),
+      actions: [{ label: 'Klaar', class: 'gold' }],
+    });
+  }
 
   // AI-sommelier (aanbieder, sleutel, model)
   const ai = el('div', { class: 'card' });
