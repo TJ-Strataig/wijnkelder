@@ -2,7 +2,7 @@
 // erover praten. Alleen lezen.
 //
 // Beveiliging:
-// - Elke aanroep vraagt een Claude-sleutel (wkc_…, 256 bits) die een ingelogd lid in Instellingen aanmaakt. Alleen de
+// - Elke aanroep vraagt een Claude-sleutel (wkc_…, 256 bits, in de header X-API-Key of Authorization) die een ingelogd lid in Instellingen aanmaakt. Alleen de
 //   SHA-256-hash staat in de database; intrekbaar; verloopt na 180 dagen; stopt als het lid wordt uitgeschakeld.
 // - Sessie- en Wijnnotities-sleutels werken hier niet, en de Claude-sleutel werkt nergens anders.
 // - Alleen tools die lezen; er is geen tool die iets wijzigt. Uitvoer is een vaste lijst velden: geen gebruikers,
@@ -12,7 +12,7 @@
 //
 // Transport: MCP "Streamable HTTP" zonder sessies; elk JSON-RPC-verzoek krijgt direct een JSON-antwoord.
 import { json, rateLimit, clientIp, WINE_TYPES, SECURITY_HEADERS } from './util.js';
-import { authenticateClaude } from './links.js';
+import { authenticateClaude, claudeKeyFrom, CLAUDE_KEY_HEADER } from './links.js';
 import { WINE_LIST_SQL } from './wines.js';
 import { nameKey } from './origin.js';
 
@@ -131,7 +131,10 @@ export async function handleMcp(req, env) {
   const user = await authenticateClaude(env, req);
   if (!user) {
     await rateLimit(env, `mcp-fail:${clientIp(req)}`, 20, 600); // gooit 429 na te veel mislukte pogingen
-    return reply(rpcError(null, -32001, 'Ongeldige, verlopen of ingetrokken sleutel. Maak een nieuwe aan in de Wijnkelder onder Instellingen.'), 401,
+    const msg = claudeKeyFrom(req)
+      ? 'Ongeldige, verlopen of ingetrokken sleutel. Maak een nieuwe aan in de Wijnkelder onder Instellingen.'
+      : `Geen sleutel ontvangen. Zet de sleutel (wkc_…) in de header ${CLAUDE_KEY_HEADER}.`;
+    return reply(rpcError(null, -32001, msg), 401,
       { 'WWW-Authenticate': 'Bearer realm="wijnkelder"' });
   }
   // Ruim genoeg voor gesprekken, maar een op hol geslagen client kan de dagelijkse D1-limiet niet opmaken.
