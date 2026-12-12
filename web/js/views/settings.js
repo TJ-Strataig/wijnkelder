@@ -76,18 +76,22 @@ async function personalView(main, { navigate }) {
         } })));
     }
     lk.append(el('h3', { text: 'Claude (connector)' }),
-      el('p', { class: 'small muted', text: 'Praat in de Claude-app over jullie kelder: Claude kan wijnen zoeken, details en proefnotities lezen en de historie bekijken. Alleen lezen — Claude kan niets wijzigen. Je maakt hier een persoonlijke sleutel die je in Claude invult; zonder die sleutel heeft niemand toegang.' }),
-      el('button', { class: 'btn secondary sm', type: 'button', text: '🔗 Koppel met Claude', onClick: () => createClaudeKey() }));
+      el('p', { class: 'small muted', text: 'Praat in de Claude-app over jullie kelder: Claude kan wijnen zoeken, details en proefnotities lezen en de historie bekijken. Met een sleutel "lezen en wijzigen" kan Claude ook flessen afboeken (en terugzetten) en wijngegevens bewerken; verwijderen en wijnen toevoegen kan niet. Je maakt hier een persoonlijke sleutel die je in Claude invult; zonder die sleutel heeft niemand toegang.' }),
+      el('div', { class: 'row', style: { gap: '0.5rem', flexWrap: 'wrap' } },
+        el('button', { class: 'btn secondary sm', type: 'button', text: '🔗 Koppel met Claude (alleen lezen)', onClick: () => createClaudeKey(false) }),
+        el('button', { class: 'btn secondary sm', type: 'button', text: '✏️ Koppel met Claude (lezen en wijzigen)', onClick: () => createClaudeKey(true) })));
   }
   loadLinks();
 
-  async function createClaudeKey() {
-    const ok = await confirmDialog('Koppelen met Claude',
-      'Er wordt een sleutel gemaakt waarmee Claude de kelder kan lezen: wijnen, flessen (met prijs en locatie), proefnotities, historie en wijnhuizen. Wat Claude opvraagt, gaat naar Anthropic, net als de rest van je gesprek. Inloggegevens, gebruikers en AI-sleutels worden nooit gedeeld. Je kunt de sleutel hier altijd intrekken.',
+  async function createClaudeKey(write) {
+    const ok = await confirmDialog(write ? 'Koppelen met Claude (lezen en wijzigen)' : 'Koppelen met Claude (alleen lezen)',
+      'Er wordt een sleutel gemaakt waarmee Claude de kelder kan lezen: wijnen, flessen (met prijs en locatie), proefnotities, historie en wijnhuizen. '
+      + (write ? 'Claude kan daarnaast flessen afboeken, een afboeking terugdraaien en wijngegevens bewerken, op jouw naam; elke wijziging staat in het activiteitenlog met "via Claude". In Claude kun je per tool instellen of Claude eerst om toestemming vraagt. ' : '')
+      + 'Wat Claude opvraagt, gaat naar Anthropic, net als de rest van je gesprek. Inloggegevens, gebruikers en AI-sleutels worden nooit gedeeld. Je kunt de sleutel hier altijd intrekken.',
       { okLabel: 'Sleutel maken' });
     if (!ok) return;
     let r;
-    try { r = await api.post('/api/links/claude', {}); } catch (e) { toast(e.message, 'error'); return; }
+    try { r = await api.post('/api/links/claude', { write }); } catch (e) { toast(e.message, 'error'); return; }
     const copyField = (label, value) => {
       const inp = el('input', { readonly: true, value, 'aria-label': label, style: { fontFamily: 'ui-monospace, monospace', fontSize: '0.85rem' } });
       const btn = el('button', { class: 'btn ghost sm', type: 'button', text: 'Kopiëren', onClick: async () => {
@@ -96,9 +100,9 @@ async function personalView(main, { navigate }) {
       return el('div', { class: 'field' }, el('label', { text: label }), el('div', { class: 'row', style: { gap: '0.4rem', flexWrap: 'nowrap' } }, inp, btn));
     };
     modal({
-      title: 'Koppel met Claude',
+      title: r.write ? 'Koppel met Claude (lezen en wijzigen)' : 'Koppel met Claude (alleen lezen)',
       body: el('div', { class: 'stack' },
-        el('p', { class: 'badge warn', text: 'De sleutel wordt maar één keer getoond. Deel hem met niemand: wie hem heeft, kan de kelder lezen.' }),
+        el('p', { class: 'badge warn', text: `De sleutel wordt maar één keer getoond. Deel hem met niemand: wie hem heeft, kan de kelder ${r.write ? 'lezen en wijzigen' : 'lezen'}.` }),
         copyField('Adres (URL)', r.mcp_url),
         copyField('Sleutel', r.token),
         el('ol', { class: 'small', style: { paddingLeft: '1.2rem', margin: 0 } },

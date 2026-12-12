@@ -16,7 +16,7 @@ import {
 
 const CLIENTS = { wijnnotities: { name: 'Wijnnotities', redirectEnv: 'WIJNNOTITIES_REDIRECT' } };
 // Namen in het overzicht; 'claude' is geen OAuth-client (geen authorize/token-stroom), alleen een zelf aangemaakte sleutel.
-const APP_NAMES = { wijnnotities: 'Wijnnotities', claude: 'Claude (connector, alleen lezen)' };
+const APP_NAMES = { wijnnotities: 'Wijnnotities', claude: 'Claude (connector, alleen lezen)', 'claude-rw': 'Claude (connector, lezen en wijzigen)' };
 const CODE_TTL_MS = 2 * 60 * 1000;
 const TOKEN_TTL_MS = 365 * 24 * 3600 * 1000;
 const TOKEN_PREFIX = 'wkl_';
@@ -123,7 +123,10 @@ async function touchLink(env, row) {
 // Een ingelogd lid (passkey) maakt de sleutel aan in Instellingen; hij wordt één keer getoond en daarna alleen als
 // SHA-256-hash bewaard. Andere prefix dan de Wijnnotities-sleutel, dus hij werkt niet op /api/link/* of als sessie,
 // en omgekeerd werkt een sessie- of Wijnnotities-sleutel niet op /mcp.
+// 'claude' = alleen lezen; 'claude-rw' = lezen en (beperkt) wijzigen. De keuze ligt vast bij het aanmaken.
 const CLAUDE_CLIENT = 'claude';
+const CLAUDE_RW_CLIENT = 'claude-rw';
+const CLAUDE_CLIENTS = [CLAUDE_CLIENT, CLAUDE_RW_CLIENT];
 const CLAUDE_PREFIX = 'wkc_';
 // De sleutel mag in de header X-API-Key staan (zo vul je hem in Claude in: "No sign-in" + eigen header) of in
 // Authorization, met of zonder "Bearer". Spaties eromheen worden genegeerd.
@@ -134,16 +137,18 @@ const MAX_CLAUDE_LINKS = 3;
 
 export async function createClaudeLink(req, env, { user }) {
   await rateLimit(env, `claude-link:${user.id}`, 10, 3600);
-  const active = (await env.DB.prepare('SELECT COUNT(*) AS n FROM app_links WHERE user_id = ? AND client = ? AND revoked_at IS NULL AND expires_at > ?')
-    .bind(user.id, CLAUDE_CLIENT, nowIso()).first()).n;
+  const body = await readJson(req, 1000);
+  const write = body.write === true;
+  const active = (await env.DB.prepare('SELECT COUNT(*) AS n FROM app_links WHERE user_id = ? AND client IN (?, ?) AND revoked_at IS NULL AND expires_at > ?')
+    .bind(user.id, ...CLAUDE_CLIENTS, nowIso()).first()).n;
   if (active >= MAX_CLAUDE_LINKS) throw new HttpError(409, `Je hebt al ${MAX_CLAUDE_LINKS} Claude-koppelingen. Trek er eerst een in.`);
   const token = CLAUDE_PREFIX + randomToken(32);
   const id = uuid();
   const expiresAt = plusIso(CLAUDE_TTL_MS);
   await env.DB.prepare('INSERT INTO app_links (id, user_id, client, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)')
-    .bind(id, user.id, CLAUDE_CLIENT, await sha256Hex(token), expiresAt).run();
-  await logActivity(env, user.id, 'link.created', 'app_link', id, { app: 'Claude' });
-  return json({ id, token, expires_at: expiresAt, mcp_url: `${new URL(req.url).origin}/mcp` }, 201);
+    .bind(id, user.id, write ? CLAUDE_RW_CLIENT : CLAUDE_CLIENT, await sha256Hex(token), expiresAt).run();
+  await logActivity(env, user.id, 'link.created', 'app_link', id, { app: write ? 'Claude (lezen en wijzigen)' : 'Claude (alleen lezen)' });
+  return json({ id, token, write, expires_at: expiresAt, mcp_url: `${new URL(req.url).origin}/mcp` }, 201);
 }
 
 // Geeft het lid achter een geldige Claude-sleutel, of null.
@@ -159,12 +164,12 @@ export async function authenticateClaude(env, req) {
   const key = claudeKeyFrom(req);
   if (!key) return null;
   const row = await env.DB.prepare(
-    `SELECT l.id AS link_id, l.client, l.expires_at, l.revoked_at, l.last_used_at, u.id, u.name, u.disabled
+    `SELECT l.id AS link_id, l.client, l.expires_at, l.revoked_at, l.last_used_at, u.id, u.name, u.role, u.disabled
      FROM app_links l JOIN users u ON u.id = l.user_id WHERE l.token_hash = ?`
   ).bind(await sha256Hex(key)).first();
-  if (!row || row.client !== CLAUDE_CLIENT || row.revoked_at || row.disabled || row.expires_at < nowIso()) return null;
+  if (!row || !CLAUDE_CLIENTS.includes(row.client) || row.revoked_at || row.disabled || row.expires_at < nowIso()) return null;
   await touchLink(env, row);
-  return { id: row.id, name: row.name, linkId: row.link_id };
+  return { id: row.id, name: row.name, role: row.role, linkId: row.link_id, write: row.client === CLAUDE_RW_CLIENT };
 }
 
 // ---- koppel-API -------------------------------------------------------------------------------------------
