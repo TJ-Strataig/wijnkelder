@@ -346,4 +346,6 @@ setup.sh / setup.ps1  installatiescript (macOS/Linux resp. Windows)
 ```
 
 ## Licentie
-Privéproject voor eigen gebruik.
+Copyright © 2026 Tije Rotman. Alle rechten voorbehouden.
+
+Privéproject voor eigen gebruik. Dat de repository openbaar is, geeft geen recht om de code te gebruiken, te kopiëren of te verspreiden; zie [LICENSE](LICENSE). Onderdelen van derden (zoals `@simplewebauthn/server` en de kaarttegels van OpenStreetMap en OpenTopoMap) vallen onder hun eigen licentie.

@@ -284,6 +284,7 @@ legend { font-family: var(--font-serif); font-weight: 600; color: var(--bordeaux
 /* Login */
 .hero { min-height: 70dvh; display: grid; place-items: center; }
 .hero .card { max-width: 420px; width: 100%; text-align: center; }
+.copyright { text-align: center; margin: 1.5rem 0 0.5rem; }
 .hero-title { font-size: 2rem; color: var(--bordeaux); margin: 0.5rem 0 0.2rem; }
 [data-theme="dark"] .hero-title { color: var(--gold); }
 
