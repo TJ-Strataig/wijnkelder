@@ -1,0 +1,17 @@
+Copyright © 2026 Tije Rotman. Alle rechten voorbehouden.
+
+Deze software (de webapp in web/, de API in api/ en de bijbehorende scripts
+en documentatie) is auteursrechtelijk beschermd. Zonder voorafgaande
+schriftelijke toestemming van de rechthebbende is het niet toegestaan deze
+software geheel of gedeeltelijk te verveelvoudigen, te wijzigen, te
+verspreiden, openbaar te maken of in andere software op te nemen, behalve
+voor zover de wet dat uitdrukkelijk toestaat.
+
+Dat deze repository openbaar zichtbaar is, betekent niet dat er een licentie
+wordt verleend. Alleen de rechten die de Servicevoorwaarden van GitHub aan
+andere gebruikers geven (de code bekijken en binnen GitHub forken) gelden.
+
+Onderdelen van derden vallen onder hun eigen licentie, waaronder:
+- @simplewebauthn/server (MIT-licentie), als afhankelijkheid van de API;
+- kaartgegevens © OpenStreetMap-bijdragers (ODbL) en kaartweergave
+  © OpenTopoMap (CC-BY-SA), met naamsvermelding in de app.

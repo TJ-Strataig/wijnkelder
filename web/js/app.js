@@ -3,6 +3,7 @@ import { el, clear, toast, modal, fmtDateTime } from './util.js';
 import { api } from './api.js';
 import { session } from './api.js';
 import { logout } from './auth.js';
+import { COPYRIGHT } from '../config.js';
 import { invalidateWines } from './data.js';
 import { applyDesign, getDesign, toggleDesign } from './design.js';
 import * as login from './views/login.js';
@@ -164,7 +165,8 @@ function renderMore(main) {
     el('a', { href: `#${p}`, class: 'card row', style: { textDecoration: 'none', color: 'inherit' } },
       el('span', { style: { fontSize: '1.6rem' }, text: ico }),
       el('div', {}, el('strong', { text: t }), el('div', { class: 'muted small', text: d }))))),
-    el('button', { class: 'btn ghost block', type: 'button', onClick: async () => { await logout(); navigate('/login'); }, text: 'Uitloggen' }));
+    el('button', { class: 'btn ghost block', type: 'button', onClick: async () => { await logout(); navigate('/login'); }, text: 'Uitloggen' }),
+    el('p', { class: 'muted small copyright', text: COPYRIGHT }));
 }
 
 // Meldingen (in-app inbox) in de bovenbalk
