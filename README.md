@@ -38,7 +38,7 @@ alle leden zien en beheren dezelfde collectie.
 
 Modern is de standaard en wordt lokaal per browser onthouden; Klassiek blijft beschikbaar als compacte, vertrouwde weergave. Wisselen verandert alleen CSS en navigatie, nooit de collectie of serverdata. De desktopzijbalk en mobiele onderbalk gebruiken dezelfde volledige hoofdnavigatie: Kelder, Toevoegen, Sommelier, Historie, Inzichten, Voorraad, Instellingen en Meer. Op smalle schermen is de onderbalk horizontaal te scrollen. Via **Meer** zijn ook Herkomst, Wijnhuizen, Selecties, Avondplanning, Blindproeven en Rekken & vakken bereikbaar. Oude routes zoals `#/spijs` en `#/statistieken` verwijzen door naar Vanavond en Inzichten.
 
-De belangrijkste routes zijn `#/kelder`, `#/toevoegen`, `#/bulk`, `#/wijn/:id`, `#/vanavond`, `#/sommelier`, `#/selecties` (en detail), `#/avonden` (en detail), `#/blindproeven` (en detail), `#/rekken`, `#/herkomst`, `#/wijnhuizen`, `#/historie`, `#/inzichten`, `#/voorraad` en `#/instellingen`. De moderne kelder biedt daarnaast een lijstweergave die op kleine schermen prettig scrollt.
+De belangrijkste routes zijn `#/kelder`, `#/toevoegen`, `#/bulk`, `#/wijn/:id`, `#/vanavond`, `#/sommelier`, `#/nieuws`, `#/rekken`, `#/herkomst`, `#/wijnhuizen`, `#/historie`, `#/inzichten`, `#/voorraad` en `#/instellingen`. De moderne kelder biedt daarnaast een lijstweergave die op kleine schermen prettig scrollt.
 
 **Zoeken & filteren** op naam, producent, land, streek, type (rood / wit / rosé / mousserend / port / dessert / versterkt / oranje), jaargang (van–tot), druivenras, bewaarwijn, drinkvenster-status, gekregen, favoriet, locatie, prijs — en sorteren op laatst gewijzigd, **datum van toevoegen** (nieuwste of oudste eerst), naam, producent, jaargang, beoordeling, aantal, "drinken vóór", prijs of AI-zekerheid. Het Wijnoverzicht heeft daarvoor de kolom *Toegevoegd*. De datum van toevoegen is wanneer de wijn in de app is aangemaakt; flessen die je later bij een bestaande wijn toevoegt veranderen die datum niet.
 
@@ -56,10 +56,7 @@ De belangrijkste routes zijn `#/kelder`, `#/toevoegen`, `#/bulk`, `#/wijn/:id`, 
 - **Avondadvies**: het gerecht en de stemming worden samen gebruikt voor drie flessen: een veilige keuze, een verrassing en iets dat nu open moet. Ook beschikbaar zonder gerecht. AI wordt alleen op verzoek aangeroepen; vaste spijs-wijnmatches niet.
 - Het tabblad **Wat eten we bij deze wijn?** en de **Restaurant**-wijnkaart staan op dezelfde pagina. Invoer en resultaten blijven behouden bij wisselen tussen deze tabbladen.
 
-**Selecties, avondplanning en blindproeven**
-- Onder **Meer → Selecties** bewaar je benoemde wijnlijsten en voeg je wijnen toe of verwijder je ze.
-- Onder **Meer → Avondplanning** plan je diners of restaurantavonden met datum, gasten, gerecht, notities en gekoppelde selectie.
-- Onder **Meer → Blindproeven** maak je een proeverij, koppel je flessen en verzamel je anonieme proefnotities. De onthulling blijft een bewuste handeling.
+Selecties, avondplanning en blindproeven zijn in december 2026 uit de app gehaald. Hun tabellen (`selections`, `selection_wines`, `evenings`, `blind_tastings`, `blind_tasting_wines`, `blind_tasting_entries`) en de gegevens daarin staan nog in D1; de volledige JSON-export via `/api/export.json` neemt ze nog mee.
 
 **Rekken & vakken**
 - Onder **Meer → Rekken & vakken** beheer je rekken en vakken en zie je de bezetting. Een fles kan een precieze locatie krijgen; ontbrekende locaties blijven toegestaan.
