@@ -692,3 +692,46 @@ p, h1, h2, h3, li, .small, .muted { overflow-wrap: break-word; }
   .news-strip { grid-auto-columns: 82%; }
 }
 .news-more-btn { margin-top: 1.2rem; }
+
+/* Sommelier: In de winkel */
+.scan-form .label-photos { margin-bottom: 0.8rem; }
+.scan-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 0.8rem; }
+.scan-fields .scan-q { grid-column: 1 / -1; }
+.scan-result { margin-top: 1rem; scroll-margin-top: 4.5rem; }
+.scan-card h2 { margin: 0 0 0.2rem; font-size: 1.25rem; line-height: 1.25; }
+.scan-head { display: flex; gap: 0.8rem; align-items: flex-start; }
+.scan-head .badge { margin-top: 0.4rem; }
+.scan-type { font-size: 2rem; line-height: 1; }
+.scan-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; margin: 1rem 0 0.6rem; }
+.scan-tile { border: 1px solid var(--line); border-radius: 12px; padding: 0.6rem 0.7rem; background: var(--paper); min-width: 0; }
+.scan-tile-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 700; }
+.scan-tile-value { font-size: 1.15rem; font-weight: 700; margin-top: 0.15rem; overflow-wrap: anywhere; }
+.scan-tile-sub { font-size: 0.82rem; color: var(--muted); margin-top: 0.1rem; }
+.scan-tile.good { border-color: rgba(63,125,79,0.45); background: rgba(63,125,79,0.08); }
+.scan-tile.good .scan-tile-value { color: var(--ok); }
+.scan-tile.mid { border-color: rgba(183,121,31,0.45); background: rgba(183,121,31,0.08); }
+.scan-tile.mid .scan-tile-value { color: var(--warn); }
+.scan-tile.bad { border-color: rgba(168,50,50,0.4); background: rgba(168,50,50,0.07); }
+.scan-tile.bad .scan-tile-value { color: var(--bad); }
+.scan-why { font-weight: 600; margin: 0.4rem 0 0.2rem; }
+.scan-answer { border-left: 4px solid var(--gold); padding: 0.2rem 0 0.2rem 0.8rem; margin: 0.8rem 0; }
+.scan-answer p { margin: 0.3rem 0 0; }
+.scan-sec { border-top: 1px solid var(--line); margin-top: 0.9rem; padding-top: 0.7rem; }
+.scan-sec h3 { margin: 0 0 0.4rem; font-size: 0.95rem; }
+.scan-sec p { margin: 0 0 0.45rem; line-height: 1.5; }
+.scan-sec .chips { margin: 0.3rem 0 0.5rem; }
+.scan-cellar { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 0.35rem; }
+.scan-watch { background: rgba(183,121,31,0.1); border-radius: 10px; padding: 0.55rem 0.75rem; margin: 0.9rem 0 0; }
+.scan-actions { margin: 1rem 0 0.6rem; }
+.scan-history { margin-top: 1.4rem; }
+.scan-history h2 { font-size: 1.05rem; }
+.scan-hist-list { display: grid; gap: 0.5rem; margin-bottom: 0.6rem; }
+.scan-hist { display: flex; gap: 0.7rem; align-items: center; text-align: left; width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 0.45rem 0.6rem; font: inherit; color: inherit; cursor: pointer; min-height: 44px; }
+.scan-hist img { width: 44px; height: 56px; object-fit: cover; border-radius: 6px; flex-shrink: 0; }
+.scan-hist-ico { width: 44px; text-align: center; font-size: 1.5rem; flex-shrink: 0; }
+.scan-hist-text { display: flex; flex-direction: column; min-width: 0; }
+.scan-hist-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) {
+  .scan-tile { padding: 0.5rem; }
+  .scan-tile-value { font-size: 1rem; }
+}

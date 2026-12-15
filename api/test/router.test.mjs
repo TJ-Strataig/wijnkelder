@@ -15,7 +15,7 @@ test('late navigation renders are detached, disposed and cannot redirect the cur
   await mock.module('../../web/js/data.js', { namedExports: { invalidateWines() {} } });
   let finishSlow, slowDisposed = 0, currentDisposed = 0;
   const slow = new Promise((resolve) => { finishSlow = resolve; });
-  for (const name of ['login', 'cellar', 'wine', 'add', 'history', 'wishlist', 'settings', 'map', 'tonight', 'chat', 'insights', 'manage', 'producers', 'overview', 'news']) {
+  for (const name of ['login', 'cellar', 'wine', 'add', 'history', 'wishlist', 'settings', 'map', 'tonight', 'chat', 'insights', 'manage', 'producers', 'overview', 'news', 'scan']) {
     await mock.module(`../../web/js/views/${name}.js`, { namedExports: { render: async (main, ctx) => {
       if (name === 'cellar') {
         main.classList.add('slow-class');
@@ -53,7 +53,7 @@ test('late navigation renders are detached, disposed and cannot redirect the cur
   assert.deepEqual(mainLinks('bottomnav'), mainLinks('sidenav'), 'desktop en mobiel gebruiken dezelfde volledige hoofdnavigatie');
   for (const [parent, routes, views, bottom] of [
     ['/voorraad', ['/voorraad', '/herkomst', '/wijnhuizen'], ['manage', 'map', 'producers'], '/voorraad'],
-    ['/sommelier', ['/sommelier', '/vanavond', '/verlanglijst'], ['chat', 'tonight', 'wishlist'], '/sommelier'],
+    ['/sommelier', ['/sommelier', '/winkel', '/vanavond', '/verlanglijst'], ['chat', 'scan', 'tonight', 'wishlist'], '/sommelier'],
   ]) {
     for (const [i, path] of routes.entries()) {
       location.hash = `#${path}${path === '/vanavond' ? '?tab=restaurant' : ''}`;
