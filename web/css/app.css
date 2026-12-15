@@ -634,3 +634,52 @@ p, h1, h2, h3, li, .small, .muted { overflow-wrap: break-word; }
 .wine-card .select-mark { position: absolute; top: 0.5rem; left: 0.7rem; width: 1.7rem; height: 1.7rem; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,0.25); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,0.25); }
 .wine-card.selected .select-mark { background: var(--bordeaux); border-color: var(--gold); }
 .wine-card.selectable .fav { display: none; }
+
+/* Wijnnieuws */
+.news-head p { margin: 0.2rem 0 0.8rem; }
+.news-actions { margin-bottom: 1rem; }
+.news-digest { margin-bottom: 1.2rem; border-left: 4px solid var(--gold); }
+.news-digest h2 { margin: 0; font-size: 1.15rem; }
+.news-digest ul { margin: 0.6rem 0 0; padding-left: 1.1rem; display: grid; gap: 0.55rem; }
+.news-digest li { line-height: 1.5; }
+.news-ref { font-size: 0.8rem; font-weight: 600; color: var(--bordeaux-light); text-decoration: none; white-space: nowrap; margin-left: 0.35rem; }
+.news-ref:hover { text-decoration: underline; }
+.news-cellar { margin-bottom: 1.2rem; }
+.news-cellar h2, .news-group { font-size: 1.1rem; margin: 1.1rem 0 0.6rem; }
+.news-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 300px); gap: 0.75rem; overflow-x: auto; padding: 0.2rem 0.1rem 0.6rem; scroll-snap-type: x mandatory; }
+.news-mini { background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--bordeaux-light); border-radius: var(--radius); padding: 0.8rem 0.9rem; box-shadow: var(--shadow); scroll-snap-align: start; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.news-mini .news-title { font-weight: 650; }
+.news-filters { margin: 0.4rem 0 0.2rem; }
+.news-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
+.news-card { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.news-grid > .card + .card { margin-top: 0; }
+.news-card.has-match { box-shadow: 0 0 0 2px var(--gold-soft), var(--shadow); }
+.news-media { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; background: linear-gradient(135deg, var(--bordeaux-deep), var(--bordeaux-light)); }
+.news-media[data-source="jancisrobinson"] { background: linear-gradient(135deg, #2f3b52, #6c7a94); }
+.news-media[data-source="perswijn"] { background: linear-gradient(135deg, #6b2737, #b8695a); }
+.news-media[data-source="winelife"] { background: linear-gradient(135deg, #3d4a2c, #8c9a5b); }
+.news-media[data-source="wineenthusiast"] { background: linear-gradient(135deg, #3a2a4a, #7d5a8c); }
+.news-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.news-media-mark { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: var(--font-serif); font-size: 3.2rem; color: rgba(255, 255, 255, 0.35); }
+.news-body { padding: 0.85rem 1rem 1rem; display: flex; flex-direction: column; gap: 0.45rem; flex: 1; }
+.news-meta { display: flex; flex-wrap: wrap; gap: 0.25rem 0.6rem; align-items: center; font-size: 0.78rem; color: var(--muted); }
+.news-src { font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--bordeaux-light); }
+[data-theme="dark"] .news-src { color: var(--gold); }
+.news-tr { border: 1px solid var(--line); border-radius: 999px; padding: 0 0.4rem; }
+.news-card h3 { margin: 0; font-size: 1.05rem; line-height: 1.3; }
+.news-title { color: var(--ink); text-decoration: none; }
+.news-title:hover { text-decoration: underline; }
+.news-summary { margin: 0; color: var(--muted); font-size: 0.92rem; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.news-match { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.news-match-why { width: 100%; font-size: 0.8rem; font-weight: 600; color: var(--bordeaux-light); }
+[data-theme="dark"] .news-match-why { color: var(--gold); }
+.news-wine { text-decoration: none; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.news-more { margin-top: auto; padding-top: 0.3rem; font-size: 0.85rem; font-weight: 600; color: var(--bordeaux-light); text-decoration: none; }
+[data-theme="dark"] .news-more, [data-theme="dark"] .news-ref { color: var(--gold); }
+.news-sources { margin-top: 2rem; border-top: 1px solid var(--line); padding-top: 0.8rem; }
+.news-sources a { color: inherit; }
+@media (max-width: 600px) {
+  .news-grid { grid-template-columns: 1fr; }
+  .news-strip { grid-auto-columns: 82%; }
+}
+.news-more-btn { margin-top: 1.2rem; }
