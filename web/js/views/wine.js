@@ -221,8 +221,8 @@ export async function render(main, { params, navigate }) {
     tCard.append(el('div', { class: 'row between' }, el('h2', { style: { margin: 0 }, text: 'Proefnotities' }),
       wijnnotitiesLink(w.id, 'Proefnotitie maken in Wijnnotities ↗')));
     tCard.append(el('p', { class: 'muted small', text: tastings.length
-      ? 'Nieuwe proefnotities maak je in Wijnnotities. Hieronder de notities die eerder in de wijnkelder zijn gemaakt.'
-      : 'Nog geen proefnotities in de wijnkelder. Nieuwe proefnotities maak je in Wijnnotities.' }));
+      ? 'Proefnotities maak je in Wijnnotities; notities bij deze wijn komen vanzelf hier binnen.'
+      : 'Nog geen proefnotities. Maak er een in Wijnnotities; die komt vanzelf hier binnen.' }));
     for (const t of tastings) tCard.append(tastingNote(t, reload));
     root.append(tCard);
 
@@ -239,14 +239,18 @@ export async function render(main, { params, navigate }) {
 
 export function tastingNote(t, reload) {
   const n = el('div', { class: 'note' });
+  const fromNotes = t.source === 'wijnnotities';
   n.append(el('div', { class: 'row between' },
-    el('div', {}, el('strong', { text: t.user_name }), el('span', { class: 'muted small', text: ` · ${fmtDate(t.tasted_at)}${t.occasion ? ` · ${t.occasion}` : ''}` })),
+    el('div', {}, el('strong', { text: t.user_name }), el('span', { class: 'muted small', text: ` · ${fmtDate(t.tasted_at)}${t.occasion ? ` · ${t.occasion}` : ''}` }),
+      fromNotes ? el('span', { class: 'badge note-source', text: 'Wijnnotities' }) : null),
     t.rating ? el('span', {}, el('span', { class: 'stars', text: stars(t.rating) }), el('span', { class: 'small muted', text: ` ${t.rating}/100` })) : null));
-  const parts = [['Kleur', t.appearance], ['Neus', t.nose], ['Smaak', t.palate], ['Afdronk', t.finish], ['Gegeten met', t.paired_with]].filter(([, v]) => v);
+  const parts = [['Kleur', t.appearance], ['Neus', t.nose], ['Smaak', t.palate], ['Afdronk', t.finish], ['Gegeten met', t.paired_with], ['Samen met', t.details?.together?.join(', ')]].filter(([, v]) => v);
   for (const [k, v] of parts) n.append(el('div', { class: 'small' }, el('strong', { text: `${k}: ` }), v));
-  if (t.notes) n.append(el('p', { style: { margin: '0.3rem 0 0' }, text: t.notes }));
+  if (t.notes) n.append(el('p', { class: 'note-text', style: { margin: '0.3rem 0 0' }, text: t.notes }));
   if (t.would_buy_again !== null && t.would_buy_again !== undefined) n.append(el('div', { class: 'small muted', text: t.would_buy_again ? '👍 Opnieuw kopen' : '👎 Niet opnieuw kopen' }));
-  if (reload) n.append(el('button', { class: 'btn ghost sm', type: 'button', style: { marginTop: '0.4rem' }, text: 'Verwijderen', onClick: async () => {
+  if (fromNotes) {
+    if (reload) n.append(el('div', { class: 'small', style: { marginTop: '0.4rem' } }, wijnnotitiesLink(t.wine_id, 'Wijzigen in Wijnnotities ↗', '')));
+  } else if (reload) n.append(el('button', { class: 'btn ghost sm', type: 'button', style: { marginTop: '0.4rem' }, text: 'Verwijderen', onClick: async () => {
     if (!(await confirmDialog('Proefnotitie verwijderen', 'Weet je het zeker?', { okLabel: 'Verwijderen', danger: true }))) return;
     try { await api.del(`/api/wines/${t.wine_id}/tastings/${t.id}`); reload(); } catch (e) { toast(e.message, 'error'); }
   } }));

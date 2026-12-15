@@ -79,7 +79,7 @@ async function worthView(body) {
 
 async function tasteView(body) {
   const d = await api.get('/api/insights/taste'); clear(body);
-  if (!d.household.tastings) return body.append(el('div', { class: 'empty' }, el('div', { class: 'big', text: '👅' }), el('p', { text: 'Nog geen proefnotities met een score. Geef bij het openen van een fles een score, dan ontstaat hier jullie smaakprofiel.' })));
+  if (!d.household.tastings) return body.append(el('div', { class: 'empty' }, el('div', { class: 'big', text: '👅' }), el('p', { text: 'Nog geen proefnotities met een score. Geef in Wijnnotities een score bij een wijn uit de kelder, dan ontstaat hier jullie smaakprofiel.' })));
   body.append(el('p', { class: 'muted small', text: 'Gemiddelde scores per persoon. Zo zie je wie waarvan houdt — handig bij het inkopen. Minimaal een paar proefnotities per categorie geeft een betrouwbaar beeld.' }));
   if (d.differences.length) {
     const c = el('div', { class: 'card', style: { borderLeft: '4px solid var(--gold)' } }, el('h2', { style: { marginTop: 0 }, text: 'Waar jullie verschillen' }));
@@ -98,9 +98,24 @@ async function tasteView(body) {
       el('h3', { text: 'Favoriete druiven' }), scoreBars(p.byGrape.slice(0, 6)),
       el('h3', { text: 'Per streek' }), scoreBars(p.byRegion.slice(0, 6)),
       p.byBody.length ? el('div', {}, el('h3', { text: 'Body' }), scoreBars(p.byBody)) : null,
+      p.observed ? observedProfile(p) : null,
       el('h3', { text: 'Top 5' }), el('ol', { class: 'small' }, p.top.map((w) => el('li', {}, el('a', { href: `#/wijn/${w.wine_id}`, text: wineTitle(w) }), ` — ${w.rating}`)))));
   }
   body.append(grid);
+}
+
+// Uit de proefnotities (Wijnnotities): wat je proeft en welke score je dan geeft.
+const STRUCTURE = [['acidity', 'Zuur'], ['tannin', 'Tannine'], ['body', 'Body (geproefd)'], ['sweetness', 'Zoet'], ['oak', 'Hout']];
+function observedProfile(p) {
+  const box = el('div', { class: 'taste-observed' },
+    el('h3', { text: 'Wat je proeft' }),
+    el('p', { class: 'small muted', style: { margin: '0 0 0.4rem' }, text: `Uit ${p.observed} proefnotitie${p.observed === 1 ? '' : 's'} met waarnemingen (Wijnnotities). Tussen haakjes hoe vaak; de balk is de gemiddelde score.` }));
+  if (p.byAroma.length) box.append(el('h4', { text: 'Aroma\'s die vaak terugkomen' }), scoreBars(p.byAroma.slice(0, 8)));
+  for (const [key, label] of STRUCTURE) {
+    const rows = p.byStructure?.[key] || [];
+    if (rows.length) box.append(el('h4', { text: label }), scoreBars(rows));
+  }
+  return box;
 }
 
 async function valueView(body) {
