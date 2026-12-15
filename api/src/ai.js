@@ -382,7 +382,7 @@ export async function testAi(req, env, { user }) {
   return json({ ok: !!result, provider: cfg.provider, model: cfg.model, ms: Date.now() - started, sample: str(result.wijn, { max: 80 }) });
 }
 
-function sanitizeRecognition(r) {
+export function sanitizeRecognition(r) {
   const out = {
     name: str(r.name, { max: 200 }),
     producer: str(r.producer, { max: 200 }),

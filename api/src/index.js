@@ -18,6 +18,7 @@ import * as exportData from './export.js';
 import * as links from './links.js';
 import * as mcp from './mcp.js';
 import * as news from './news.js';
+import * as scan from './scan.js';
 
 const routes = [];
 // auth: true = sessie (passkey-login), 'link' = koppelsleutel van een gekoppelde app, false = publiek.
@@ -61,6 +62,7 @@ route('POST',   '/api/auth/passkeys/options', auth.addPasskeyOptions);
 route('POST',   '/api/auth/passkeys/verify', auth.addPasskeyVerify);
 route('DELETE', '/api/auth/passkeys/:id', auth.deleteMyPasskey);
 
+route('POST',   '/api/sommelier/scan', scan.scanBottle);
 route('GET',    '/api/news', news.listNews);
 route('POST',   '/api/news/translate', news.translateNews);
 route('POST',   '/api/news/digest', news.digestNews);

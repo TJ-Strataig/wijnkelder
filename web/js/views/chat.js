@@ -8,6 +8,7 @@ import { zoomable } from '../lightbox.js';
 const QUICK = [
   ['🍷 Wat drinken we vanavond?', 'Wat drinken we vanavond?'],
   ['⏳ Wat moet er snel op?', 'Welke wijnen moeten snel gedronken worden?'],
+  ['📸 In de winkel', 'goto:/winkel'],
   ['📷 Etiket', null],
   ['➕ Wijn toevoegen via foto', 'stage_photo'],
   ['🔎 Hebben we nog…', 'Hebben we nog '],
@@ -42,7 +43,8 @@ export async function render(main) {
   for (const [label, text] of QUICK) {
     const c = el('button', { class: 'chip', type: 'button', text: label });
     c.addEventListener('click', () => {
-      if (text === 'stage_photo') stageDialog();
+      if (text?.startsWith('goto:')) location.hash = `#${text.slice(5)}`;
+      else if (text === 'stage_photo') stageDialog();
       else if (text === null) { addingBack = false; camInput.click(); }
       else if (text.endsWith(' ')) { input.value = text; input.focus(); }
       else send(text);

@@ -26,6 +26,7 @@ import * as locations from './views/locations.js';
 import * as connect from './views/connect.js';
 import * as overview from './views/overview.js';
 import * as news from './views/news.js';
+import * as scan from './views/scan.js';
 
 const NAV = [
   { path: '/kelder', label: 'Kelder', ico: '🍷' },
@@ -43,7 +44,7 @@ const MENU_GROUPS = [
     ['/voorraad', 'Voorraad & beheer'], ['/herkomst', 'Herkomst'], ['/wijnhuizen', 'Wijnhuizen'],
   ] },
   { path: '/sommelier', label: 'Sommelier', links: [
-    ['/sommelier', 'Chat'], ['/vanavond', 'Vanavond'], ['/verlanglijst', 'Verlanglijst'],
+    ['/sommelier', 'Chat'], ['/winkel', 'In de winkel'], ['/vanavond', 'Vanavond'], ['/verlanglijst', 'Verlanglijst'],
   ] },
   { path: '/selecties', label: 'Selecties', links: [['/selecties', 'Selecties']] },
   { path: '/avonden', label: 'Avondplanning', links: [['/avonden', 'Avonden']] },
@@ -56,6 +57,7 @@ const ROUTES = [
   { pattern: /^\/kelder$/, view: cellar },
   { pattern: /^\/overzicht$/, view: overview },
   { pattern: /^\/nieuws$/, view: news },
+  { pattern: /^\/winkel$/, view: scan },
   { pattern: /^\/wijn\/([^/]+)$/, view: wine },
   { pattern: /^\/toevoegen$/, view: add },
   { pattern: /^\/bulk$/, view: add },
@@ -155,7 +157,7 @@ function renderMore(main) {
     ['/overzicht', '📋', 'Wijnoverzicht', 'Alle wijnen in één tabel: bewerken, selecteren, verwijderen en AI-check (handig op een groot scherm)'],
     ['/nieuws', '📰', 'Wijnnieuws', 'Het laatste uit de wijnwereld, met bovenaan wat over jullie kelder gaat'],
     ['/historie', '📜', 'Historie', 'Gedronken flessen, proefnotities, activiteitenlog'],
-    ['/sommelier', '🎩', 'De Sommelier', 'Chat, Vanavond: spijs & wijn, restaurantadvies en verlanglijst'],
+    ['/sommelier', '🎩', 'De Sommelier', 'Chat, In de winkel: fles fotograferen, Vanavond: spijs & wijn, restaurantadvies en verlanglijst'],
     ['/inzichten', '👅', 'Inzichten', 'Smaakprofielen, prijs-kwaliteit, jaaroverzicht en statistieken'],
     ['/voorraad', '🛒', 'Voorraad', 'Aankooplijst, inventarisatie, cadeaus, herkomst en wijnhuizen'],
     ['/rekken', '🗄️', 'Rekken & vakken', 'Locaties, rekken, vakken en bezetting'],
