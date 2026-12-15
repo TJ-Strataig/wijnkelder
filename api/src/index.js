@@ -17,6 +17,7 @@ import * as locations from './locations.js';
 import * as exportData from './export.js';
 import * as links from './links.js';
 import * as mcp from './mcp.js';
+import * as news from './news.js';
 
 const routes = [];
 // auth: true = sessie (passkey-login), 'link' = koppelsleutel van een gekoppelde app, false = publiek.
@@ -32,6 +33,7 @@ route('POST', '/api/auth/register/verify', auth.registerVerify, { auth: false })
 route('POST', '/api/auth/login/options', auth.loginOptions, { auth: false });
 route('POST', '/api/auth/login/verify', auth.loginVerify, { auth: false });
 route('GET',  '/api/photos/:key+', wines.getPhoto, { auth: false }); // beveiligd met ondertekende, verlopende link
+route('GET',  '/api/news/image', news.newsImage, { auth: false }); // idem: alleen foto's uit de nieuwsfeeds, ondertekend
 route('POST', '/api/links/token', links.token, { auth: false }); // server-naar-server: eenmalige code + PKCE
 
 // --- gekoppelde app (Wijnnotities), alleen met een koppelsleutel ---
@@ -59,6 +61,9 @@ route('POST',   '/api/auth/passkeys/options', auth.addPasskeyOptions);
 route('POST',   '/api/auth/passkeys/verify', auth.addPasskeyVerify);
 route('DELETE', '/api/auth/passkeys/:id', auth.deleteMyPasskey);
 
+route('GET',    '/api/news', news.listNews);
+route('POST',   '/api/news/translate', news.translateNews);
+route('POST',   '/api/news/digest', news.digestNews);
 route('GET',    '/api/wines', wines.listWines);
 route('GET',    '/api/locations', locations.listLocations);
 route('POST',   '/api/locations', locations.createLocation);
@@ -200,7 +205,7 @@ export default {
     try {
       // CORS-afdwinging: verzoeken met een Origin-header moeten van de webapp komen.
       const origin = req.headers.get('Origin');
-      if (origin && !cors['Access-Control-Allow-Origin'] && !url.pathname.startsWith('/api/photos/')) {
+      if (origin && !cors['Access-Control-Allow-Origin'] && !url.pathname.startsWith('/api/photos/') && url.pathname !== '/api/news/image') {
         throw new HttpError(403, 'Oorsprong niet toegestaan.');
       }
 
@@ -237,9 +242,10 @@ export default {
     }
   },
 
-  // Elk uur: meldingen (wekelijkse sommelier-push, drinkvensters, voorraad); dagelijks opruimen.
+  // Elk uur: meldingen (wekelijkse sommelier-push, drinkvensters, voorraad), wijnnieuws verversen; dagelijks opruimen.
   async scheduled(event, env, ctx) {
     try { await som.runScheduledNotifications(env); } catch (e) { console.error('notifications', e); }
+    try { await news.refreshNews(env, { limit: 2 }); } catch (e) { console.error('nieuws', e); }
     const now = new Date().toISOString();
     await env.DB.batch([
       env.DB.prepare('DELETE FROM sessions WHERE expires_at < ? OR absolute_expires_at < ?').bind(now, now),

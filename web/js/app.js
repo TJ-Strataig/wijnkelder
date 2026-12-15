@@ -25,6 +25,7 @@ import * as blindTastings from './views/blindTastings.js';
 import * as locations from './views/locations.js';
 import * as connect from './views/connect.js';
 import * as overview from './views/overview.js';
+import * as news from './views/news.js';
 
 const NAV = [
   { path: '/kelder', label: 'Kelder', ico: '🍷' },
@@ -54,6 +55,7 @@ const ROUTES = [
   { pattern: /^\/registreren$/, view: login, public: true, mode: 'register' },
   { pattern: /^\/kelder$/, view: cellar },
   { pattern: /^\/overzicht$/, view: overview },
+  { pattern: /^\/nieuws$/, view: news },
   { pattern: /^\/wijn\/([^/]+)$/, view: wine },
   { pattern: /^\/toevoegen$/, view: add },
   { pattern: /^\/bulk$/, view: add },
@@ -151,6 +153,7 @@ function renderMore(main) {
   const user = session.user;
   const links = [
     ['/overzicht', '📋', 'Wijnoverzicht', 'Alle wijnen in één tabel: bewerken, selecteren, verwijderen en AI-check (handig op een groot scherm)'],
+    ['/nieuws', '📰', 'Wijnnieuws', 'Het laatste uit de wijnwereld, met bovenaan wat over jullie kelder gaat'],
     ['/historie', '📜', 'Historie', 'Gedronken flessen, proefnotities, activiteitenlog'],
     ['/sommelier', '🎩', 'De Sommelier', 'Chat, Vanavond: spijs & wijn, restaurantadvies en verlanglijst'],
     ['/inzichten', '👅', 'Inzichten', 'Smaakprofielen, prijs-kwaliteit, jaaroverzicht en statistieken'],

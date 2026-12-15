@@ -119,6 +119,15 @@ Vanuit de Claude-app (claude.ai, de desktop-app) kun je over jullie kelder prate
 - **Beveiliging**: zonder geldige sleutel geeft `/mcp` niets terug (401). De sleutel (256 bits willekeur) wordt alleen als SHA-256-hash bewaard, werkt uitsluitend op `/mcp` (niet als sessie en niet op de Wijnnotities-koppeling, en omgekeerd), verloopt na 180 dagen, stopt direct bij intrekken of als het lid wordt uitgeschakeld, en maximaal 3 per lid. Verzoeken vanuit een browser (met `Origin`-header) worden geweigerd. Begrenzing: 20 mislukte pogingen per IP per 10 minuten, en per sleutel 120 verzoeken per uur en 1.000 per dag (zodat de dagelijkse D1-limiet niet opraakt).
 - **Intrekken**: *Instellingen → Gekoppelde apps → Intrekken*; verwijder de connector daarna ook in Claude.
 
+### Wijnnieuws
+
+*Meer → 📰 Wijnnieuws* toont de nieuwste artikelen van vijf wijnbronnen: **Decanter**, **JancisRobinson.com**, **Wine Enthusiast**, **Perswijn** en **Winelife**. Bovenaan staat wat over jullie eigen kelder gaat (herkend op wijnhuis, herkomstbenaming, streek of druif, met een link naar de wijn).
+
+- **Ophalen**: de Worker leest alleen deze vaste RSS-feeds (`api/src/news.js`); elk uur ververst de cron hooguit twee bronnen, zodat elke bron ongeveer om de drie uur wordt bijgewerkt. Opgeslagen als één waarde in de tabel `settings` (geen migratie nodig). Een onbereikbare bron breekt de rest niet.
+- **Inhoud**: alleen kop, korte inleiding, datum en foto uit de feed; het hele artikel lees je op de site van de bron (soms alleen voor abonnees). Gesponsorde berichten en sterke drank worden overgeslagen.
+- **Foto's** lopen via `/api/news/image` met een ondertekende link: de strenge CSP blijft staan, het is geen open proxy, alleen JPEG/PNG/WebP/AVIF tot 6 MB, en de nieuwssites zien jullie IP-adres niet.
+- **AI (op verzoek)**: *Vertaal Engelse koppen* en *Wat speelt er?* (een kort overzicht met verwijzingen naar de artikelen). Beide gebruiken alleen de koppen en inleidingen uit de feeds en de ingestelde AI-sleutel; tekst uit de feeds wordt als inhoud behandeld, nooit als opdracht.
+
 ### Gegevensbehoud bij bewerken en tellen
 
 Wijninvoer en flessen bijboeken/afboeken worden atomair opgeslagen: ongeldige invoer of een databasefout laat geen gedeeltelijke voorraadmutatie achter. Aantallen moeten gehele getallen zijn. Een wachtrij-item kan maar eenmaal worden goedgekeurd, ook vanaf twee apparaten tegelijk. Te grote JSON-gegevens worden geweigerd, niet afgekapt.
