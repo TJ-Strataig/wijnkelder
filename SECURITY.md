@@ -137,6 +137,7 @@ Opnieuw gecontroleerd en in orde bevonden: router/autorisatie, WebAuthn-flow, SQ
 - De toegangssleutel (`wkl_…`) staat alleen als SHA-256-hash in `app_links`, werkt uitsluitend op `/api/link/*` en niet als sessie, verloopt na 365 dagen en vervalt bij intrekken, uitschakelen of verwijderen van het lid. Gewone sessies werken niet op `/api/link/*`.
 - De koppel-API geeft geen aankoopprijzen, geschatte waarde, eigen wijnnotities of beheerfuncties. Flessen naar de historie verplaatsen gebeurt alles-of-niets en wordt in het activiteitenlog vastgelegd met `via: Wijnnotities`.
 - Nieuwe proefnotities kunnen niet meer via de wijnkelder-API worden aangemaakt (`POST /api/wines/:id/tastings` geeft 410; een meegestuurde `tasting` bij bijboeken of afboeken geeft 400 zonder wijzigingen).
+- Proefnotities komen alleen binnen via `POST /api/link/tastings/sync` met de koppelsleutel. Elke notitie wordt opgeslagen onder het lid van die sleutel; de route kan alleen notities met `source = 'wijnnotities'` van dat lid toevoegen, wijzigen of verwijderen, en een oude wijnkeldernotitie alleen overnemen als die van hetzelfde lid is. Andermans notities en in de wijnkelder gemaakte notities van anderen blijven onaangeroerd. Alle velden worden ingekort tot vaste lengtes, alleen bekende velden worden bewaard (`details` is een vaste lijst), maximaal 2.000 notities en 4 MB per verzoek. De tekst wordt in de app alleen als tekst getoond (geen HTML). Privé-notities stuurt Wijnnotities niet mee.
 
 ## AI-sleutel
 
