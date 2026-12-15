@@ -16,6 +16,7 @@ import * as blindTastings from './blindTastings.js';
 import * as locations from './locations.js';
 import * as exportData from './export.js';
 import * as links from './links.js';
+import * as tastingSync from './tastingSync.js';
 import * as mcp from './mcp.js';
 import * as news from './news.js';
 
@@ -45,6 +46,7 @@ route('GET',  '/api/link/wines/:id/back-photo', links.linkPhoto, { auth: 'link' 
 route('GET',  '/api/link/wines/:id/bottles', links.linkBottles, { auth: 'link' });
 route('POST', '/api/link/wines/:id/consume', links.linkConsume, { auth: 'link' });
 route('GET',  '/api/link/tastings', links.linkTastings, { auth: 'link' });
+route('POST', '/api/link/tastings/sync', tastingSync.linkSyncTastings, { auth: 'link' }); // notities uit Wijnnotities
 route('POST', '/api/link/revoke', links.linkRevokeSelf, { auth: 'link' });
 
 // --- ingelogd ---

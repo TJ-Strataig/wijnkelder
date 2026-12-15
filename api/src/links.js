@@ -7,12 +7,13 @@
 //    via POST /api/links/token in voor een toegangssleutel.
 // 3. Met die sleutel kan Wijnnotities uitsluitend de routes onder /api/link/ gebruiken: de kelderlijst lezen
 //    (zonder prijzen en locaties), etiketfoto's ophalen, de eigen oude proefnotities exporteren en flessen naar de
-//    historie verplaatsen. De sleutel werkt niet als gewone sessie, is intrekbaar en stopt zodra het lid is
+//    historie verplaatsen, en de eigen proefnotities bij kelderwijnen doorgeven (zie tastingSync.js). De sleutel werkt niet als gewone sessie, is intrekbaar en stopt zodra het lid is
 //    uitgeschakeld of verwijderd. Alleen de SHA-256-hash wordt bewaard.
 import {
   HttpError, json, readJson, uuid, randomToken, sha256Hex, b64url, nowIso, plusIso, str, oneOf, isoDate,
   rateLimit, clientIp, logActivity, BOTTLE_REMOVE_REASONS,
 } from './util.js';
+import { attachTastingsToBottles } from './tastingSync.js';
 
 const CLIENTS = { wijnnotities: { name: 'Wijnnotities', redirectEnv: 'WIJNNOTITIES_REDIRECT' } };
 // Namen in het overzicht; 'claude' is geen OAuth-client (geen authorize/token-stroom), alleen een zelf aangemaakte sleutel.
@@ -282,16 +283,21 @@ export async function linkConsume(req, env, { user, params }) {
   if (res.meta.changes !== ids.length) throw new HttpError(409, 'Een of meer flessen staan niet (meer) in de kelder. Vernieuw de lijst.');
   await env.DB.prepare('UPDATE wines SET updated_at = ? WHERE id = ?').bind(nowIso(), w.id).run();
   await logActivity(env, user.id, 'bottle.removed', 'wine', w.id, { name: w.name, reason, quantity: ids.length, via: 'Wijnnotities' });
+  // Een notitie die Wijnnotities net heeft doorgegeven, komt zo meteen bij de afgeboekte fles in de historie.
+  if (reason === 'consumed') await attachTastingsToBottles(env, w.id).catch((e) => console.error('notitie koppelen aan fles', e));
   const left = (await env.DB.prepare("SELECT COUNT(*) AS n FROM bottles WHERE wine_id = ? AND status = 'in_cellar'").bind(w.id).first()).n;
   return json({ moved: ids.length, bottles_in_cellar: left });
 }
 
-// Eigen proefnotities uit de wijnkelder, om eenmalig over te zetten naar Wijnnotities.
+// Eigen proefnotities uit de wijnkelder, om eenmalig over te zetten naar Wijnnotities. Notities die al uit Wijnnotities
+// komen (source = 'wijnnotities') horen daar niet bij: die zouden anders dubbel terugkomen.
 export async function linkTastings(req, env, { user }) {
   const tastings = (await env.DB.prepare(
-    `SELECT id, wine_id, bottle_id, tasted_at, rating, appearance, nose, palate, finish, notes, occasion, paired_with, would_buy_again, created_at
-     FROM tasting_notes WHERE user_id = ? ORDER BY tasted_at, created_at`
-  ).bind(user.id).all()).results;
+    'SELECT * FROM tasting_notes WHERE user_id = ? ORDER BY tasted_at, created_at'
+  ).bind(user.id).all()).results.filter((t) => !t.source).map((t) => ({
+    id: t.id, wine_id: t.wine_id, bottle_id: t.bottle_id, tasted_at: t.tasted_at, rating: t.rating, appearance: t.appearance, nose: t.nose,
+    palate: t.palate, finish: t.finish, notes: t.notes, occasion: t.occasion, paired_with: t.paired_with, would_buy_again: t.would_buy_again, created_at: t.created_at,
+  }));
   const wineIds = [...new Set(tastings.map((t) => t.wine_id))];
   const wines = [];
   for (let i = 0; i < wineIds.length; i += 50) {
