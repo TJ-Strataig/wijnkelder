@@ -19,9 +19,6 @@ import * as chat from './views/chat.js';
 import * as insights from './views/insights.js';
 import * as manage from './views/manage.js';
 import * as producers from './views/producers.js';
-import * as selections from './views/selections.js';
-import * as evenings from './views/evenings.js';
-import * as blindTastings from './views/blindTastings.js';
 import * as locations from './views/locations.js';
 import * as connect from './views/connect.js';
 import * as overview from './views/overview.js';
@@ -46,9 +43,6 @@ const MENU_GROUPS = [
   { path: '/sommelier', label: 'Sommelier', links: [
     ['/sommelier', 'Chat'], ['/winkel', 'In de winkel'], ['/vanavond', 'Vanavond'], ['/verlanglijst', 'Verlanglijst'],
   ] },
-  { path: '/selecties', label: 'Selecties', links: [['/selecties', 'Selecties']] },
-  { path: '/avonden', label: 'Avondplanning', links: [['/avonden', 'Avonden']] },
-  { path: '/blindproeven', label: 'Blindproeven', links: [['/blindproeven', 'Blindproeven']] },
 ];
 
 const ROUTES = [
@@ -75,12 +69,6 @@ const ROUTES = [
   { pattern: /^\/instellingen$/, view: settings },
   { pattern: /^\/herkomst$/, view: mapView },
   { pattern: /^\/wijnhuizen$/, view: producers },
-  { pattern: /^\/selecties$/, view: selections },
-  { pattern: /^\/selecties\/([^/]+)$/, view: selections },
-  { pattern: /^\/avonden$/, view: evenings },
-  { pattern: /^\/avonden\/([^/]+)$/, view: evenings },
-  { pattern: /^\/blindproeven$/, view: blindTastings },
-  { pattern: /^\/blindproeven\/([^/]+)$/, view: blindTastings },
   { pattern: /^\/koppelen$/, view: connect },
   { pattern: /^\/meer$/, view: { render: renderMore } },
 ];
@@ -161,9 +149,6 @@ function renderMore(main) {
     ['/inzichten', '👅', 'Inzichten', 'Smaakprofielen, prijs-kwaliteit, jaaroverzicht en statistieken'],
     ['/voorraad', '🛒', 'Voorraad', 'Aankooplijst, inventarisatie, cadeaus, herkomst en wijnhuizen'],
     ['/rekken', '🗄️', 'Rekken & vakken', 'Locaties, rekken, vakken en bezetting'],
-    ['/selecties', '🍷', 'Selecties', 'Bewaar lijsten van wijnen voor een diner, thema of proeverij'],
-    ['/avonden', '🌙', 'Avondplanning', 'Plan diners, restaurantbezoeken en wijnselecties'],
-    ['/blindproeven', '🕵️', 'Blindproeven', 'Organiseer een blindproeverij en verzamel anonieme proefnotities'],
     ['/instellingen', '⚙️', 'Instellingen', user?.role === 'admin' ? 'Passkeys, app, export en huishoudbeheer' : 'Passkeys, app en export'],
   ].filter(Boolean);
   main.append(el('h1', { text: 'Meer' }), el('div', { class: 'stack' }, links.map(([p, ico, t, d]) =>

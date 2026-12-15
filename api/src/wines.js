@@ -6,6 +6,7 @@ import {
   WINE_TYPES, BOTTLE_REMOVE_REASONS, signPhotoUrl, verifyPhotoSig, isValidPhotoKey, safeHttpsUrl, logActivity, SECURITY_HEADERS, hasAiConfidence,
 } from './util.js';
 import { validateSlot } from './locations.js';
+import { attachTastingsToBottles, detachTastingsFromBottle, parseDetails, SOURCE as WIJNNOTITIES } from './tastingSync.js';
 
 // Fotosleutel uit invoer: alleen exact formaat, en de foto moet echt bestaan in de opslag.
 async function photoKeyFromBody(env, v) {
@@ -170,7 +171,7 @@ export async function getWine(req, env, { params }) {
   const tastings = (await env.DB.prepare(
     `SELECT t.*, u.name AS user_name FROM tasting_notes t JOIN users u ON u.id = t.user_id WHERE t.wine_id = ? ORDER BY t.tasted_at DESC`
   ).bind(params.id).all()).results;
-  return json({ wine: await decorateWine(env, w), bottles: bottles.map((b) => ({ ...b, gifted: !!b.gifted, location_structured: b.slot_id ? { location_id:b.cellar_location_id, location_name:b.location_name, rack_id:b.rack_id, rack_name:b.rack_name, slot_id:b.slot_id, slot_name:b.slot_name } : null })), tastings: tastings.map((t) => ({ ...t, would_buy_again: t.would_buy_again === null ? null : !!t.would_buy_again })) });
+  return json({ wine: await decorateWine(env, w), bottles: bottles.map((b) => ({ ...b, gifted: !!b.gifted, location_structured: b.slot_id ? { location_id:b.cellar_location_id, location_name:b.location_name, rack_id:b.rack_id, rack_name:b.rack_name, slot_id:b.slot_id, slot_name:b.slot_name } : null })), tastings: tastings.map(publicTasting) });
 }
 
 // Normaliseert een tekst voor vergelijking: kleine letters, geen accenten, geen leestekens, geen dubbele spaties.
@@ -388,6 +389,7 @@ export async function removeBottle(req, env, { user, params, via }) {
   writes.activity(user, 'bottle.removed', 'wine', b.wine_id, { name: b.name, reason, ...(via ? { via } : {}) });
   writes.update('bottles', { status: reason, removed_by: user.id, removed_at: removedAt, removed_reason: reason, removed_note: note }, 'id = ?', [b.id]);
   await writes.commit();
+  if (reason === 'consumed') await attachTastingsToBottles(env, b.wine_id).catch((e) => console.error('notitie koppelen aan fles', e));
   const res = await getWine(req, env, { params: { id: b.wine_id } });
   const last = await maybeLastBottle(env, b.wine_id);
   if (!last) return res;
@@ -399,18 +401,34 @@ export async function restoreBottle(req, env, { user, params, via }) {
   const b = await env.DB.prepare('SELECT * FROM bottles WHERE id = ?').bind(params.bottleId).first();
   if (!b) throw new HttpError(404, 'Fles niet gevonden.');
   await env.DB.prepare("UPDATE bottles SET status = 'in_cellar', removed_by = NULL, removed_at = NULL, removed_reason = NULL, removed_note = NULL WHERE id = ?").bind(b.id).run();
+  await detachTastingsFromBottle(env, b.id);
   await logActivity(env, user.id, 'bottle.restored', 'wine', b.wine_id, via ? { via } : undefined);
   return getWine(req, env, { params: { id: b.wine_id } });
 }
 
 // ---- proefnotities ---------------------------------------------------------
-// Nieuwe proefnotities maak je in Wijnnotities (zie links.js). Bestaande notities blijven leesbaar en verwijderbaar;
-// ze voeden nog steeds de inzichten, de Sommelier en de historie.
+// Nieuwe proefnotities maak je in Wijnnotities. Notities bij kelderwijnen komen via de koppeling ook hier binnen
+// (source = 'wijnnotities', zie tastingSync.js); die wijzig of verwijder je in Wijnnotities. Oudere notities die in de
+// wijnkelder zijn gemaakt blijven leesbaar en verwijderbaar. Alle notities voeden de historie, de inzichten
+// (smaakprofiel), de Sommelier en de Claude-connector.
+
+/** Notitie voor de app: details als object, would_buy_again als boolean, interne velden weg. */
+export function publicTasting(t) {
+  const { external_id, external_updated_at, ...rest } = t;
+  return { ...rest, source: t.source || null, details: parseDetails(t.details), would_buy_again: t.would_buy_again === null || t.would_buy_again === undefined ? null : !!t.would_buy_again };
+}
 
 export async function deleteTasting(req, env, { user, params }) {
   const t = await env.DB.prepare('SELECT * FROM tasting_notes WHERE id = ?').bind(params.tastingId).first();
   if (!t) throw new HttpError(404, 'Proefnotitie niet gevonden.');
   if (t.user_id !== user.id && user.role !== 'admin') throw new HttpError(403, 'Je kunt alleen je eigen notities verwijderen.');
+  if (t.source === WIJNNOTITIES) {
+    // Zolang de maker met Wijnnotities is gekoppeld, zou de notitie bij de volgende ronde terugkomen: verwijder hem daar.
+    const linked = await env.DB.prepare(
+      "SELECT 1 FROM app_links WHERE user_id = ? AND client = 'wijnnotities' AND revoked_at IS NULL AND expires_at > ? LIMIT 1"
+    ).bind(t.user_id, nowIso()).first();
+    if (linked) throw new HttpError(409, 'Deze proefnotitie komt uit Wijnnotities. Wijzig of verwijder hem daar; de wijnkelder volgt vanzelf.');
+  }
   await env.DB.prepare('DELETE FROM tasting_notes WHERE id = ?').bind(t.id).run();
   return json({ ok: true });
 }
@@ -421,7 +439,7 @@ export async function listTastings(req, env) {
      FROM tasting_notes t JOIN users u ON u.id = t.user_id JOIN wines w ON w.id = t.wine_id
      ORDER BY t.tasted_at DESC, t.created_at DESC LIMIT 500`
   ).all()).results;
-  return json({ tastings: rows });
+  return json({ tastings: rows.map(publicTasting) });
 }
 
 // ---- historie --------------------------------------------------------------
@@ -432,14 +450,21 @@ export async function history(req, env) {
             b.added_at, b.removed_at, b.removed_reason, b.removed_note,
             w.name, w.producer, w.country, w.region, w.type, w.vintage, w.label_image_key,
             ua.name AS added_by_name, ur.name AS removed_by_name,
-            (SELECT rating FROM tasting_notes t WHERE t.bottle_id = b.id ORDER BY created_at DESC LIMIT 1) AS rating
+            (SELECT ROUND(AVG(rating)) FROM tasting_notes t WHERE t.bottle_id = b.id) AS rating
      FROM bottles b JOIN wines w ON w.id = b.wine_id
      LEFT JOIN users ua ON ua.id = b.added_by LEFT JOIN users ur ON ur.id = b.removed_by
      WHERE b.status != 'in_cellar' ORDER BY b.removed_at DESC, b.added_at DESC LIMIT 2000`
   ).all()).results;
+  // Proefnotities bij de flessen (ook die uit Wijnnotities): per fles, oudste eerst.
+  const notes = new Map();
+  for (const t of (await env.DB.prepare(
+    `SELECT t.*, u.name AS user_name FROM tasting_notes t JOIN users u ON u.id = t.user_id WHERE t.bottle_id IS NOT NULL ORDER BY t.tasted_at, t.created_at`
+  ).all()).results) {
+    (notes.get(t.bottle_id) || notes.set(t.bottle_id, []).get(t.bottle_id)).push(publicTasting(t));
+  }
   const out = [];
   for (const b of bottles) {
-    out.push({ ...b, gifted: !!b.gifted, label_image_url: b.label_image_key ? await signPhotoUrl(env, b.label_image_key) : null, label_image_key: undefined });
+    out.push({ ...b, gifted: !!b.gifted, tastings: notes.get(b.id) || [], label_image_url: b.label_image_key ? await signPhotoUrl(env, b.label_image_key) : null, label_image_key: undefined });
   }
   const activity = (await env.DB.prepare(
     'SELECT a.id, a.action, a.entity, a.entity_id, a.details, a.at, u.name AS user_name FROM activity a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.at DESC LIMIT 200'

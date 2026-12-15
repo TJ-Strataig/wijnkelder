@@ -177,9 +177,15 @@ CREATE TABLE IF NOT EXISTS tasting_notes (
   occasion         TEXT,
   paired_with      TEXT,
   would_buy_again  INTEGER,
-  created_at       TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at       TEXT NOT NULL DEFAULT (datetime('now')),
+  source              TEXT,              -- NULL = wijnkelder, 'wijnnotities' = bijgehouden vanuit Wijnnotities (migratie 0015)
+  external_id         TEXT,              -- id van de notitie in Wijnnotities
+  external_updated_at INTEGER,           -- laatste wijziging in Wijnnotities (ms)
+  details             TEXT               -- JSON: aroma's, structuur, oordeel, samen met
 );
 CREATE INDEX IF NOT EXISTS idx_tastings_wine ON tasting_notes(wine_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tastings_external ON tasting_notes(user_id, external_id) WHERE external_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_tastings_bottle ON tasting_notes(bottle_id);
 
 CREATE TABLE IF NOT EXISTS wishlist (
   id          TEXT PRIMARY KEY,

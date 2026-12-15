@@ -1,6 +1,7 @@
 // Inzichten: smaakprofiel per persoon, prijs-kwaliteit, jaaroverzicht, voorraaddoelen, inventarisatie, cadeaus, streepjescodes, kaartlaag "gedronken".
 import { HttpError, json, readJson, uuid, nowIso, str, num, oneOf, bool, WINE_TYPES, logActivity, quantity } from './util.js';
 import { mutation } from './mutation.js';
+import { parseDetails } from './tastingSync.js';
 
 const parse = (v, fb) => { try { return v ? JSON.parse(v) : fb; } catch { return fb; } };
 const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
@@ -85,20 +86,30 @@ export async function valueOverview(req, env) {
 
 // ---- Smaakprofiel per persoon -----------------------------------------------
 // Voor elk huishoudlid: gemiddelde score per type, druif, land en streek, sterke voorkeuren en verschillen tussen personen.
+// Notities uit Wijnnotities tellen mee; hun waarnemingen (aroma's, zuur, tannine, body, zoet, hout) geven daarnaast
+// een profiel van wat je proeft in de wijnen die je hoog of laag waardeert.
 export async function tasteProfiles(req, env) {
   const rows = (await env.DB.prepare(
-    `SELECT t.user_id, u.name AS user_name, t.rating, t.tasted_at, t.would_buy_again,
+    `SELECT t.*, u.name AS user_name,
             w.id AS wine_id, w.name, w.producer, w.vintage, w.type, w.grapes, w.country, w.region, w.body, w.sweetness
      FROM tasting_notes t JOIN users u ON u.id = t.user_id JOIN wines w ON w.id = t.wine_id WHERE t.rating IS NOT NULL`
-  ).all()).results;
+  ).all()).results.map((r) => ({ ...r, details: parseDetails(r.details) }));
   const users = (await env.DB.prepare('SELECT id, name FROM users WHERE disabled = 0 ORDER BY created_at').all()).results;
 
   function profile(list) {
-    const dims = { type: {}, grape: {}, country: {}, region: {}, body: {}, sweetness: {} };
+    const dims = { type: {}, grape: {}, country: {}, region: {}, body: {}, sweetness: {}, aroma: {}, acidity: {}, tannin: {}, bodyNoted: {}, sweetNoted: {}, oak: {} };
     const push = (dim, key, r) => { if (!key) return; (dims[dim][key] ||= []).push(r); };
+    let observed = 0;
     for (const r of list) {
       push('type', r.type, r.rating); push('country', r.country, r.rating); push('region', r.region, r.rating); push('body', r.body, r.rating); push('sweetness', r.sweetness, r.rating);
       for (const g of parse(r.grapes, [])) push('grape', g, r.rating);
+      const d = r.details;
+      if (!d) continue;
+      observed++;
+      const aromas = new Set([...(d.nose_aromas || []), ...(d.palate_aromas || [])].map((a) => String(a).trim().toLowerCase()).filter(Boolean));
+      for (const a of aromas) push('aroma', a, r.rating);
+      push('acidity', d.acidity_level, r.rating); push('tannin', d.tannin_level, r.rating); push('bodyNoted', d.body_level, r.rating);
+      push('sweetNoted', d.sweetness_level, r.rating); push('oak', d.oak, r.rating);
     }
     const summarize = (obj) => Object.entries(obj).map(([label, ratings]) => ({ label, avg: round1(avg(ratings)), n: ratings.length })).filter((x) => x.n >= 1).sort((a, b) => b.avg - a.avg || b.n - a.n);
     const all = list.map((r) => r.rating);
@@ -107,6 +118,13 @@ export async function tasteProfiles(req, env) {
       byType: summarize(dims.type), byGrape: summarize(dims.grape).slice(0, 15), byCountry: summarize(dims.country).slice(0, 12), byRegion: summarize(dims.region).slice(0, 12), byBody: summarize(dims.body), bySweetness: summarize(dims.sweetness),
       top: [...list].sort((a, b) => b.rating - a.rating).slice(0, 5).map((r) => ({ wine_id: r.wine_id, name: r.name, producer: r.producer, vintage: r.vintage, type: r.type, rating: r.rating })),
       buyAgainRate: list.filter((r) => r.would_buy_again !== null).length ? round1(100 * list.filter((r) => r.would_buy_again === 1).length / list.filter((r) => r.would_buy_again !== null).length) : null,
+      // Uit de proefnotities zelf (Wijnnotities): wat je proeft en hoe je dat waardeert.
+      observed,
+      byAroma: summarize(dims.aroma).sort((a, b) => b.n - a.n || b.avg - a.avg).slice(0, 12),
+      byStructure: {
+        acidity: summarize(dims.acidity), tannin: summarize(dims.tannin), body: summarize(dims.bodyNoted),
+        sweetness: summarize(dims.sweetNoted), oak: summarize(dims.oak),
+      },
     };
   }
   const perUser = users.map((u) => ({ user: { id: u.id, name: u.name }, ...profile(rows.filter((r) => r.user_id === u.id)) }));

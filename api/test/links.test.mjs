@@ -205,3 +205,175 @@ test('export van oude proefnotities: alleen die van het gekoppelde lid', async (
   assert.equal(r.json.tastings[0].would_buy_again, true);
   assert.equal(r.json.wines.length, 1); assert.equal(r.json.wines[0].name, 'Reserva');
 });
+
+// ---- proefnotities uit Wijnnotities -------------------------------------------------------------------------
+
+const wnNote = (id, wineId, extra = {}) => ({
+  id, cellar_wine_id: wineId, tasted_on: '2026-12-01', rating: 4.5, created_at: Date.parse('2026-12-01T20:00:00Z'), updated_at: 1,
+  clarity: 'helder', color_hue: 'robijnrood', nose_aromas: ['Kers', 'vanille'], palate_aromas: ['kers', 'tabak'],
+  acidity_level: 'hoog', tannin_level: 'gemiddeld', body_level: 'vol', oak: 'lichte houttonen', finish_level: 'lang', quality: 'goed',
+  palate_note: 'Sappig', text: 'Heerlijk bij het stoofvlees', food_pairing: 'Stoofvlees', buy_again: true, together: ['Angela'], ...extra,
+});
+const sync = (env, token, tastings) => linkCall(env, '/api/link/tastings/sync', token, { method: 'POST', body: { tastings } });
+
+test('proefnotities uit Wijnnotities: toevoegen, bijwerken, overslaan, verwijderen', async () => {
+  const env = setupEnv();
+  const tije = await seedUser(env, { name: 'Tije' });
+  const angela = await seedUser(env, { name: 'Angela', role: 'member' });
+  const muga = await seedWine(env, tije, { name: 'Reserva', producer: 'Muga', type: 'rood', quantity: 2 });
+  const { token } = await link(env, tije);
+
+  let r = await sync(env, token, [wnNote('n1', muga.wine.id), wnNote('n2', 'bestaat-niet'), { id: 'x y', cellar_wine_id: muga.wine.id }]);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual({ ...r.json, linked_to_bottle: undefined }, { received: 2, added: 1, updated: 0, unchanged: 0, removed: 0, missing_wine: 1, invalid: 1, linked_to_bottle: undefined });
+  const row = env.DB.raw.prepare('SELECT * FROM tasting_notes WHERE external_id = ?').get('n1');
+  assert.equal(row.user_id, tije.id); assert.equal(row.source, 'wijnnotities'); assert.equal(row.rating, 90); assert.equal(row.tasted_at, '2026-12-01');
+  assert.equal(row.would_buy_again, 1); assert.equal(row.paired_with, 'Stoofvlees'); assert.equal(row.finish, 'lang');
+  assert.match(row.palate, /zuur hoog, tannine gemiddeld, body vol/); assert.match(row.palate, /Aroma's: kers, tabak/); assert.match(row.palate, /Sappig/);
+  assert.match(row.notes, /Heerlijk bij het stoofvlees/); assert.match(row.notes, /Oordeel: goed\./);
+  const details = JSON.parse(row.details);
+  assert.deepEqual(details.together, ['Angela']); assert.deepEqual(details.nose_aromas, ['Kers', 'vanille']);
+
+  // Ongewijzigd (zelfde updated_at) → niets geschreven.
+  r = await sync(env, token, [wnNote('n1', muga.wine.id, { rating: 1 })]);
+  assert.equal(r.json.unchanged, 1); assert.equal(env.DB.raw.prepare('SELECT rating FROM tasting_notes WHERE external_id = ?').get('n1').rating, 90);
+  // Gewijzigd → bijgewerkt, geen dubbele rij.
+  r = await sync(env, token, [wnNote('n1', muga.wine.id, { rating: 3, updated_at: 2 })]);
+  assert.equal(r.json.updated, 1);
+  assert.deepEqual(env.DB.raw.prepare('SELECT rating FROM tasting_notes WHERE source = ?').all('wijnnotities').map((x) => x.rating), [60]);
+  // Ongeldige score → geen score (geen fout).
+  r = await sync(env, token, [wnNote('n1', muga.wine.id, { rating: 9, updated_at: 3 })]);
+  assert.equal(env.DB.raw.prepare('SELECT rating FROM tasting_notes WHERE external_id = ?').get('n1').rating, null);
+
+  // Een notitie van Angela (in de wijnkelder gemaakt) blijft altijd staan; Tije's sleutel raakt alleen Tije's notities.
+  env.DB.raw.prepare('INSERT INTO tasting_notes (id, wine_id, user_id, tasted_at, rating) VALUES (?, ?, ?, ?, ?)').run('ang-1', muga.wine.id, angela.id, '2026-01-01', 88);
+  r = await sync(env, token, []);
+  assert.equal(r.json.removed, 1);
+  assert.deepEqual(env.DB.raw.prepare('SELECT id FROM tasting_notes').all().map((x) => x.id), ['ang-1']);
+
+  // In de wijnkelder niet te verwijderen (dat gaat via Wijnnotities); oude notities wel.
+  await sync(env, token, [wnNote('n3', muga.wine.id)]);
+  const n3 = env.DB.raw.prepare('SELECT id FROM tasting_notes WHERE external_id = ?').get('n3').id;
+  assert.equal((await call(worker, env, `/api/wines/${muga.wine.id}/tastings/${n3}`, { method: 'DELETE', token: tije.token })).status, 409);
+  // De wijnpagina toont de notitie met bron en details.
+  const page = await call(worker, env, `/api/wines/${muga.wine.id}`, { token: angela.token });
+  const shown = page.json.tastings.find((t) => t.id === n3);
+  assert.equal(shown.source, 'wijnnotities'); assert.deepEqual(shown.details.together, ['Angela']); assert.equal(shown.external_id, undefined);
+  // Zonder koppelsleutel of met een sessie: geen toegang.
+  assert.equal((await call(worker, env, '/api/link/tastings/sync', { method: 'POST', origin: null, body: { tastings: [] } })).status, 401);
+  assert.equal((await call(worker, env, '/api/link/tastings/sync', { method: 'POST', token: tije.token, body: { tastings: [] } })).status, 401);
+  assert.equal((await sync(env, token, 'geen lijst')).status, 400);
+  // Ontkoppeld → de notitie kan niet meer terugkomen en mag in de wijnkelder worden verwijderd.
+  assert.equal((await linkCall(env, '/api/link/revoke', token, { method: 'POST' })).status, 200);
+  assert.equal((await call(worker, env, `/api/wines/${muga.wine.id}/tastings/${n3}`, { method: 'DELETE', token: tije.token })).status, 200);
+});
+
+test('proefnotities uit Wijnnotities: bij de gedronken fles in de historie, samen gedronken = één fles', async () => {
+  const env = setupEnv();
+  const tije = await seedUser(env, { name: 'Tije' });
+  const angela = await seedUser(env, { name: 'Angela', role: 'member' });
+  const muga = await seedWine(env, tije, { name: 'Reserva', producer: 'Muga', type: 'rood', quantity: 3 });
+  const tLink = (await link(env, tije)).token;
+  const aLink = (await link(env, angela)).token;
+  const ids = (await linkCall(env, `/api/link/wines/${muga.wine.id}/bottles`, tLink)).json.bottles.map((b) => b.id);
+
+  // Eerst de notitie (zoals in Wijnnotities), daarna de fles afboeken → notitie komt bij die fles.
+  await sync(env, tLink, [wnNote('t1', muga.wine.id, { tasted_on: '2026-12-01' })]);
+  assert.equal(env.DB.raw.prepare('SELECT bottle_id FROM tasting_notes WHERE external_id = ?').get('t1').bottle_id, null);
+  await linkCall(env, `/api/link/wines/${muga.wine.id}/consume`, tLink, { method: 'POST', body: { bottle_ids: [ids[0]], date: '2026-12-02' } });
+  assert.equal(env.DB.raw.prepare('SELECT bottle_id FROM tasting_notes WHERE external_id = ?').get('t1').bottle_id, ids[0]);
+  // Angela schreef bij dezelfde avond ook een notitie → dezelfde fles, ook al is er nog een fles afgeboekt op die dag.
+  await call(worker, env, `/api/wines/${muga.wine.id}/bottles/${ids[1]}/remove`, { method: 'POST', token: tije.token, body: { reason: 'consumed', date: '2026-12-01' } });
+  await sync(env, aLink, [wnNote('a1', muga.wine.id, { tasted_on: '2026-12-02', together: ['Tije'] })]);
+  const a1 = env.DB.raw.prepare('SELECT user_id, bottle_id FROM tasting_notes WHERE external_id = ?').get('a1');
+  assert.equal(a1.user_id, angela.id);
+  assert.equal(a1.bottle_id, ids[0]); // zelfde fles als Tije (samen gedronken)
+  // Te ver van de proefdatum → geen fles.
+  await sync(env, tLink, [wnNote('t1', muga.wine.id, { tasted_on: '2026-12-01' }), wnNote('t2', muga.wine.id, { tasted_on: '2026-06-01' })]);
+  assert.equal(env.DB.raw.prepare('SELECT bottle_id FROM tasting_notes WHERE external_id = ?').get('t2').bottle_id, null);
+
+  const hist = await call(worker, env, '/api/history', { token: angela.token });
+  const b0 = hist.json.bottles.find((b) => b.id === ids[0]);
+  assert.equal(b0.tastings[0].user_name, 'Tije'); assert.equal(b0.tastings[0].rating, 90); assert.equal(b0.rating, 90);
+  assert.ok(hist.json.activity.some((a) => a.action === 'tasting.added' && a.details?.via === 'Wijnnotities'));
+
+  // Fles terug in de kelder → notitie los van de fles; opnieuw afboeken → weer gekoppeld.
+  await call(worker, env, `/api/wines/${muga.wine.id}/bottles/${ids[0]}/restore`, { method: 'POST', token: tije.token, body: {} });
+  assert.equal(env.DB.raw.prepare('SELECT bottle_id FROM tasting_notes WHERE external_id = ?').get('t1').bottle_id, null);
+  await call(worker, env, `/api/wines/${muga.wine.id}/bottles/${ids[0]}/remove`, { method: 'POST', token: tije.token, body: { reason: 'consumed', date: '2026-12-01' } });
+  assert.equal(env.DB.raw.prepare('SELECT bottle_id FROM tasting_notes WHERE external_id = ?').get('t1').bottle_id, ids[0]);
+});
+
+test('proefnotities uit Wijnnotities: overgezette oude notitie wordt overgenomen, niet verdubbeld; export laat ze weg', async () => {
+  const env = setupEnv();
+  const tije = await seedUser(env, { name: 'Tije' });
+  const angela = await seedUser(env, { name: 'Angela', role: 'member' });
+  const w = await seedWine(env, tije, { name: 'Reserva', producer: 'Muga', type: 'rood', quantity: 1 });
+  env.DB.raw.prepare('INSERT INTO tasting_notes (id, wine_id, user_id, tasted_at, rating) VALUES (?, ?, ?, ?, ?)').run('oud-1', w.wine.id, tije.id, '2025-01-01', 84);
+  env.DB.raw.prepare('INSERT INTO tasting_notes (id, wine_id, user_id, tasted_at, rating) VALUES (?, ?, ?, ?, ?)').run('oud-ang', w.wine.id, angela.id, '2025-01-01', 80);
+  const { token } = await link(env, tije);
+  // Iemand anders z'n oude notitie kan niet worden overgenomen.
+  await sync(env, token, [wnNote('x1', w.wine.id, { cellar_tasting_id: 'oud-ang' }), wnNote('n-oud', w.wine.id, { cellar_tasting_id: 'oud-1', rating: 4 })]);
+  assert.equal(env.DB.raw.prepare('SELECT COUNT(*) AS n FROM tasting_notes').get().n, 3);
+  const taken = env.DB.raw.prepare('SELECT source, external_id, rating FROM tasting_notes WHERE id = ?').get('oud-1');
+  assert.deepEqual({ ...taken }, { source: 'wijnnotities', external_id: 'n-oud', rating: 80 });
+  assert.equal(env.DB.raw.prepare('SELECT source FROM tasting_notes WHERE id = ?').get('oud-ang').source, null);
+  // De export naar Wijnnotities bevat geen notities die uit Wijnnotities komen (anders kwamen ze dubbel terug).
+  const r = await linkCall(env, '/api/link/tastings', token);
+  assert.deepEqual(r.json.tastings.map((t) => t.id), []);
+});
+
+test('smaakprofiel: waarnemingen uit Wijnnotities (aroma\'s, zuur, tannine, body)', async () => {
+  const env = setupEnv();
+  const tije = await seedUser(env, { name: 'Tije' });
+  const a = await seedWine(env, tije, { name: 'A', type: 'rood', quantity: 1 });
+  const b = await seedWine(env, tije, { name: 'B', type: 'rood', quantity: 1 });
+  const { token } = await link(env, tije);
+  await sync(env, token, [
+    wnNote('p1', a.wine.id, { rating: 4.5 }),
+    wnNote('p2', b.wine.id, { rating: 2.5, nose_aromas: ['Kers'], palate_aromas: [], acidity_level: 'laag', tannin_level: 'hoog' }),
+  ]);
+  const taste = (await call(worker, env, '/api/insights/taste', { token: tije.token })).json;
+  const p = taste.perUser.find((x) => x.user.name === 'Tije');
+  assert.equal(p.tastings, 2); assert.equal(p.observed, 2);
+  assert.deepEqual(p.byAroma[0], { label: 'kers', avg: 70, n: 2 });
+  assert.deepEqual(p.byStructure.acidity.map((x) => [x.label, x.avg]), [['hoog', 90], ['laag', 50]]);
+  assert.deepEqual(p.byStructure.tannin.map((x) => x.label), ['gemiddeld', 'hoog']);
+});
+
+test('proefnotities uit Wijnnotities: ook een grote eerste ronde blijft onder 50 databasevragen (gratis D1)', async () => {
+  const env = setupEnv();
+  const tije = await seedUser(env, { name: 'Tije' });
+  const { token } = await link(env, tije);
+  const wineIds = [];
+  for (let i = 0; i < 150; i++) {
+    const id = crypto.randomUUID();
+    env.DB.raw.prepare('INSERT INTO wines (id, name, type) VALUES (?, ?, ?)').run(id, `Wijn ${i}`, 'rood');
+    env.DB.raw.prepare("INSERT INTO bottles (id, wine_id, status, removed_at, added_by) VALUES (?, ?, 'consumed', '2026-12-01', ?)").run(crypto.randomUUID(), id, tije.id);
+    wineIds.push(id);
+  }
+  const notes = [];
+  for (let i = 0; i < 300; i++) {
+    const old = `oud-${i}`;
+    if (i < 200) env.DB.raw.prepare('INSERT INTO tasting_notes (id, wine_id, user_id, tasted_at, rating) VALUES (?, ?, ?, ?, ?)').run(old, wineIds[i % 150], tije.id, '2026-12-01', 80);
+    notes.push(wnNote(`n-${i}`, wineIds[i % 150], { cellar_tasting_id: i < 200 ? old : undefined }));
+  }
+  // Tel losse queries zoals D1 ze telt: elke all/first/run is er één, een batch telt als één.
+  let queries = 0;
+  const { prepare, batch } = env.DB;
+  env.DB.prepare = (sql) => {
+    const s = prepare(sql);
+    const bind = s.bind;
+    const wrapCalls = (o) => { for (const k of ['all', 'first', 'run']) { const f = o[k]; o[k] = (...a) => { if (!o._inBatch) queries++; return f(...a); }; } return o; };
+    s.bind = (...a) => wrapCalls(bind(...a));
+    return wrapCalls(s);
+  };
+  env.DB.batch = async (stmts) => { queries++; for (const st of stmts) st._inBatch = true; return batch(stmts); };
+  const r = await sync(env, token, notes);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.added, 100); assert.equal(r.json.updated, 200);
+  assert.ok(queries < 50, `te veel databasevragen: ${queries}`);
+  // Eén fles per wijn en per persoon één notitie per fles: 150 van de 300 notities krijgen een fles.
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM tasting_notes WHERE source = 'wijnnotities' AND bottle_id IS NOT NULL").get().n, 150);
+  console.log(`databasevragen: ${queries}`);
+});

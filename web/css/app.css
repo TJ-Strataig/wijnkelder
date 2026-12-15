@@ -329,6 +329,15 @@ legend { font-family: var(--font-serif); font-weight: 600; color: var(--bordeaux
 .history-item { display: grid; grid-template-columns: 48px 1fr auto; gap: 0.7rem; align-items: center; padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
 .history-item img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; }
 .history-item .ph { width: 48px; height: 48px; border-radius: 8px; display: grid; place-items: center; font-size: 1.3rem; }
+.bottle-notes { grid-column: 2 / -1; display: grid; gap: 0.25rem; min-width: 0; }
+@media (max-width: 640px) { .bottle-notes { grid-column: 1 / -1; } }
+.bottle-note { display: block; width: 100%; text-align: left; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.55rem; font: inherit; font-size: 0.85rem; color: inherit; cursor: pointer; min-height: 36px; }
+.bottle-note:hover { border-color: var(--gold); }
+.bottle-notes .note { margin: 0; }
+.badge.note-source { margin-left: 0.4rem; font-size: 0.7rem; vertical-align: middle; }
+.note-text { white-space: pre-line; }
+.taste-observed { margin-top: 0.8rem; padding-top: 0.6rem; border-top: 1px solid var(--line); }
+.taste-observed h4 { font-size: 0.9rem; margin: 0.6rem 0 0.3rem; }
 code { background: var(--paper); padding: 0.1rem 0.35rem; border-radius: 6px; font-size: 0.85em; overflow-wrap: anywhere; }
 .tabs { display: flex; gap: 0.3rem; border-bottom: 1px solid var(--line); margin-bottom: 1rem; overflow-x: auto; }
 .tabs button, .section-menu a { background: none; border: 0; border-bottom: 3px solid transparent; padding: 0.6rem 0.9rem; font: inherit; color: var(--muted); cursor: pointer; white-space: nowrap; }
