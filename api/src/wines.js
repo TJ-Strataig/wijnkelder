@@ -259,6 +259,56 @@ export async function createWine(req, env, { user, writes = mutation(env), compl
   const data = await res.json(); return json({ ...data, producer_adjusted: { from: producerAdjusted, to: f.producer } });
 }
 
+// Veel wijnen tegelijk (Claude-connector): dezelfde controles als createWine/addBottles, maar met één keer de bestaande
+// wijnen en producenten laden en één transactie voor alles. Zo blijft één aanroep ruim onder de 50 D1-queries per
+// verzoek van het gratis Cloudflare-plan. items: [{ ...wijnvelden, quantity, bottle, needs_check }].
+// onDuplicate: 'merge' = flessen bijboeken op de bestaande wijn, 'skip' = overslaan.
+export async function createWinesBulk(env, user, items, { onDuplicate = 'merge', via = null } = {}) {
+  if (items.some((i) => i.needs_check === true)) await requireNeedsCheck(env);
+  const withConfidence = await hasAiConfidence(env);
+  const { producerMatcher } = await import('./producers.js');
+  const matchProducer = await producerMatcher(env);
+  const existing = (await env.DB.prepare(
+    `SELECT w.id, w.name, w.producer, w.vintage, w.type, w.grapes, w.volume_ml FROM wines w LIMIT 5000`
+  ).all()).results;
+  const writes = mutation(env);
+  const results = [];
+  let bottlesTotal = 0;
+  for (const [index, body] of items.entries()) {
+    try {
+      const f = wineFields(body);
+      let adjustedFrom = null;
+      if (f.producer) { const c = matchProducer(f.producer); if (c.canonical && c.canonical !== f.producer) { adjustedFrom = f.producer; f.producer = c.canonical; } }
+      const qty = quantity(body.quantity) ?? 1;
+      const bf = await bottleFields(env, { ...(body.bottle || {}), slot_id: undefined });
+      const needsCheck = body.needs_check === true;
+      const dup = existing.find((r) => sameWine(r, { ...f, grapes: parseJsonField(f.grapes, []) }));
+      if (dup && onDuplicate === 'skip') { results.push({ index, status: 'skipped', wine_id: dup.id, name: f.name, producer: f.producer, vintage: f.vintage }); continue; }
+      if (dup) {
+        if (qty < 1) { results.push({ index, status: 'skipped', wine_id: dup.id, name: f.name, producer: f.producer, vintage: f.vintage }); continue; }
+        insertBottles(writes, user, dup.id, qty, bf, null);
+        writes.update('wines', { updated_at: nowIso(), ...(needsCheck ? { needs_check: 1 } : {}) }, 'id = ?', [dup.id]);
+        writes.activity(user, 'bottles.added', 'wine', dup.id, { name: dup.name, quantity: qty, ...(needsCheck ? { needs_check: true } : {}), ...(via ? { via } : {}) });
+        results.push({ index, status: 'merged', wine_id: dup.id, name: dup.name, producer: dup.producer, vintage: dup.vintage, quantity: qty });
+      } else {
+        const id = uuid();
+        const conf = num(body.ai_confidence, { min: 0, max: 1, name: 'AI-zekerheid' });
+        writes.insert('wines', { id, ...f, label_image_key: null, back_image_key: null, created_by: user.id, ...(needsCheck ? { needs_check: 1 } : {}), ...(conf !== null && withConfidence ? { ai_confidence: conf } : {}) });
+        insertBottles(writes, user, id, qty, bf, null);
+        writes.activity(user, 'wine.created', 'wine', id, { name: f.name, quantity: qty, producer_adjusted_from: adjustedFrom, ...(needsCheck ? { needs_check: true } : {}), ...(via ? { via } : {}) });
+        existing.push({ id, name: f.name, producer: f.producer, vintage: f.vintage, type: f.type, grapes: f.grapes, volume_ml: f.volume_ml });
+        results.push({ index, status: 'created', wine_id: id, name: f.name, producer: f.producer, vintage: f.vintage, quantity: qty, ...(adjustedFrom ? { producer_adjusted_from: adjustedFrom } : {}) });
+      }
+      bottlesTotal += qty;
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      results.push({ index, status: 'error', name: typeof body.name === 'string' ? body.name.slice(0, 200) : null, error: e.message });
+    }
+  }
+  if (results.some((r) => r.status === 'created' || r.status === 'merged')) await writes.commit();
+  return { results, bottles: bottlesTotal };
+}
+
 // Gegevens voor flessen die direct naar de historie gaan (bijv. gedronken in een restaurant of meteen na aankoop).
 // { reason, date, place, occasion, note }. Proefnotities maak je in Wijnnotities, niet meer hier.
 export const TASTING_MOVED = 'Proefnotities maak je voortaan in Wijnnotities. Haal het vinkje voor de proefnotitie weg en probeer opnieuw.';
