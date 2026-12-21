@@ -1,9 +1,10 @@
 // Wijnen, flessen, proefnotities, historie, verlanglijst, statistieken, export en foto's.
 import { maybeLastBottle } from './sommelier.js';
 import { mutation } from './mutation.js';
+import { gdb } from './tenant.js';
 import {
   HttpError, json, noContent, readJson, uuid, nowIso, str, num, bool, strArray, oneOf, isoDate, quantity,
-  WINE_TYPES, BOTTLE_REMOVE_REASONS, signPhotoUrl, verifyPhotoSig, isValidPhotoKey, safeHttpsUrl, logActivity, SECURITY_HEADERS, hasAiConfidence,
+  WINE_TYPES, BOTTLE_REMOVE_REASONS, signPhotoUrl, verifyPhotoSig, isValidPhotoKey, photoMeta, getOwnPhoto, safeHttpsUrl, logActivity, SECURITY_HEADERS, hasAiConfidence,
 } from './util.js';
 import { validateSlot } from './locations.js';
 import { attachTastingsToBottles, detachTastingsFromBottle, parseDetails, SOURCE as WIJNNOTITIES } from './tastingSync.js';
@@ -13,7 +14,7 @@ async function photoKeyFromBody(env, v) {
   if (v === undefined) return undefined;
   if (v === null || v === '') return null;
   if (!isValidPhotoKey(v)) throw new HttpError(400, 'Ongeldige fotoverwijzing.');
-  if (!(await env.FOTOS.get(v))) throw new HttpError(400, 'Foto niet gevonden. Upload de foto opnieuw.');
+  if (!(await getOwnPhoto(env, v))) throw new HttpError(400, 'Foto niet gevonden. Upload de foto opnieuw.');
   return v;
 }
 
@@ -424,7 +425,7 @@ export async function deleteTasting(req, env, { user, params }) {
   if (t.user_id !== user.id && user.role !== 'admin') throw new HttpError(403, 'Je kunt alleen je eigen notities verwijderen.');
   if (t.source === WIJNNOTITIES) {
     // Zolang de maker met Wijnnotities is gekoppeld, zou de notitie bij de volgende ronde terugkomen: verwijder hem daar.
-    const linked = await env.DB.prepare(
+    const linked = await gdb(env).prepare(
       "SELECT 1 FROM app_links WHERE user_id = ? AND client = 'wijnnotities' AND revoked_at IS NULL AND expires_at > ? LIMIT 1"
     ).bind(t.user_id, nowIso()).first();
     if (linked) throw new HttpError(409, 'Deze proefnotitie komt uit Wijnnotities. Wijzig of verwijder hem daar; de wijnkelder volgt vanzelf.');
@@ -535,7 +536,7 @@ export async function exportAll(req, env) {
     tasting_notes: await q('SELECT * FROM tasting_notes'),
     wishlist: await q('SELECT * FROM wishlist'),
     producers: await q('SELECT * FROM producers'),
-    users: await q('SELECT id, name, role FROM users'),
+    users: await q('SELECT id, name, role FROM users WHERE household_id IS NULL'),
   };
   return json(data);
 }
@@ -571,7 +572,7 @@ export async function uploadPhoto(req, env, { user }) {
   if (buf.byteLength < 100) throw new HttpError(400, 'Lege foto.');
   const ext = ct === 'image/png' ? 'png' : ct === 'image/webp' ? 'webp' : ct.startsWith('image/hei') ? 'heic' : 'jpg';
   const key = `labels/${uuid()}.${ext}`;
-  await env.FOTOS.put(key, buf, { httpMetadata: { contentType: ct }, customMetadata: { uploadedBy: user.id } });
+  await env.FOTOS.put(key, buf, { httpMetadata: { contentType: ct }, customMetadata: photoMeta(env, user) });
   return json({ key, url: await signPhotoUrl(env, key) }, 201);
 }
 
@@ -603,6 +604,7 @@ export async function deletePhoto(req, env, { params, user }) {
   if (queued) throw new HttpError(409, 'Foto hoort bij een item in de beoordelingswachtrij.');
   const chat = await env.DB.prepare('SELECT user_id FROM chat_messages WHERE image_key = ?1 OR back_image_key = ?1').bind(key).first();
   if (chat && chat.user_id !== user.id) throw new HttpError(403, 'Deze foto hoort bij het gesprek van iemand anders.');
+  if (!(await getOwnPhoto(env, key))) return noContent(); // niet (meer) aanwezig, of van een ander huishouden
   await env.FOTOS.delete(key);
   return noContent();
 }

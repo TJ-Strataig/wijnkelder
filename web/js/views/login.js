@@ -19,7 +19,8 @@ export async function render(main, { query, mode, navigate }) {
   main.append(el('div', { class: 'hero' }, card), el('p', { class: 'muted small copyright', text: COPYRIGHT }));
   card.append(el('img', { src: 'icons/icon.svg', alt: '', width: 72, height: 72, style: { borderRadius: '18px' } }));
   card.append(el('h1', { class: 'hero-title', text: 'Wijnkelder' }));
-  card.append(el('p', { class: 'muted', text: APP_NAME }));
+  // Een genodigde voor een eigen wijnkelder hoort niet de naam van het oorspronkelijke huishouden te zien.
+  if (mode !== 'register') card.append(el('p', { class: 'muted', text: APP_NAME }));
 
   if (!passkeysSupported()) {
     card.append(el('p', { class: 'badge bad', text: 'Deze browser ondersteunt geen passkeys.' }));
@@ -34,7 +35,7 @@ export async function render(main, { query, mode, navigate }) {
       btn.disabled = true;
       try {
         const user = await registerPasskey({ invite });
-        toast(`Welkom, ${user.name}!`, 'ok');
+        toast(user.household ? `Welkom in je eigen wijnkelder, ${user.name}! Koppel hem in Wijnproefnotities via Profiel → Koppel met wijnkelder.` : `Welkom, ${user.name}!`, 'ok');
         navigate(afterLogin());
       } catch (e) {
         toast(e.message, 'error');

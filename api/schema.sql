@@ -1,13 +1,27 @@
 -- Wijnkelder databaseschema (Cloudflare D1 / SQLite)
 PRAGMA foreign_keys = ON;
 
+-- Eigen huishoudens (migratie 0016): elk met een volledig eigen database (Durable Object, zie src/tenant.js).
+-- Het oorspronkelijke huishouden heeft geen rij: household_id NULL = deze D1-database.
+CREATE TABLE IF NOT EXISTS households (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  disabled    INTEGER NOT NULL DEFAULT 0,
+  created_by  TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS users (
   id          TEXT PRIMARY KEY,
   name        TEXT NOT NULL,
   role        TEXT NOT NULL CHECK (role IN ('admin', 'member')),
   disabled    INTEGER NOT NULL DEFAULT 0,
-  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  household_id TEXT,                        -- NULL = oorspronkelijk huishouden; anders households.id (migratie 0016)
+  external_ref TEXT                         -- account in Wijnnotities waarvoor de uitnodiging was (migratie 0016)
 );
+
+CREATE INDEX IF NOT EXISTS idx_users_household ON users(household_id);
 
 CREATE TABLE IF NOT EXISTS credentials (
   id            TEXT PRIMARY KEY,           -- base64url credential id
@@ -42,7 +56,10 @@ CREATE TABLE IF NOT EXISTS invites (
   created_by  TEXT NOT NULL REFERENCES users(id),
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
   expires_at  TEXT NOT NULL,
-  used_at     TEXT
+  used_at     TEXT,
+  household_id  TEXT,                       -- NULL = oorspronkelijk huishouden (migratie 0016)
+  new_household TEXT,                       -- naam van een nieuw eigen huishouden voor de genodigde (migratie 0016)
+  external_ref  TEXT                        -- account in Wijnnotities waarvoor de uitnodiging is (migratie 0016)
 );
 
 CREATE TABLE IF NOT EXISTS challenges (

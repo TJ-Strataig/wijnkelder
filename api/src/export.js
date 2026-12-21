@@ -62,7 +62,7 @@ async function collect(req, env, user) {
   if (has('tasting_notes')) data.tasting_notes = redact(await all(env.DB, 'SELECT * FROM tasting_notes ORDER BY tasted_at DESC'), isAdmin);
   if (has('wishlist')) data.wishlist = await all(env.DB, 'SELECT * FROM wishlist');
   if (has('producers')) data.producers = await all(env.DB, 'SELECT * FROM producers');
-  if (has('users') && user.role === 'admin') data.users = await all(env.DB, 'SELECT id, name, role FROM users');
+  if (has('users') && user.role === 'admin') data.users = await all(env.DB, 'SELECT id, name, role FROM users WHERE household_id IS NULL');
   if (has('selections')) {
     data.selections = redact(await all(env.DB, 'SELECT * FROM selections' + (p.selectionId ? ' WHERE id = ?' : ''), p.selectionId ? [p.selectionId] : []), isAdmin);
   }

@@ -130,6 +130,16 @@ Opnieuw gecontroleerd en in orde bevonden: router/autorisatie, WebAuthn-flow, SQ
 - Schakel in Cloudflare **WAF/Bot Fight Mode** in en overweeg Cloudflare Access als extra laag vóór de API.
 - Maak periodiek een collectie-export via *Instellingen → Download JSON* en richt daarnaast de volledige back-up- en herstelprocedure hierboven in.
 
+## Eigen wijnkelders (meerdere huishoudens)
+
+- **Geen vrije registratie**: alleen de hoofdbeheerder (beheerder van het oorspronkelijke huishouden) maakt uitnodigingen, in de app of via de koppelsleutel van diens Wijnnotities-koppeling (`/api/link/admin/invites`, alleen als de sleutel van de hoofdbeheerder is; max. 20 per dag). Beheerders van een eigen wijnkelder kunnen niemand uitnodigen.
+- **Afscherming per database**: elk eigen huishouden heeft een eigen SQLite-database (Durable Object). De router kiest de database op basis van de ingelogde gebruiker (sessie, Wijnnotities- of Claude-sleutel); handlers krijgen geen toegang tot de database van een ander huishouden. Een vergeten `WHERE` kan daardoor geen gegevens van een ander huishouden lekken. De Durable Object is alleen via de Worker-binding bereikbaar, niet vanaf internet.
+- **Centrale tabellen** (gebruikers, passkeys, sessies, uitnodigingen, koppelingen, push) blijven in D1; beheerfuncties filteren daar op `household_id`, zodat een beheerder alleen de eigen leden ziet en wijzigt (anders 404).
+- **Foto's**: het huishouden staat in de R2-metadata; een foto van een ander huishouden geldt als niet gevonden bij koppelen, AI-gebruik en verwijderen.
+- **Uitschakelen**: een uitgeschakelde wijnkelder verliest direct alle sessies; sessies, Wijnnotities- en Claude-sleutels van de leden worden bij elke aanvraag geweigerd.
+- **Koppeling aan één account**: een uitnodiging vanuit Wijnnotities bevat het Wijnnotities-account (`external_ref`); de wijnkelder geeft dat bij het koppelen terug en Wijnnotities koppelt alleen dat account.
+- **AI-sleutel en kosten**: er is één sleutel, alleen in te stellen, te testen en te verwijderen door de hoofdbeheerder (403 voor anderen, ook voor beheerders van een eigen wijnkelder). Gebruikers van een eigen wijnkelder krijgen geen sleutelhint of naam van wie hem instelde. Hun gebruik is begrensd op 60 AI-acties en 120 chatberichten per dag en 180 en 300 per week, met een voorwaardelijke teller (ook bij gelijktijdige verzoeken niet te overschrijden). Zet daarnaast een maandbudget in de Anthropic Console.
+
 ## Koppeling met Wijnnotities
 
 - Toestemming geeft alleen een ingelogd lid (passkey-sessie) op `#/koppelen`. De API controleert app, exact terugkeeradres (`WIJNNOTITIES_REDIRECT`), `state` en een PKCE-challenge (S256).

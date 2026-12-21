@@ -94,7 +94,7 @@ export async function tasteProfiles(req, env) {
             w.id AS wine_id, w.name, w.producer, w.vintage, w.type, w.grapes, w.country, w.region, w.body, w.sweetness
      FROM tasting_notes t JOIN users u ON u.id = t.user_id JOIN wines w ON w.id = t.wine_id WHERE t.rating IS NOT NULL`
   ).all()).results.map((r) => ({ ...r, details: parseDetails(r.details) }));
-  const users = (await env.DB.prepare('SELECT id, name FROM users WHERE disabled = 0 ORDER BY created_at').all()).results;
+  const users = (await env.DB.prepare('SELECT id, name FROM users WHERE disabled = 0 AND household_id IS NULL ORDER BY created_at').all()).results;
 
   function profile(list) {
     const dims = { type: {}, grape: {}, country: {}, region: {}, body: {}, sweetness: {}, aroma: {}, acidity: {}, tannin: {}, bodyNoted: {}, sweetNoted: {}, oak: {} };

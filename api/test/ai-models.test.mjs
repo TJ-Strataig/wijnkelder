@@ -24,7 +24,6 @@ test('Anthropic-modelijst gebruikt actuele modellen en de nieuwe standaard', asy
   assert.deepEqual(response.json.providers.anthropic.models.map((model) => model.id), [
     'claude-sonnet-5-5',
     'claude-opus-5-5',
-    'claude-haiku-4-5',
   ]);
   assert.equal(response.json.active.model, 'claude-sonnet-5-5');
   const openAi = await call(worker, env, '/api/ai/settings', {

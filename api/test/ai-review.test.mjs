@@ -86,14 +86,14 @@ test('AI-check: zonder modelkeuze het model uit de instellingen; onbekend model 
 test('AI-check: foto\'s overslaan kan; de instellingen tonen de kiesbare modellen', async () => {
   const { env, u, wine } = await setup();
   const seen = mockAnthropic({ ...ANSWER, aging_wine: false, type: 'onzin' });
-  const r = await call(worker, env, '/api/ai/review', { method: 'POST', token: u.token, body: { wine_id: wine.id, use_photos: false, model: 'claude-haiku-4-5' } });
+  const r = await call(worker, env, '/api/ai/review', { method: 'POST', token: u.token, body: { wine_id: wine.id, use_photos: false, model: 'claude-opus-5-5' } });
   assert.equal(r.status, 200, r.text);
   assert.equal(images(seen[0]).length, 0);
   const fields = r.json.changes.map((c) => c.field);
   assert.ok(fields.includes('aging_wine'), 'expliciet false is een wijziging');
   assert.ok(!fields.includes('type'), 'ongeldig type wordt genegeerd');
   const s = await call(worker, env, '/api/ai/settings', { token: u.token });
-  assert.deepEqual(s.json.models.map((m) => m.id), ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-4-5']);
+  assert.deepEqual(s.json.models.map((m) => m.id), ['claude-sonnet-5-5', 'claude-opus-5-5']);
   assert.equal(s.json.active.model, 'claude-sonnet-5-5');
 });
 
@@ -111,19 +111,14 @@ test('AI-check: effort per actie gaat mee als output_config.effort, met extra ru
   assert.equal(seen[1].output_config, undefined);
   assert.equal(seen[1].max_tokens, 2200 + 3000);
   assert.equal(r.json.effort, 'medium');
-  // Haiku 4.5 kent geen effort: geen output_config, en een gekozen effort wordt geweigerd zonder AI-aanroep
+  // Alleen Sonnet 5.5 en Opus 5.5: Haiku is niet meer te kiezen (geweigerd zonder AI-aanroep)
   r = await call(worker, env, '/api/ai/review', { method: 'POST', token: u.token, body: { wine_id: wine.id, model: 'claude-haiku-4-5' } });
-  assert.equal(r.status, 200, r.text);
-  assert.equal(seen[2].output_config, undefined);
-  assert.equal(seen[2].max_tokens, 2200);
-  assert.equal(r.json.effort, null);
-  r = await call(worker, env, '/api/ai/review', { method: 'POST', token: u.token, body: { wine_id: wine.id, model: 'claude-haiku-4-5', effort: 'low' } });
   assert.equal(r.status, 400);
-  assert.match(r.json.error, /geen effort-instelling/);
+  assert.match(r.json.error, /Kies een model/);
   r = await call(worker, env, '/api/ai/review', { method: 'POST', token: u.token, body: { wine_id: wine.id, effort: 'turbo' } });
   assert.equal(r.status, 400);
   assert.match(r.json.error, /Kies een effort/);
-  assert.equal(seen.length, 3, 'geen AI-aanroep bij een ongeldige keuze');
+  assert.equal(seen.length, 2, 'geen AI-aanroep bij een ongeldige keuze');
 });
 
 test('Instellingen: effort per model bewaren; geldt voor alle AI-functies met dat model', async () => {
@@ -139,7 +134,7 @@ test('Instellingen: effort per model bewaren; geldt voor alle AI-functies met da
   const sonnet = r.json.models.find((m) => m.id === 'claude-sonnet-5-5');
   assert.deepEqual(sonnet.efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.equal(sonnet.default_effort, 'high');
-  assert.equal(r.json.models.find((m) => m.id === 'claude-haiku-4-5').efforts, undefined);
+  assert.equal(r.json.models.find((m) => m.id === 'claude-haiku-4-5'), undefined);
 
   assert.equal((await put({ model: 'claude-haiku-4-5', effort: 'low' })).status, 400);
   assert.equal((await put({ model: 'claude-sonnet-5-5', effort: 'turbo' })).status, 400);

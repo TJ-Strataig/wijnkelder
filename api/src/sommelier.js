@@ -1,7 +1,8 @@
 // Sommelier-functies: "Wat drinken we vanavond?", restaurant-modus (wijnkaart lezen), en de wekelijkse/dagelijkse push.
-import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, logActivity } from './util.js';
+import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, logActivity, aiLimit } from './util.js';
 import { chatJson } from './ai.js';
 import { addNotification } from './insights.js';
+import { gdb, householdOf } from './tenant.js';
 
 const parse = (v, fb) => { try { return v ? JSON.parse(v) : fb; } catch { return fb; } };
 const DAYS = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
@@ -28,7 +29,7 @@ async function cellarContext(env) {
 
 // POST /api/sommelier/tonight { dish?, mood?, guests?, occasion? }
 export async function tonight(req, env, { user }) {
-  await rateLimit(env, `ai:${user.id}`, 60, 3600);
+  await aiLimit(env, user);
   const body = await readJson(req, 5000);
   const ctx = await cellarContext(env);
   if (!ctx.wines.length) return json({ picks: [], summary: 'De kelder is leeg.' });
@@ -45,7 +46,7 @@ export async function tonight(req, env, { user }) {
 
 // POST /api/sommelier/restaurant { image: dataURL, dish?, budget? } — leest een wijnkaart en adviseert.
 export async function restaurant(req, env, { user }) {
-  await rateLimit(env, `ai:${user.id}`, 60, 3600);
+  await aiLimit(env, user);
   const body = await readJson(req, 12_000_000);
   const image = body.image;
   if (typeof image !== 'string' || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image)) throw new HttpError(400, 'Stuur de foto van de wijnkaart als data-URL.');
@@ -72,15 +73,15 @@ export async function restaurant(req, env, { user }) {
 function hashEndpoint(ep) { let h = 0; for (const c of ep || '') h = (h * 31 + c.charCodeAt(0)) >>> 0; return h.toString(36); }
 
 export async function getNotificationPrefs(req, env, { user }) {
-  const p = await env.DB.prepare('SELECT * FROM notification_prefs WHERE user_id = ?').bind(user.id).first();
-  const subs = (await env.DB.prepare('SELECT id, label, created_at, last_sent_at, failures, endpoint FROM push_subscriptions WHERE user_id = ?').bind(user.id).all()).results
+  const p = await gdb(env).prepare('SELECT * FROM notification_prefs WHERE user_id = ?').bind(user.id).first();
+  const subs = (await gdb(env).prepare('SELECT id, label, created_at, last_sent_at, failures, endpoint FROM push_subscriptions WHERE user_id = ?').bind(user.id).all()).results
     .map((s) => ({ ...s, endpoint: undefined, endpoint_hash: hashEndpoint(s.endpoint) })); // alleen een vingerafdruk, nooit het endpoint zelf
   return json({ prefs: p || { weekly_day: 5, weekly_hour: 17, drink_window: 1, low_stock: 1 }, subscriptions: subs, vapid_public_key: env.VAPID_PUBLIC_KEY || null, push_available: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) });
 }
 export async function setNotificationPrefs(req, env, { user }) {
   const b = await readJson(req, 2000);
   const day = b.weekly_day === null ? null : num(b.weekly_day, { min: 0, max: 6, int: true });
-  await env.DB.prepare('INSERT INTO notification_prefs (user_id, weekly_day, weekly_hour, drink_window, low_stock) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET weekly_day = excluded.weekly_day, weekly_hour = excluded.weekly_hour, drink_window = excluded.drink_window, low_stock = excluded.low_stock')
+  await gdb(env).prepare('INSERT INTO notification_prefs (user_id, weekly_day, weekly_hour, drink_window, low_stock) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET weekly_day = excluded.weekly_day, weekly_hour = excluded.weekly_hour, drink_window = excluded.drink_window, low_stock = excluded.low_stock')
     .bind(user.id, day, num(b.weekly_hour, { min: 0, max: 23, int: true }) ?? 17, b.drink_window === false ? 0 : 1, b.low_stock === false ? 0 : 1).run();
   return json({ ok: true });
 }
@@ -88,12 +89,12 @@ export async function subscribePush(req, env, { user }) {
   const b = await readJson(req, 5000);
   const sub = b.subscription;
   if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys?.auth || !/^https:\/\//.test(sub.endpoint)) throw new HttpError(400, 'Ongeldig pushabonnement.');
-  await env.DB.prepare('INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, label) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, failures = 0')
+  await gdb(env).prepare('INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, label) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, failures = 0')
     .bind(uuid(), user.id, String(sub.endpoint).slice(0, 500), String(sub.keys.p256dh).slice(0, 200), String(sub.keys.auth).slice(0, 100), str(b.label, { max: 60 })).run();
   return json({ ok: true }, 201);
 }
 export async function unsubscribePush(req, env, { user, params }) {
-  await env.DB.prepare('DELETE FROM push_subscriptions WHERE id = ? AND user_id = ?').bind(params.id, user.id).run();
+  await gdb(env).prepare('DELETE FROM push_subscriptions WHERE id = ? AND user_id = ?').bind(params.id, user.id).run();
   return json({ ok: true });
 }
 
@@ -134,16 +135,16 @@ async function sendPush(env, sub, payload) {
 async function broadcast(env, payload, { kind, onlyUsersWith } = {}) {
   await addNotification(env, kind, payload.title, payload.body, payload.link);
   if (!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY)) return { sent: 0 };
-  let subs = (await env.DB.prepare('SELECT s.* FROM push_subscriptions s JOIN users u ON u.id = s.user_id WHERE u.disabled = 0 AND s.failures < 5').all()).results;
+  let subs = (await gdb(env).prepare('SELECT s.* FROM push_subscriptions s JOIN users u ON u.id = s.user_id WHERE u.disabled = 0 AND s.failures < 5 AND u.household_id IS ?').bind(householdOf(env)).all()).results;
   if (onlyUsersWith) subs = subs.filter((s) => onlyUsersWith.has(s.user_id));
   let sent = 0;
   for (const s of subs) {
     try {
       const status = await sendPush(env, s, payload);
-      if (status === 404 || status === 410) await env.DB.prepare('DELETE FROM push_subscriptions WHERE id = ?').bind(s.id).run();
-      else if (status >= 400) await env.DB.prepare('UPDATE push_subscriptions SET failures = failures + 1 WHERE id = ?').bind(s.id).run();
-      else { sent++; await env.DB.prepare('UPDATE push_subscriptions SET last_sent_at = ?, failures = 0 WHERE id = ?').bind(nowIso(), s.id).run(); }
-    } catch (e) { console.error('push', e.message); await env.DB.prepare('UPDATE push_subscriptions SET failures = failures + 1 WHERE id = ?').bind(s.id).run(); }
+      if (status === 404 || status === 410) await gdb(env).prepare('DELETE FROM push_subscriptions WHERE id = ?').bind(s.id).run();
+      else if (status >= 400) await gdb(env).prepare('UPDATE push_subscriptions SET failures = failures + 1 WHERE id = ?').bind(s.id).run();
+      else { sent++; await gdb(env).prepare('UPDATE push_subscriptions SET last_sent_at = ?, failures = 0 WHERE id = ?').bind(nowIso(), s.id).run(); }
+    } catch (e) { console.error('push', e.message); await gdb(env).prepare('UPDATE push_subscriptions SET failures = failures + 1 WHERE id = ?').bind(s.id).run(); }
   }
   return { sent };
 }
@@ -153,7 +154,7 @@ export async function runScheduledNotifications(env, now = new Date()) {
   const year = now.getFullYear();
   const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Europe/Amsterdam' }).format(now)) % 24;
   const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'Europe/Amsterdam' }).format(now));
-  const prefs = (await env.DB.prepare('SELECT p.*, u.disabled FROM notification_prefs p JOIN users u ON u.id = p.user_id').all()).results.filter((p) => !p.disabled);
+  const prefs = (await gdb(env).prepare('SELECT p.*, u.disabled FROM notification_prefs p JOIN users u ON u.id = p.user_id WHERE u.household_id IS ?').bind(householdOf(env)).all()).results.filter((p) => !p.disabled);
   const results = { weekly: 0, window: 0, low_stock: 0 };
 
   // 1. Wekelijkse sommelier-push (per gebruiker op zijn dag/uur; één bericht per week)
@@ -168,7 +169,7 @@ export async function runScheduledNotifications(env, now = new Date()) {
         const title = '🍷 Sommelier-tip voor het weekend';
         const body = `${p.wine.producer ? p.wine.producer + ' · ' : ''}${p.wine.name}${p.wine.vintage ? ' ' + p.wine.vintage : ''} — ${p.reason}`;
         await broadcast(env, { title, body, link: '#/vanavond' }, { kind: 'weekly', onlyUsersWith: new Set(dueWeekly.map((p) => p.user_id)) });
-        for (const p2 of dueWeekly) await env.DB.prepare('UPDATE notification_prefs SET last_weekly_at = ? WHERE user_id = ?').bind(nowIso(), p2.user_id).run();
+        for (const p2 of dueWeekly) await gdb(env).prepare('UPDATE notification_prefs SET last_weekly_at = ? WHERE user_id = ?').bind(nowIso(), p2.user_id).run();
         results.weekly = 1;
       }
     } catch (e) { console.error('weekly', e.message); }
@@ -186,7 +187,7 @@ export async function runScheduledNotifications(env, now = new Date()) {
       await broadcast(env, { title: '⏳ Drinkvensters deze week', body, link: '#/statistieken' }, { kind: 'drink_window', onlyUsersWith: new Set(dueWindow.map((p) => p.user_id)) });
       results.window = entering.length + leaving.length;
     }
-    for (const p of dueWindow) await env.DB.prepare('UPDATE notification_prefs SET last_window_at = ? WHERE user_id = ?').bind(nowIso(), p.user_id).run();
+    for (const p of dueWindow) await gdb(env).prepare('UPDATE notification_prefs SET last_window_at = ? WHERE user_id = ?').bind(nowIso(), p.user_id).run();
   }
 
   // 3. Voorraadtekorten: zaterdagochtend 10u, alleen als er tekorten zijn

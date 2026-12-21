@@ -1,3 +1,4 @@
+import { gdb, householdOf } from './tenant.js';
 // Algemene hulpfuncties: antwoorden, CORS, beveiligingsheaders, validatie, hashing.
 
 export class HttpError extends Error {
@@ -170,15 +171,73 @@ export function isoDate(v, { name = 'datum' } = {}) {
 
 export async function rateLimit(env, key, limit, windowSeconds) {
   const now = Math.floor(Date.now() / 1000);
-  const row = await env.DB.prepare('SELECT window_start, count FROM rate_limits WHERE key = ?').bind(key).first();
+  const row = await gdb(env).prepare('SELECT window_start, count FROM rate_limits WHERE key = ?').bind(key).first();
   if (!row || now - row.window_start >= windowSeconds) {
-    await env.DB.prepare(
+    await gdb(env).prepare(
       'INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET window_start = excluded.window_start, count = 1'
     ).bind(key, now).run();
     return;
   }
   if (row.count >= limit) throw new HttpError(429, 'Te veel verzoeken. Probeer het later opnieuw.');
-  await env.DB.prepare('UPDATE rate_limits SET count = count + 1 WHERE key = ?').bind(key).run();
+  await gdb(env).prepare('UPDATE rate_limits SET count = count + 1 WHERE key = ?').bind(key).run();
+}
+
+// ---- AI-gebruik ----------------------------------------------------------------------------
+// Angela en Tije (oorspronkelijk huishouden): zoals altijd per uur. Gebruikers van een eigen wijnkelder gebruiken de
+// AI-sleutel van de hoofdbeheerder en hebben daarom een dag- en weeklimiet (kalenderdag en ISO-week, Nederlandse tijd).
+export const AI_QUOTA = {
+  ai: { day: 60, week: 180, label: 'AI-acties' },
+  chat: { day: 120, week: 300, label: 'chatberichten' },
+};
+export const QUOTA_PREFIX = 'q:';
+
+function quotaPeriods(now = new Date()) {
+  const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  const d = new Date(`${day}T00:00:00Z`);
+  const dow = (d.getUTCDay() + 6) % 7; // maandag = 0
+  d.setUTCDate(d.getUTCDate() - dow + 3); // donderdag van deze week bepaalt het ISO-jaar
+  const year = d.getUTCFullYear();
+  const week = 1 + Math.round((d - Date.UTC(year, 0, 4)) / (7 * 86400e3) - ((new Date(Date.UTC(year, 0, 4)).getUTCDay() + 6) % 7 - 3) / 7);
+  return { day, week: `${year}-W${String(week).padStart(2, '0')}` };
+}
+
+function quotaKeys(kind, userId, now) {
+  const p = quotaPeriods(now);
+  return { day: `${QUOTA_PREFIX}${kind}:d:${userId}:${p.day}`, week: `${QUOTA_PREFIX}${kind}:w:${userId}:${p.week}` };
+}
+
+export async function aiUsage(env, userId, now = new Date()) {
+  const out = {};
+  for (const kind of Object.keys(AI_QUOTA)) {
+    const k = quotaKeys(kind, userId, now);
+    const rows = (await gdb(env).prepare('SELECT key, count FROM rate_limits WHERE key IN (?, ?)').bind(k.day, k.week).all()).results;
+    const used = (key) => rows.find((r) => r.key === key)?.count || 0;
+    out[kind] = { day: used(k.day), day_limit: AI_QUOTA[kind].day, week: used(k.week), week_limit: AI_QUOTA[kind].week };
+  }
+  return out;
+}
+
+// Telt één AI-actie ('ai') of één chatbericht ('chat'); gooit 429 als de limiet is bereikt (dan telt hij niet mee).
+export async function aiLimit(env, user, kind = 'ai') {
+  if (!householdOf(env)) {
+    return kind === 'chat' ? rateLimit(env, `chat:${user.id}`, 120, 3600) : rateLimit(env, `ai:${user.id}`, 60, 3600);
+  }
+  const q = AI_QUOTA[kind];
+  const k = quotaKeys(kind, user.id);
+  const now = Math.floor(Date.now() / 1000);
+  // Eén voorwaardelijke schrijfopdracht per teller: verhoogt alleen onder de limiet, dus ook bij gelijktijdige verzoeken
+  // komt niemand erboven. De weekteller eerst; lukt de dagteller daarna niet, dan wordt de week teruggezet.
+  const bump = (key, limit) => gdb(env).prepare(
+    `INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
+     ON CONFLICT(key) DO UPDATE SET count = count + 1 WHERE count < ?`
+  ).bind(key, now, limit).run();
+  const w = await bump(k.week, q.week);
+  if (!w.meta.changes) throw new HttpError(429, `Je weeklimiet van ${q.week} ${q.label} is bereikt. Vanaf maandag kan het weer.`);
+  const d = await bump(k.day, q.day);
+  if (!d.meta.changes) {
+    await gdb(env).prepare('UPDATE rate_limits SET count = count - 1 WHERE key = ? AND count > 0').bind(k.week).run();
+    throw new HttpError(429, `Je daglimiet van ${q.day} ${q.label} is bereikt. Morgen kan het weer.`);
+  }
 }
 
 export function clientIp(req) {
@@ -193,6 +252,22 @@ async function hmacKey(secret) {
 
 // Alleen sleutels van dit exacte formaat worden ondertekend, opgeslagen of geserveerd.
 export const PHOTO_KEY_RE = /^labels\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|heic)$/;
+
+// Foto's staan in één bucket; bij een eigen wijnkelder hoort het huishouden in de metadata. Een foto van een ander
+// huishouden telt als niet gevonden (ook al zijn de sleutels willekeurig en worden ze nooit gedeeld).
+export function photoMeta(env, user, extra = {}) {
+  const h = householdOf(env);
+  return { uploadedBy: user.id, ...(h ? { household: h } : {}), ...extra };
+}
+
+export function photoBelongs(env, obj) {
+  return !!obj && (obj.customMetadata?.household || null) === householdOf(env);
+}
+
+export async function getOwnPhoto(env, key) {
+  const obj = await env.FOTOS.get(key);
+  return photoBelongs(env, obj) ? obj : null;
+}
 
 export function isValidPhotoKey(key) {
   return typeof key === 'string' && PHOTO_KEY_RE.test(key);

@@ -1,6 +1,8 @@
 // AI-functies: etiket herkennen vanaf een foto, prijsindicatie en spijs-wijn advies uit de eigen kelder.
 // Werkt met Anthropic (Claude) én met elke OpenAI-compatibele API; de beheerder kiest aanbieder, sleutel en model in de app.
-import { HttpError, json, readJson, str, num, strArray, oneOf, rateLimit, WINE_TYPES, logActivity, nowIso, getSetting, setSetting, encryptSecret, decryptSecret, safeHttpsUrl, hasAiConfidence } from './util.js';
+import { HttpError, json, readJson, str, num, strArray, oneOf, rateLimit, WINE_TYPES, logActivity, nowIso, getSetting, setSetting, encryptSecret, decryptSecret, safeHttpsUrl, hasAiConfidence, getOwnPhoto, aiLimit, aiUsage } from './util.js';
+import { householdOf, gdb } from './tenant.js';
+import { isOwner } from './auth.js';
 
 const WINE_SCHEMA_HINT = `{
   "name": "naam van de wijn zoals op het etiket (zonder producent als die apart staat)",
@@ -51,8 +53,6 @@ export const PROVIDERS = {
     models: [
       { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 — aanbevolen (snel en sterk met foto\'s)', efforts: EFFORT_LEVELS, default_effort: 'high' },
       { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 — krachtiger, hogere kosten', efforts: EFFORT_LEVELS, default_effort: 'medium' },
-      // Haiku 4.5 kent geen effort-parameter (de API weigert die); daarom geen effort-keuze.
-      { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5 — snel en voordelig; retirement niet vóór 15 okt 2026' },
     ],
   },
   openai: {
@@ -104,19 +104,26 @@ function anthropicSamplingParams(model, temperature) {
 // Een sleutel uit de app gaat altijd naar het vaste, officiële adres van de aanbieder. Een eventueel eerder opgeslagen
 // base_url wordt genegeerd, zodat een (gestolen) beheersessie de sleutel niet naar een ander adres kan laten sturen.
 // AI_BASE_URL uit de Worker-configuratie (alleen te wijzigen via een publicatie) blijft voor de terugvalsleutel bruikbaar.
+// Eén AI-instelling voor iedereen: de hoofdbeheerder stelt de sleutel in (centraal opgeslagen). Gebruikers van een
+// eigen wijnkelder gebruiken die sleutel zonder hem ooit te zien, standaard met Sonnet 5.5 (Opus 5.5 per actie te kiezen).
+const central = (env) => ({ ...env, DB: gdb(env) });
+
 async function aiConfig(env) {
-  const saved = await getSetting(env, 'ai');
+  const saved = await getSetting(central(env), 'ai');
+  const household = !!householdOf(env);
   if (saved?.provider && saved?.key_enc) {
     if (!Object.hasOwn(PROVIDERS, saved.provider)) throw new HttpError(500, 'Onbekende AI-aanbieder in de instellingen. Sla de AI-instellingen opnieuw op.');
     let apiKey;
     try { apiKey = await decryptSecret(env, saved.key_enc); } catch { throw new HttpError(500, 'De opgeslagen AI-sleutel kan niet worden ontsleuteld. Sla de sleutel opnieuw op in Instellingen.'); }
-    return { provider: saved.provider, apiKey, model: saved.model || DEFAULT_MODEL[saved.provider], efforts: cleanEfforts(saved.provider, saved.efforts), baseUrl: PROVIDERS[saved.provider].baseUrl, source: 'settings' };
+    const model = household ? DEFAULT_MODEL[saved.provider] : saved.model || DEFAULT_MODEL[saved.provider];
+    return { provider: saved.provider, apiKey, model, efforts: household ? {} : cleanEfforts(saved.provider, saved.efforts), baseUrl: PROVIDERS[saved.provider].baseUrl, source: 'settings' };
   }
   if (env.AI_API_KEY) {
     const provider = env.AI_PROVIDER === 'anthropic' || /^sk-ant-/.test(env.AI_API_KEY) ? 'anthropic' : 'openai';
-    return { provider, apiKey: env.AI_API_KEY, model: env.AI_MODEL || DEFAULT_MODEL[provider], baseUrl: env.AI_BASE_URL || PROVIDERS[provider].baseUrl, source: 'env' };
+    const model = household ? DEFAULT_MODEL[provider] : (env.AI_MODEL || DEFAULT_MODEL[provider]);
+    return { provider, apiKey: env.AI_API_KEY, model, baseUrl: env.AI_BASE_URL || PROVIDERS[provider].baseUrl, source: 'env' };
   }
-  throw new HttpError(503, 'AI is nog niet ingesteld. Een beheerder kan onder Instellingen → AI-sommelier een API-sleutel invoeren.');
+  throw new HttpError(503, 'AI is nog niet ingesteld. De hoofdbeheerder kan onder Instellingen → AI-sommelier een API-sleutel invoeren.');
 }
 
 // Alleen geldige combinaties van model en effort uit de opgeslagen instellingen.
@@ -314,22 +321,29 @@ async function chat(env, messages, { maxTokens = 1500, temperature = 0.2, retryI
 // ---- instellingen-endpoints ---------------------------------------------------------------
 
 // GET /api/ai/settings — voor iedereen zichtbaar: welke aanbieder/model actief is (nooit de sleutel zelf).
-export async function getAiSettings(req, env) {
-  const saved = await getSetting(env, 'ai');
+export async function getAiSettings(req, env, { user } = {}) {
+  const saved = await getSetting(central(env), 'ai');
+  const owner = isOwner(user);
+  const household = !!householdOf(env);
   const providers = Object.fromEntries(CONFIGURABLE_PROVIDERS.map((key) => [key, { label: PROVIDERS[key].label, models: PROVIDERS[key].models }]));
   let active = null;
   try {
     const cfg = await aiConfig(env);
-    active = { provider: cfg.provider, model: cfg.model, effort: effectiveEffort(cfg), efforts: cfg.efforts || {}, source: cfg.source, key_hint: saved?.key_hint || null, updated_at: saved?.updated_at || null, updated_by: saved?.updated_by_name || null };
+    // Een eigen wijnkelder ziet nooit iets van de sleutel (ook geen begin en eind).
+    active = { provider: cfg.provider, model: cfg.model, effort: effectiveEffort(cfg), efforts: cfg.efforts || {}, source: cfg.source, key_hint: household ? null : saved?.key_hint || null, updated_at: saved?.updated_at || null, updated_by: household ? null : saved?.updated_by_name || null };
   } catch { /* niet ingesteld */ }
   // Modellen waaruit je per actie (bijv. de AI-check van een wijn) kunt kiezen: die van de actieve aanbieder.
   const models = active ? PROVIDERS[active.provider].models : [];
-  return json({ providers, active, models, env_fallback: !!env.AI_API_KEY });
+  return json({
+    providers, active, models, env_fallback: !household && !!env.AI_API_KEY, can_edit: owner,
+    ...(household && user ? { quota: await aiUsage(env, user.id) } : {}),
+  });
 }
 
 // PUT /api/ai/settings — alleen beheerder. { provider, model, api_key? }  (api_key leeg = bestaande sleutel behouden)
 // Een eigen API-adres (base_url) kan niet meer worden ingesteld: de sleutel gaat alleen naar de officiële API.
 export async function saveAiSettings(req, env, { user }) {
+  requireAiOwner(user);
   const body = await readJson(req, 10_000);
   const provider = oneOf(body.provider, CONFIGURABLE_PROVIDERS, { name: 'Aanbieder', required: true });
   const model = str(body.model, { max: 80, required: true, name: 'Model' });
@@ -346,7 +360,7 @@ export async function saveAiSettings(req, env, { user }) {
     throw new HttpError(400, effortInfo?.efforts ? `Kies een effort: ${effortInfo.efforts.join(', ')}.` : 'Dit model heeft geen effort-instelling.');
   }
 
-  const existing = await getSetting(env, 'ai');
+  const existing = await getSetting(central(env), 'ai');
   const efforts = cleanEfforts(provider, existing?.efforts);
   if (body.effort !== undefined) { if (effort) efforts[model] = effort; else delete efforts[model]; }
   const apiKey = str(body.api_key, { max: 300 });
@@ -358,20 +372,27 @@ export async function saveAiSettings(req, env, { user }) {
   } else if (!keyEnc || existing?.provider !== provider) {
     throw new HttpError(400, 'Vul een API-sleutel in voor deze aanbieder.');
   }
-  await setSetting(env, 'ai', { provider, model, efforts, key_enc: keyEnc, key_hint: keyHint, updated_at: nowIso(), updated_by_name: user.name }, user.id);
+  await setSetting(central(env), 'ai', { provider, model, efforts, key_enc: keyEnc, key_hint: keyHint, updated_at: nowIso(), updated_by_name: user.name }, user.id);
   await logActivity(env, user.id, 'ai.settings', 'settings', 'ai', { provider, model, effort: efforts[model] || null, key_changed: !!apiKey, endpoint: PROVIDERS[provider].baseUrl, ...(existing?.base_url ? { removed_base_url: String(existing.base_url).slice(0, 200) } : {}) });
-  return getAiSettings(req, env);
+  return getAiSettings(req, env, { user });
 }
 
 // DELETE /api/ai/settings — sleutel verwijderen (val terug op eventuele server-configuratie).
 export async function deleteAiSettings(req, env, { user }) {
-  await env.DB.prepare("DELETE FROM settings WHERE key = 'ai'").run();
+  requireAiOwner(user);
+  await gdb(env).prepare("DELETE FROM settings WHERE key = 'ai'").run();
   await logActivity(env, user.id, 'ai.settings', 'settings', 'ai', { removed: true });
-  return getAiSettings(req, env);
+  return getAiSettings(req, env, { user });
 }
 
 // POST /api/ai/test — beheerder: korte proefaanroep met de actieve instellingen.
+// Alleen de hoofdbeheerder beheert de (gedeelde) AI-sleutel.
+function requireAiOwner(user) {
+  if (!isOwner(user)) throw new HttpError(403, 'Alleen de hoofdbeheerder beheert de AI-instellingen.');
+}
+
 export async function testAi(req, env, { user }) {
+  requireAiOwner(user);
   await rateLimit(env, `aitest:${user.id}`, 10, 600);
   const cfg = await aiConfig(env);
   const started = Date.now();
@@ -439,7 +460,7 @@ function safeNum(v, min, max, int = false) {
 
 // POST /api/ai/recognize  { image: "data:image/jpeg;base64,..." , hint?: "..." }
 export async function recognize(req, env, { user }) {
-  await rateLimit(env, `ai:${user.id}`, 60, 3600);
+  await aiLimit(env, user);
   const body = await readJson(req, 23_000_000);
   const image = body.image;
   if (typeof image !== 'string' || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image)) {
@@ -504,7 +525,7 @@ export async function recognize(req, env, { user }) {
 
 // POST /api/ai/enrich  { name, producer, vintage, ... }  -> aanvullen van een handmatig ingevoerde wijn
 export async function enrich(req, env, { user }) {
-  await rateLimit(env, `ai:${user.id}`, 60, 3600);
+  await aiLimit(env, user);
   const body = await readJson(req, 20_000);
   const name = str(body.name, { max: 200, required: true, name: 'Naam' });
   const year = new Date().getFullYear();
@@ -522,7 +543,7 @@ function stripEmpty(o) {
 
 // POST /api/ai/price  { wine_id }  -> prijsindicatie, met webbronnen als BRAVE_API_KEY is ingesteld
 export async function priceEstimate(req, env, { user }) {
-  await rateLimit(env, `ai:${user.id}`, 60, 3600);
+  await aiLimit(env, user);
   const body = await readJson(req, 10_000);
   const w = await env.DB.prepare('SELECT * FROM wines WHERE id = ?').bind(str(body.wine_id, { max: 60, required: true, name: 'wine_id' })).first();
   if (!w) throw new HttpError(404, 'Wijn niet gevonden.');
@@ -576,7 +597,7 @@ export async function priceEstimate(req, env, { user }) {
 
 // POST /api/ai/pair  { dish }  -> beste wijnen uit de eigen kelder bij een gerecht
 export async function pairFromCellar(req, env, { user }) {
-  await rateLimit(env, `ai:${user.id}`, 60, 3600);
+  await aiLimit(env, user);
   const body = await readJson(req, 10_000);
   const dish = str(body.dish, { max: 300, required: true, name: 'Gerecht' });
   const wines = (await env.DB.prepare(
@@ -600,7 +621,7 @@ export async function pairFromCellar(req, env, { user }) {
 
 // POST /api/ai/dishes  { wine_id }  -> gerechten die bij een wijn passen
 export async function dishesForWine(req, env, { user }) {
-  await rateLimit(env, `ai:${user.id}`, 60, 3600);
+  await aiLimit(env, user);
   const body = await readJson(req, 10_000);
   const w = await env.DB.prepare('SELECT * FROM wines WHERE id = ?').bind(str(body.wine_id, { max: 60, required: true, name: 'wine_id' })).first();
   if (!w) throw new HttpError(404, 'Wijn niet gevonden.');
@@ -634,7 +655,7 @@ function toBase64(bytes) {
 // Opgeslagen etiketfoto als data-URL voor de AI; null als die ontbreekt, te groot is of een formaat heeft dat de AI niet leest.
 async function storedPhotoDataUrl(env, key) {
   if (!key) return null;
-  const obj = await env.FOTOS.get(key);
+  const obj = await getOwnPhoto(env, key);
   if (!obj) return null;
   const type = obj.httpMetadata?.contentType || 'image/jpeg';
   if (!/^image\/(jpeg|png|webp)$/.test(type)) return null;
@@ -710,7 +731,7 @@ export async function reviewWine(req, env, { user }) {
   const effort = effectiveEffort(cfg);
   const w = await env.DB.prepare('SELECT * FROM wines WHERE id = ?').bind(wineId).first();
   if (!w) throw new HttpError(404, 'Wijn niet gevonden.');
-  await rateLimit(env, `ai:${user.id}`, 60, 3600);
+  await aiLimit(env, user);
 
   const photos = body.use_photos === false ? [] : (await Promise.all([w.label_image_key, w.back_image_key].map((key) => storedPhotoDataUrl(env, key)))).filter(Boolean);
   const current = reviewCurrent(w);

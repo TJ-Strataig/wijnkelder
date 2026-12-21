@@ -20,7 +20,9 @@ export async function render(main, context) {
 
 async function personalView(main, { navigate }) {
   const user = session.user;
-  main.append(el('p', { class: 'muted', text: `Ingelogd als ${user?.name} (${user?.role === 'admin' ? 'beheerder' : 'lid'})` }));
+  const who = el('p', { class: 'muted', text: `Ingelogd als ${user?.name} (${user?.role === 'admin' ? 'beheerder' : 'lid'})` });
+  main.append(who);
+  api.get('/api/auth/me').then(({ user: me }) => { if (me?.household) who.textContent += ` · ${me.household}`; }).catch(() => {});
 
   const design = el('div', { class: 'card' });
   const designSelect = select([['modern', 'Modern'], ['classic', 'Klassiek']], { value: getDesign() });
@@ -140,21 +142,29 @@ async function personalView(main, { navigate }) {
     ai.append(el('h2', { style: { marginTop: 0 }, text: 'AI-sommelier' }));
     let data;
     try { data = await api.get('/api/ai/settings'); } catch (e) { ai.append(el('p', { class: 'badge bad', text: e.message })); return; }
-    const isAdmin = user?.role === 'admin';
+    // Alleen de hoofdbeheerder beheert de AI-sleutel; die geldt voor alle wijnkelders.
+    const canEdit = data.can_edit === true;
     const providers = data.providers;
 
     if (data.active) {
       const pv = providers[data.active.provider];
       const model = pv?.models.find((m) => m.id === data.active.model);
       ai.append(el('p', {}, el('span', { class: 'badge ok', text: 'Actief' }), ` ${pv?.label || data.active.provider} · `, el('code', { text: data.active.model }), data.active.effort ? ` · effort ${effortName(data.active.effort)}` : '', model ? el('span', { class: 'muted small', text: ` — ${model.label.split(' — ')[1] || ''}` }) : null));
-      ai.append(el('p', { class: 'small muted', text: data.active.source === 'settings'
-        ? `Sleutel ${data.active.key_hint || ''} · ingesteld door ${data.active.updated_by || 'beheerder'} op ${fmtDateTime(data.active.updated_at)}`
-        : 'Gebruikt de sleutel die op de server is geconfigureerd. Een beheerder kan hieronder een eigen sleutel instellen; die krijgt voorrang.' }));
+      if (data.quota) {
+        ai.append(el('p', { class: 'small muted', text: 'De AI wordt voor je verzorgd door de beheerder. Standaard gebruikt de app Sonnet 5.5; bij sommige acties kun je Opus 5.5 kiezen.' }));
+        const row = (q, label) => `${label}: vandaag ${q.day} van ${q.day_limit}, deze week ${q.week} van ${q.week_limit}`;
+        ai.append(el('p', { class: 'small', text: row(data.quota.ai, 'AI-acties') }), el('p', { class: 'small', text: row(data.quota.chat, 'Chatberichten met de Sommelier') }));
+      } else {
+        ai.append(el('p', { class: 'small muted', text: data.active.source === 'settings'
+          ? `Sleutel ${data.active.key_hint || ''} · ingesteld door ${data.active.updated_by || 'beheerder'} op ${fmtDateTime(data.active.updated_at)}`
+          : 'Gebruikt de sleutel die op de server is geconfigureerd. De hoofdbeheerder kan hieronder een eigen sleutel instellen; die krijgt voorrang.' }));
+      }
+      if (canEdit) ai.append(el('p', { class: 'small muted', text: 'Deze sleutel geldt ook voor de eigen wijnkelders van genodigden (zij zien hem nooit), met Sonnet 5.5 als standaard en een limiet van 60 AI-acties en 120 chatberichten per dag, 180 en 300 per week.' }));
     } else {
       ai.append(el('p', {}, el('span', { class: 'badge warn', text: 'Niet ingesteld' }), ' Zonder AI-sleutel werken etiketherkenning, prijsindicaties en de AI-sommelier niet.'));
     }
 
-    if (!isAdmin) { ai.append(el('p', { class: 'small muted', text: 'Alleen een beheerder kan de AI-instellingen wijzigen.' })); return; }
+    if (!canEdit) { ai.append(el('p', { class: 'small muted', text: 'Alleen de hoofdbeheerder kan de AI-instellingen wijzigen.' })); return; }
 
     const providerSel = select(Object.entries(providers).map(([k, v]) => [k, v.label]), { value: data.active?.provider || 'anthropic' });
     const modelSel = select([]);
