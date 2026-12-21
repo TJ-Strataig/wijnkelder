@@ -354,3 +354,34 @@ test('database van een huishouden: batch is één transactie en changes klopt', 
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM users').first()).n, 1, 'teruggedraaid');
   assert.throws(() => db.prepare('SELECT ?').bind(undefined));
 });
+
+test('Excel-import en foto koppelen in een eigen wijnkelder: eigen kandidaten, telt mee voor de daglimiet', async () => {
+  const { env, tije } = await setup();
+  const marieke = await ownCellarUser(env, tije);
+  const key = `sk-ant-api03-${'K'.repeat(40)}`;
+  assert.equal((await call(worker, env, '/api/ai/settings', { method: 'PUT', token: tije.token, body: { provider: 'anthropic', model: 'claude-opus-5-5', api_key: key } })).status, 200);
+  await addWine(env, tije, { name: 'Wijn van Tije' });
+  const own = await addWine(env, marieke, { name: 'Rioja van Marieke' });
+  const seen = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    seen.push(body);
+    const isMatch = JSON.stringify(body.messages).includes('Kelderlijst');
+    return Response.json({ content: [{ type: 'text', text: JSON.stringify(isMatch ? { match: 1, confidence: 0.9 } : { rows: [{ row: 2, name: 'Reserva', producer: 'Muga', quantity: 3 }] }) }] });
+  };
+  try {
+    const r = await call(worker, env, '/api/import/recognize', { method: 'POST', token: marieke.token, body: { columns: ['Wijn', 'Aantal'], rows: [{ row: 2, cells: ['Muga Reserva', '3'] }] } });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.rows[0].quantity, 3);
+    assert.equal(seen[0].model, 'claude-sonnet-5-5');
+    const c = await call(worker, env, '/api/import/photo-candidates', { token: marieke.token });
+    assert.deepEqual(c.json.wines.map((w) => w.name), ['Rioja van Marieke'], 'alleen de eigen kelder');
+    const m = await call(worker, env, '/api/import/match-photo', { method: 'POST', token: marieke.token, body: { image: 'data:image/jpeg;base64,AAAA' } });
+    assert.equal(m.status, 200, m.text);
+    assert.equal(m.json.match.id, own.id);
+    assert.doesNotMatch(JSON.stringify(seen[1].messages), /Wijn van Tije/);
+    const { quota } = (await call(worker, env, '/api/ai/settings', { token: marieke.token })).json;
+    assert.equal(quota.ai.day, 2, 'één AI-actie per portie rijen en per foto');
+  } finally { globalThis.fetch = origFetch; }
+});

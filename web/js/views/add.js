@@ -6,6 +6,7 @@ import { bottleForm, destinationForm, duplicateDialog } from './wine.js';
 import { labelPhotoPicker, recognizeLabel } from '../photos.js';
 import { renderTabs } from '../tabs.js';
 import { render as renderBulk } from './bulk.js';
+import { render as renderImport } from './import.js';
 
 export async function render(main, context) {
   if (context.mode === 'edit') return singleView(main, context);
@@ -14,6 +15,7 @@ export async function render(main, context) {
     { key: 'single', label: 'Eén wijn', render: (body) => singleView(body, context) },
     { key: 'friends', label: 'Bij vrienden', render: (body) => friendsView(body, context) },
     { key: 'bulk', label: 'Bulk', render: (body) => renderBulk(body, context) },
+    { key: 'import', label: 'Excel-import', render: (body) => renderImport(body, context) },
   ] });
 }
 
