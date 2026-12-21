@@ -735,3 +735,12 @@ p, h1, h2, h3, li, .small, .muted { overflow-wrap: break-word; }
   .scan-tile { padding: 0.5rem; }
   .scan-tile-value { font-size: 1rem; }
 }
+
+/* Excel-import */
+.import-table td { vertical-align: top; }
+.import-table input:not([type="checkbox"]), .import-table select { min-width: 0; width: 100%; padding: 0.3rem 0.4rem; }
+.import-table td:nth-child(3) input { min-width: 9rem; }
+.import-table td:nth-child(4) input { min-width: 12rem; }
+.import-photo .multi-thumbs { width: 7rem; flex: 0 0 7rem; }
+.import-photo .multi-thumbs.two { width: 12rem; flex-basis: 12rem; }
+.import-photo .multi-thumbs figure { max-width: none; }

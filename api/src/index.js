@@ -17,6 +17,7 @@ import * as tastingSync from './tastingSync.js';
 import * as mcp from './mcp.js';
 import * as news from './news.js';
 import * as scan from './scan.js';
+import * as importer from './importer.js';
 import { tenantEnv, HouseholdDB } from './tenant.js';
 
 export { HouseholdDB };
@@ -90,6 +91,7 @@ route('PUT',    '/api/wines/:id', wines.updateWine);
 route('DELETE', '/api/wines/:id', wines.deleteWine);
 route('POST',   '/api/wines/:id/favorite', wines.toggleFavorite);
 route('POST',   '/api/wines/:id/check', wines.setChecked);
+route('POST',   '/api/wines/:id/photos', importer.setWinePhotos);
 route('POST',   '/api/wines/:id/bottles', wines.addBottles);
 route('PUT',    '/api/wines/:id/bottles/:bottleId', wines.updateBottle);
 route('POST',   '/api/wines/:id/bottles/:bottleId/remove', wines.removeBottle);
@@ -114,6 +116,10 @@ route('POST',   '/api/ai/price', ai.priceEstimate);
 route('POST',   '/api/ai/pair', ai.pairFromCellar);
 route('POST',   '/api/ai/dishes', ai.dishesForWine);
 route('GET',    '/api/ai/settings', ai.getAiSettings);
+
+route('POST',   '/api/import/recognize', importer.recognizeRows); // Excel/CSV: rijen herkennen (max 25 per AI-actie)
+route('GET',    '/api/import/photo-candidates', importer.listPhotoCandidates);
+route('POST',   '/api/import/match-photo', importer.matchPhoto);
 
 route('GET',    '/api/intake', intake.listIntake);
 route('POST',   '/api/intake', intake.addIntake);
