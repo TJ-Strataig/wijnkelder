@@ -245,6 +245,98 @@ test('cron: meldingen per huishouden, zonder fouten', async () => {
   assert.deepEqual(errors.filter((e) => !e.startsWith('nieuws')), []);
 });
 
+test('AI: één sleutel van de hoofdbeheerder voor iedereen, onzichtbaar voor anderen; Sonnet standaard; dag- en weeklimiet', async () => {
+  const { env, tije } = await setup();
+  const marieke = await ownCellarUser(env, tije);
+  const key = `sk-ant-api03-${'K'.repeat(40)}`;
+  // Alleen de hoofdbeheerder beheert de sleutel.
+  assert.equal((await call(worker, env, '/api/ai/settings', { method: 'PUT', token: marieke.token, body: { provider: 'anthropic', model: 'claude-opus-5-5', api_key: key } })).status, 403);
+  assert.equal((await call(worker, env, '/api/ai/settings', { method: 'DELETE', token: marieke.token })).status, 403);
+  assert.equal((await call(worker, env, '/api/ai/test', { method: 'POST', token: marieke.token })).status, 403);
+  const put = await call(worker, env, '/api/ai/settings', { method: 'PUT', token: tije.token, body: { provider: 'anthropic', model: 'claude-opus-5-5', api_key: key } });
+  assert.equal(put.status, 200, put.text);
+  assert.equal(put.json.can_edit, true);
+  assert.ok(put.json.active.key_hint);
+
+  const s = await call(worker, env, '/api/ai/settings', { token: marieke.token });
+  assert.equal(s.status, 200);
+  assert.equal(s.json.can_edit, false);
+  assert.equal(s.json.active.model, 'claude-sonnet-5-5', 'genodigden standaard op Sonnet, ook als de hoofdbeheerder Opus koos');
+  assert.equal(s.json.active.key_hint, null);
+  assert.doesNotMatch(s.text, /sk-ant|KKKK/);
+  assert.deepEqual(s.json.models.map((m) => m.id), ['claude-sonnet-5-5', 'claude-opus-5-5']);
+  assert.deepEqual(s.json.quota.ai, { day: 0, day_limit: 60, week: 0, week_limit: 180 });
+  assert.deepEqual(s.json.quota.chat, { day: 0, day_limit: 120, week: 0, week_limit: 300 });
+
+  const seen = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    assert.ok(String(url).startsWith('https://api.anthropic.com/'), String(url));
+    seen.push({ key: new Headers(opts.headers).get('x-api-key'), body: JSON.parse(opts.body) });
+    return Response.json({ content: [{ type: 'text', text: JSON.stringify({ changes: [] }) }] });
+  };
+  try {
+    const w = await addWine(env, marieke, { name: 'Rioja van Marieke' });
+    const review = (token, wine, body = {}) => call(worker, env, '/api/ai/review', { method: 'POST', token, body: { wine_id: wine, use_photos: false, ...body } });
+    let r = await review(marieke.token, w.id);
+    assert.equal(r.status, 200, r.text);
+    assert.equal(seen[0].key, key, 'de sleutel van de hoofdbeheerder');
+    assert.equal(seen[0].body.model, 'claude-sonnet-5-5');
+    r = await review(marieke.token, w.id, { model: 'claude-opus-5-5' });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(seen[1].body.model, 'claude-opus-5-5');
+    assert.equal((await review(marieke.token, w.id, { model: 'claude-haiku-4-5' })).status, 400);
+
+    // Daglimiet: na 60 AI-acties vandaag niet meer (de geweigerde telt niet mee).
+    const { quota } = (await call(worker, env, '/api/ai/settings', { token: marieke.token })).json;
+    assert.equal(quota.ai.day, 2, 'een ongeldige keuze telt niet mee');
+    const dayKey = (await env.DB.prepare("SELECT key FROM rate_limits WHERE key LIKE 'q:ai:d:%'").first()).key;
+    const weekKey = (await env.DB.prepare("SELECT key FROM rate_limits WHERE key LIKE 'q:ai:w:%'").first()).key;
+    await env.DB.prepare('UPDATE rate_limits SET count = 60 WHERE key = ?').bind(dayKey).run();
+    r = await review(marieke.token, w.id);
+    assert.equal(r.status, 429);
+    assert.match(r.json.error, /daglimiet van 60 AI-acties/);
+    assert.equal((await env.DB.prepare('SELECT count FROM rate_limits WHERE key = ?').bind(weekKey).first()).count, 2, 'weekteller teruggezet');
+    // Weeklimiet: 180 per week.
+    await env.DB.prepare('UPDATE rate_limits SET count = 0 WHERE key = ?').bind(dayKey).run();
+    await env.DB.prepare('UPDATE rate_limits SET count = 180 WHERE key = ?').bind(weekKey).run();
+    r = await review(marieke.token, w.id);
+    assert.equal(r.status, 429);
+    assert.match(r.json.error, /weeklimiet van 180 AI-acties/);
+    assert.equal(seen.length, 2, 'geen AI-aanroep boven de limiet');
+
+    // Tije (oorspronkelijk huishouden) heeft geen dag- of weeklimiet en houdt zijn eigen model.
+    const tw = await addWine(env, tije, { name: 'Barolo van Tije' });
+    r = await review(tije.token, tw.id);
+    assert.equal(r.status, 200, r.text);
+    assert.equal(seen[2].body.model, 'claude-opus-5-5');
+    assert.equal((await env.DB.prepare(`SELECT COUNT(*) AS n FROM rate_limits WHERE key LIKE ?`).bind(`q:%:${tije.id}:%`).first()).n, 0);
+
+    // De dagelijkse opschoning laat lopende weektellers staan.
+    await env.DB.prepare('UPDATE rate_limits SET window_start = ? WHERE key = ?').bind(Math.floor(Date.now() / 1000) - 3 * 86400, weekKey).run();
+    await worker.scheduled({}, env, {});
+    assert.ok(await env.DB.prepare('SELECT 1 FROM rate_limits WHERE key = ?').bind(weekKey).first());
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('AI: chatlimiet per dag (120) en week (300) voor een eigen wijnkelder', async () => {
+  const { env, tije } = await setup();
+  const marieke = await ownCellarUser(env, tije);
+  const { aiLimit } = await import('../src/util.js');
+  const { tenantEnv } = await import('../src/tenant.js');
+  const hid = (await env.DB.prepare('SELECT household_id FROM users WHERE id = ?').bind(marieke.id).first()).household_id;
+  const tenv = tenantEnv(env, hid);
+  for (let i = 0; i < 120; i++) await aiLimit(tenv, marieke, 'chat');
+  await assert.rejects(aiLimit(tenv, marieke, 'chat'), /daglimiet van 120 chatberichten/);
+  await env.DB.prepare("UPDATE rate_limits SET count = 0 WHERE key LIKE 'q:chat:d:%'").run();
+  await env.DB.prepare("UPDATE rate_limits SET count = 300 WHERE key LIKE 'q:chat:w:%'").run();
+  await assert.rejects(aiLimit(tenv, marieke, 'chat'), /weeklimiet van 300 chatberichten/);
+  // AI-acties hebben een eigen teller.
+  await aiLimit(tenv, marieke, 'ai');
+});
+
 test('database van een huishouden: batch is één transactie en changes klopt', async () => {
   const { householdDb } = await import('../src/tenant.js');
   const ns = await makeHouseholds();

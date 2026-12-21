@@ -1,5 +1,5 @@
 // Herkomst: coördinaten van wijnen (geocoding via OpenStreetMap Nominatim) en producentprofielen (AI).
-import { HttpError, json, readJson, uuid, nowIso, str, num, strArray, rateLimit, logActivity, safeHttpsUrl } from './util.js';
+import { HttpError, json, readJson, uuid, nowIso, str, num, strArray, rateLimit, logActivity, safeHttpsUrl, aiLimit } from './util.js';
 import { chatJson } from './ai.js';
 
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
@@ -213,7 +213,7 @@ export async function getProducer(req, env) {
 
 // POST /api/producers/profile { name } — laat de AI een profiel van de wijnboer schrijven en slaat het op.
 export async function buildProducerProfile(req, env, { user }) {
-  await rateLimit(env, `ai:${user.id}`, 60, 3600);
+  await aiLimit(env, user);
   const body = await readJson(req, 5000);
   const name = str(body.name, { max: 200, required: true, name: 'Naam' });
   const key = nameKey(name);

@@ -3,7 +3,7 @@
 //  1. Onderwerpcontrole VOOR het antwoord (aparte, goedkope classificatie) → off-topic wordt beleefd afgewezen zonder de agent te raadplegen.
 //  2. Systeeminstructie die alleen wijn toestaat en elk ander verzoek laat afwijzen.
 //  3. Gereedschappen die uitsluitend wijngegevens kunnen lezen/schrijven — de agent kán niets anders.
-import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, photoMeta, isValidPhotoKey, signPhotoUrl, logActivity, WINE_TYPES, BOTTLE_REMOVE_REASONS, jsonObject } from './util.js';
+import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, photoMeta, isValidPhotoKey, signPhotoUrl, logActivity, WINE_TYPES, BOTTLE_REMOVE_REASONS, jsonObject, aiLimit } from './util.js';
 import { chatJson, chatWithTools } from './ai.js';
 import { findDuplicateWine } from './wines.js';
 import { tonight as tonightHandler, restaurant as restaurantHandler } from './sommelier.js';
@@ -201,7 +201,7 @@ export async function clearHistory(req, env, { user }) {
 
 // POST /api/sommelier/chat { text, image? (dataURL) }
 export async function chat(req, env, { user }) {
-  await rateLimit(env, `chat:${user.id}`, 120, 3600);
+  await aiLimit(env, user, 'chat');
   const body = await readJson(req, 23_000_000);
   const text = str(body.text, { max: 2000 }) || '';
   const image = typeof body.image === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.image) && body.image.length < 11_000_000 ? body.image : null;

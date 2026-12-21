@@ -11,7 +11,7 @@ const session = { user: { id: 'test-member', name: 'Testlid', role: 'member' } }
 let get;
 const defaults = {
   '/api/auth/passkeys': { passkeys: [] },
-  '/api/ai/settings': { providers: { anthropic: { label: 'Testprovider', models: [{ id: 'test', label: 'Testmodel' }] } } },
+  '/api/ai/settings': { providers: { anthropic: { label: 'Testprovider', models: [{ id: 'test', label: 'Testmodel' }] } }, can_edit: true },
   '/api/notifications/prefs': { prefs: {}, push_available: false },
   '/api/admin/users': { users: [], invites: [], households: [], can_invite: true },
   '/api/intake': { items: [], counts: { pending: 0, recognized: 0, failed: 0, approved: 0, skipped: 0 } },

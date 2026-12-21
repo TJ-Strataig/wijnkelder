@@ -249,7 +249,7 @@ export default {
       env.DB.prepare('DELETE FROM challenges WHERE expires_at < ?').bind(now),
       env.DB.prepare('DELETE FROM app_link_codes WHERE expires_at < ?').bind(now),
       env.DB.prepare('DELETE FROM invites WHERE used_at IS NULL AND expires_at < ?').bind(now),
-      env.DB.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(Math.floor(Date.now() / 1000) - 86400),
+      env.DB.prepare("DELETE FROM rate_limits WHERE (key NOT LIKE 'q:%' AND window_start < ?) OR window_start < ?").bind(Math.floor(Date.now() / 1000) - 86400, Math.floor(Date.now() / 1000) - 9 * 86400),
     ]);
   },
 };

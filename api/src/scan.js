@@ -1,7 +1,7 @@
 // Sommelier "In de winkel": foto van een fles (voor- en achterkant) → wat is het, wat mag je verwachten, kwaliteit,
 // prijs/kwaliteit en een koopadvies. Daarnaast een vergelijking met de eigen kelder en eigen proefnotities
 // (die komt uit de database, niet van de AI). De foto's worden niet bewaard.
-import { HttpError, json, readJson, str, num, rateLimit, logActivity } from './util.js';
+import { HttpError, json, readJson, str, num, rateLimit, logActivity, aiLimit } from './util.js';
 import { chatJson, sanitizeRecognition } from './ai.js';
 import { norm } from './news.js';
 
@@ -109,7 +109,7 @@ export async function cellarContext(env, wine) {
 
 // POST /api/sommelier/scan  { image, back_image?, shelf_price?, store?, question? }
 export async function scanBottle(req, env, { user }) {
-  await rateLimit(env, `ai:${user.id}`, 60, 3600);
+  await aiLimit(env, user);
   const body = await readJson(req, 23_000_000);
   const front = image(body.image, 'voorkant');
   if (!front) throw new HttpError(400, 'Maak eerst een foto van de voorkant van de fles.');

@@ -138,7 +138,7 @@ Opnieuw gecontroleerd en in orde bevonden: router/autorisatie, WebAuthn-flow, SQ
 - **Foto's**: het huishouden staat in de R2-metadata; een foto van een ander huishouden geldt als niet gevonden bij koppelen, AI-gebruik en verwijderen.
 - **Uitschakelen**: een uitgeschakelde wijnkelder verliest direct alle sessies; sessies, Wijnnotities- en Claude-sleutels van de leden worden bij elke aanvraag geweigerd.
 - **Koppeling aan één account**: een uitnodiging vanuit Wijnnotities bevat het Wijnnotities-account (`external_ref`); de wijnkelder geeft dat bij het koppelen terug en Wijnnotities koppelt alleen dat account.
-- **Kosten**: de terugval-AI-sleutel van de server geldt alleen voor het oorspronkelijke huishouden; een eigen wijnkelder gebruikt een eigen sleutel.
+- **AI-sleutel en kosten**: er is één sleutel, alleen in te stellen, te testen en te verwijderen door de hoofdbeheerder (403 voor anderen, ook voor beheerders van een eigen wijnkelder). Gebruikers van een eigen wijnkelder krijgen geen sleutelhint of naam van wie hem instelde. Hun gebruik is begrensd op 60 AI-acties en 120 chatberichten per dag en 180 en 300 per week, met een voorwaardelijke teller (ook bij gelijktijdige verzoeken niet te overschrijden). Zet daarnaast een maandbudget in de Anthropic Console.
 
 ## Koppeling met Wijnnotities
 

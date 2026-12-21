@@ -1,5 +1,5 @@
 // Sommelier-functies: "Wat drinken we vanavond?", restaurant-modus (wijnkaart lezen), en de wekelijkse/dagelijkse push.
-import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, logActivity } from './util.js';
+import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, logActivity, aiLimit } from './util.js';
 import { chatJson } from './ai.js';
 import { addNotification } from './insights.js';
 import { gdb, householdOf } from './tenant.js';
@@ -29,7 +29,7 @@ async function cellarContext(env) {
 
 // POST /api/sommelier/tonight { dish?, mood?, guests?, occasion? }
 export async function tonight(req, env, { user }) {
-  await rateLimit(env, `ai:${user.id}`, 60, 3600);
+  await aiLimit(env, user);
   const body = await readJson(req, 5000);
   const ctx = await cellarContext(env);
   if (!ctx.wines.length) return json({ picks: [], summary: 'De kelder is leeg.' });
@@ -46,7 +46,7 @@ export async function tonight(req, env, { user }) {
 
 // POST /api/sommelier/restaurant { image: dataURL, dish?, budget? } — leest een wijnkaart en adviseert.
 export async function restaurant(req, env, { user }) {
-  await rateLimit(env, `ai:${user.id}`, 60, 3600);
+  await aiLimit(env, user);
   const body = await readJson(req, 12_000_000);
   const image = body.image;
   if (typeof image !== 'string' || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image)) throw new HttpError(400, 'Stuur de foto van de wijnkaart als data-URL.');
