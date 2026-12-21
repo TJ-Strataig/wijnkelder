@@ -1,6 +1,6 @@
 // Beoordelingswachtrij: bulk-foto's die (op de telefoon) zijn geüpload en herkend, en later (op de desktop) worden goedgekeurd.
 // Niets uit deze wachtrij komt in de kelder zonder expliciete goedkeuring.
-import { HttpError, json, readJson, uuid, nowIso, str, num, oneOf, isValidPhotoKey, signPhotoUrl, logActivity, jsonObject, quantity as bottleQuantity } from './util.js';
+import { HttpError, json, readJson, uuid, nowIso, str, num, oneOf, isValidPhotoKey, getOwnPhoto, signPhotoUrl, logActivity, jsonObject, quantity as bottleQuantity } from './util.js';
 import { createWine, addBottles } from './wines.js';
 import { mutation } from './mutation.js';
 
@@ -36,7 +36,7 @@ async function intakePhotoKey(env, v) {
   const key = v === undefined || v === null || v === '' ? null : String(v);
   if (key !== null) {
     if (!isValidPhotoKey(key)) throw new HttpError(400, 'Ongeldige fotoverwijzing.');
-    if (!(await env.FOTOS.get(key))) throw new HttpError(400, 'Foto niet gevonden.');
+    if (!(await getOwnPhoto(env, key))) throw new HttpError(400, 'Foto niet gevonden.');
   }
   return key;
 }

@@ -14,6 +14,8 @@ import {
   rateLimit, clientIp, logActivity, BOTTLE_REMOVE_REASONS,
 } from './util.js';
 import { attachTastingsToBottles } from './tastingSync.js';
+import { gdb } from './tenant.js';
+import { makeInvite, isOwner } from './auth.js';
 
 const CLIENTS = { wijnnotities: { name: 'Wijnnotities', redirectEnv: 'WIJNNOTITIES_REDIRECT' } };
 // Namen in het overzicht; 'claude' is geen OAuth-client (geen authorize/token-stroom), alleen een zelf aangemaakte sleutel.
@@ -49,8 +51,8 @@ export async function authorize(req, env, { user }) {
   }
   await rateLimit(env, `link-authorize:${user.id}`, 20, 3600);
   const code = randomToken(32);
-  await env.DB.prepare('DELETE FROM app_link_codes WHERE expires_at < ?').bind(nowIso()).run();
-  await env.DB.prepare(
+  await gdb(env).prepare('DELETE FROM app_link_codes WHERE expires_at < ?').bind(nowIso()).run();
+  await gdb(env).prepare(
     'INSERT INTO app_link_codes (code_hash, user_id, client, redirect_uri, code_challenge, expires_at) VALUES (?, ?, ?, ?, ?, ?)'
   ).bind(await sha256Hex(code), user.id, c.id, c.redirect, body.code_challenge, plusIso(CODE_TTL_MS)).run();
   const params = new URLSearchParams({ code, state: body.state });
@@ -67,24 +69,27 @@ export async function token(req, env) {
   if (typeof body.code !== 'string' || !B64URL(43, 43).test(body.code)) throw invalid();
   if (typeof body.code_verifier !== 'string' || !B64URL(43, 128).test(body.code_verifier)) throw invalid();
   // Eenmalig: de code wordt in dezelfde stap opgehaald én verwijderd.
-  const row = await env.DB.prepare('DELETE FROM app_link_codes WHERE code_hash = ? RETURNING *').bind(await sha256Hex(body.code)).first();
+  const row = await gdb(env).prepare('DELETE FROM app_link_codes WHERE code_hash = ? RETURNING *').bind(await sha256Hex(body.code)).first();
   if (!row || row.expires_at < nowIso() || row.client !== c.id || row.redirect_uri !== body.redirect_uri || row.redirect_uri !== c.redirect) throw invalid();
   if ((await sha256B64url(body.code_verifier)) !== row.code_challenge) throw invalid();
-  const u = await env.DB.prepare('SELECT id, name, disabled FROM users WHERE id = ?').bind(row.user_id).first();
-  if (!u || u.disabled) throw invalid();
+  const u = await gdb(env).prepare(
+    'SELECT u.id, u.name, u.disabled, u.external_ref, COALESCE(h.disabled, 0) AS household_disabled FROM users u LEFT JOIN households h ON h.id = u.household_id WHERE u.id = ?'
+  ).bind(row.user_id).first();
+  if (!u || u.disabled || u.household_disabled) throw invalid();
   const accessToken = TOKEN_PREFIX + randomToken(32);
   const id = uuid();
   const expiresAt = plusIso(TOKEN_TTL_MS);
-  await env.DB.prepare('INSERT INTO app_links (id, user_id, client, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)')
+  await gdb(env).prepare('INSERT INTO app_links (id, user_id, client, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)')
     .bind(id, u.id, c.id, await sha256Hex(accessToken), expiresAt).run();
   await logActivity(env, u.id, 'link.created', 'app_link', id, { app: c.name });
-  return json({ access_token: accessToken, token_type: 'Bearer', expires_at: expiresAt, user: { id: u.id, name: u.name } });
+  // external_ref: het Wijnnotities-account waarvoor deze wijnkelder is uitgenodigd (null bij het oorspronkelijke huishouden).
+  return json({ access_token: accessToken, token_type: 'Bearer', expires_at: expiresAt, user: { id: u.id, name: u.name, external_ref: u.external_ref || null } });
 }
 
 // ---- beheer door het lid zelf ------------------------------------------------------------------------------
 
 export async function listLinks(req, env, { user }) {
-  const rows = (await env.DB.prepare(
+  const rows = (await gdb(env).prepare(
     `SELECT id, client, created_at, last_used_at, expires_at FROM app_links
      WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC`
   ).bind(user.id, nowIso()).all()).results;
@@ -92,7 +97,7 @@ export async function listLinks(req, env, { user }) {
 }
 
 export async function revokeLink(req, env, { user, params }) {
-  const res = await env.DB.prepare('UPDATE app_links SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL')
+  const res = await gdb(env).prepare('UPDATE app_links SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL')
     .bind(nowIso(), params.id, user.id).run();
   if (!res.meta.changes) throw new HttpError(404, 'Koppeling niet gevonden.');
   await logActivity(env, user.id, 'link.revoked', 'app_link', params.id);
@@ -105,18 +110,19 @@ export async function authenticateLink(env, req) {
   const m = (req.headers.get('Authorization') || '').match(TOKEN_RE);
   if (!m) return null;
   const hash = await sha256Hex(m[1]);
-  const row = await env.DB.prepare(
-    `SELECT l.id AS link_id, l.client, l.expires_at, l.revoked_at, l.last_used_at, u.id, u.name, u.role, u.disabled
-     FROM app_links l JOIN users u ON u.id = l.user_id WHERE l.token_hash = ?`
+  const row = await gdb(env).prepare(
+    `SELECT l.id AS link_id, l.client, l.expires_at, l.revoked_at, l.last_used_at, u.id, u.name, u.role, u.disabled,
+            u.household_id, COALESCE(h.disabled, 0) AS household_disabled
+     FROM app_links l JOIN users u ON u.id = l.user_id LEFT JOIN households h ON h.id = u.household_id WHERE l.token_hash = ?`
   ).bind(hash).first();
-  if (!row || !Object.hasOwn(CLIENTS, row.client) || row.revoked_at || row.disabled || row.expires_at < nowIso()) return null;
+  if (!row || !Object.hasOwn(CLIENTS, row.client) || row.revoked_at || row.disabled || row.household_disabled || row.expires_at < nowIso()) return null;
   await touchLink(env, row);
-  return { id: row.id, name: row.name, role: row.role, linkId: row.link_id, client: row.client };
+  return { id: row.id, name: row.name, role: row.role, household_id: row.household_id || null, linkId: row.link_id, client: row.client };
 }
 
 async function touchLink(env, row) {
   if (!row.last_used_at || Date.now() - Date.parse(row.last_used_at) > 3600 * 1000) {
-    await env.DB.prepare('UPDATE app_links SET last_used_at = ? WHERE id = ?').bind(nowIso(), row.link_id).run();
+    await gdb(env).prepare('UPDATE app_links SET last_used_at = ? WHERE id = ?').bind(nowIso(), row.link_id).run();
   }
 }
 
@@ -140,13 +146,13 @@ export async function createClaudeLink(req, env, { user }) {
   await rateLimit(env, `claude-link:${user.id}`, 10, 3600);
   const body = await readJson(req, 1000);
   const write = body.write === true;
-  const active = (await env.DB.prepare('SELECT COUNT(*) AS n FROM app_links WHERE user_id = ? AND client IN (?, ?) AND revoked_at IS NULL AND expires_at > ?')
+  const active = (await gdb(env).prepare('SELECT COUNT(*) AS n FROM app_links WHERE user_id = ? AND client IN (?, ?) AND revoked_at IS NULL AND expires_at > ?')
     .bind(user.id, ...CLAUDE_CLIENTS, nowIso()).first()).n;
   if (active >= MAX_CLAUDE_LINKS) throw new HttpError(409, `Je hebt al ${MAX_CLAUDE_LINKS} Claude-koppelingen. Trek er eerst een in.`);
   const token = CLAUDE_PREFIX + randomToken(32);
   const id = uuid();
   const expiresAt = plusIso(CLAUDE_TTL_MS);
-  await env.DB.prepare('INSERT INTO app_links (id, user_id, client, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)')
+  await gdb(env).prepare('INSERT INTO app_links (id, user_id, client, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)')
     .bind(id, user.id, write ? CLAUDE_RW_CLIENT : CLAUDE_CLIENT, await sha256Hex(token), expiresAt).run();
   await logActivity(env, user.id, 'link.created', 'app_link', id, { app: write ? 'Claude (lezen en wijzigen)' : 'Claude (alleen lezen)' });
   return json({ id, token, write, expires_at: expiresAt, mcp_url: `${new URL(req.url).origin}/mcp` }, 201);
@@ -158,7 +164,7 @@ export async function setClaudeWrite(req, env, { user, params }) {
   const body = await readJson(req, 1000);
   if (typeof body.write !== 'boolean') throw new HttpError(400, 'write moet true of false zijn.');
   const client = body.write ? CLAUDE_RW_CLIENT : CLAUDE_CLIENT;
-  const res = await env.DB.prepare('UPDATE app_links SET client = ? WHERE id = ? AND user_id = ? AND client IN (?, ?) AND revoked_at IS NULL AND expires_at > ?')
+  const res = await gdb(env).prepare('UPDATE app_links SET client = ? WHERE id = ? AND user_id = ? AND client IN (?, ?) AND revoked_at IS NULL AND expires_at > ?')
     .bind(client, params.id, user.id, ...CLAUDE_CLIENTS, nowIso()).run();
   if (!res.meta.changes) throw new HttpError(404, 'Claude-koppeling niet gevonden.');
   await logActivity(env, user.id, 'link.updated', 'app_link', params.id, { app: APP_NAMES[client] });
@@ -177,13 +183,14 @@ export function claudeKeyFrom(req) {
 export async function authenticateClaude(env, req) {
   const key = claudeKeyFrom(req);
   if (!key) return null;
-  const row = await env.DB.prepare(
-    `SELECT l.id AS link_id, l.client, l.expires_at, l.revoked_at, l.last_used_at, u.id, u.name, u.role, u.disabled
-     FROM app_links l JOIN users u ON u.id = l.user_id WHERE l.token_hash = ?`
+  const row = await gdb(env).prepare(
+    `SELECT l.id AS link_id, l.client, l.expires_at, l.revoked_at, l.last_used_at, u.id, u.name, u.role, u.disabled,
+            u.household_id, COALESCE(h.disabled, 0) AS household_disabled
+     FROM app_links l JOIN users u ON u.id = l.user_id LEFT JOIN households h ON h.id = u.household_id WHERE l.token_hash = ?`
   ).bind(await sha256Hex(key)).first();
-  if (!row || !CLAUDE_CLIENTS.includes(row.client) || row.revoked_at || row.disabled || row.expires_at < nowIso()) return null;
+  if (!row || !CLAUDE_CLIENTS.includes(row.client) || row.revoked_at || row.disabled || row.household_disabled || row.expires_at < nowIso()) return null;
   await touchLink(env, row);
-  return { id: row.id, name: row.name, role: row.role, linkId: row.link_id, write: row.client === CLAUDE_RW_CLIENT };
+  return { id: row.id, name: row.name, role: row.role, household_id: row.household_id || null, linkId: row.link_id, write: row.client === CLAUDE_RW_CLIENT };
 }
 
 // ---- koppel-API -------------------------------------------------------------------------------------------
@@ -312,9 +319,44 @@ export async function linkTastings(req, env, { user }) {
 
 // De app trekt zijn eigen sleutel in (bij ontkoppelen in Wijnnotities).
 export async function linkRevokeSelf(req, env, { user }) {
-  await env.DB.prepare('UPDATE app_links SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').bind(nowIso(), user.linkId).run();
+  await gdb(env).prepare('UPDATE app_links SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').bind(nowIso(), user.linkId).run();
   await logActivity(env, user.id, 'link.revoked', 'app_link', user.linkId, { by: 'app' });
   return json({ ok: true });
+}
+
+// ---- uitnodigen vanuit Wijnnotities (alleen met de koppelsleutel van de hoofdbeheerder) ---------------------
+// Wijnnotities vraagt een uitnodiging voor een eigen wijnkelder aan voor één van zijn gebruikers. `ref` is het
+// Wijnnotities-account; alleen dat account kan de nieuwe wijnkelder later koppelen (zie token → external_ref).
+
+const REF_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+export async function linkCreateInvite(req, env, { user }) {
+  if (!isOwner(user)) throw new HttpError(403, 'Alleen de hoofdbeheerder kan uitnodigen.');
+  await rateLimit(env, `link-invite:${user.id}`, 20, 86400);
+  const body = await readJson(req, 2000);
+  const name = str(body.name, { max: 60, required: true, name: 'Naam' });
+  if (typeof body.ref !== 'string' || !REF_RE.test(body.ref)) throw new HttpError(400, 'Ongeldig account.');
+  // Een account krijgt maar één eigen wijnkelder: bestaat er al een (of een open uitnodiging), dan geen nieuwe.
+  const existing = await gdb(env).prepare('SELECT id FROM users WHERE external_ref = ? AND disabled = 0').bind(body.ref).first();
+  if (existing) throw new HttpError(409, 'Deze gebruiker heeft al een eigen wijnkelder.');
+  await gdb(env).prepare('DELETE FROM invites WHERE external_ref = ? AND used_at IS NULL').bind(body.ref).run();
+  const inv = await makeInvite(env, user, { name, role: 'admin', ownCellar: true, externalRef: body.ref });
+  return json({ id: inv.id, token: inv.token, expires_in_hours: inv.expiresInHours }, 201);
+}
+
+// Status per Wijnnotities-account: heeft het een eigen wijnkelder of een open uitnodiging?
+export async function linkInviteStatus(req, env, { user }) {
+  if (!isOwner(user)) throw new HttpError(403, 'Alleen de hoofdbeheerder kan dit zien.');
+  const users = (await gdb(env).prepare(
+    `SELECT u.external_ref AS ref, u.disabled, COALESCE(h.disabled, 0) AS household_disabled FROM users u
+     LEFT JOIN households h ON h.id = u.household_id WHERE u.external_ref IS NOT NULL`
+  ).all()).results;
+  const invites = (await gdb(env).prepare('SELECT external_ref AS ref, expires_at FROM invites WHERE external_ref IS NOT NULL AND used_at IS NULL AND expires_at > ?')
+    .bind(nowIso()).all()).results;
+  const out = {};
+  for (const i of invites) out[i.ref] = { status: 'invited', expires_at: i.expires_at };
+  for (const u of users) out[u.ref] = { status: u.disabled || u.household_disabled ? 'disabled' : 'active' };
+  return json({ accounts: out });
 }
 
 export function removedTastingEndpoint() {

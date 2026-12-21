@@ -1,3 +1,4 @@
+import { gdb, householdOf } from './tenant.js';
 // Algemene hulpfuncties: antwoorden, CORS, beveiligingsheaders, validatie, hashing.
 
 export class HttpError extends Error {
@@ -170,15 +171,15 @@ export function isoDate(v, { name = 'datum' } = {}) {
 
 export async function rateLimit(env, key, limit, windowSeconds) {
   const now = Math.floor(Date.now() / 1000);
-  const row = await env.DB.prepare('SELECT window_start, count FROM rate_limits WHERE key = ?').bind(key).first();
+  const row = await gdb(env).prepare('SELECT window_start, count FROM rate_limits WHERE key = ?').bind(key).first();
   if (!row || now - row.window_start >= windowSeconds) {
-    await env.DB.prepare(
+    await gdb(env).prepare(
       'INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET window_start = excluded.window_start, count = 1'
     ).bind(key, now).run();
     return;
   }
   if (row.count >= limit) throw new HttpError(429, 'Te veel verzoeken. Probeer het later opnieuw.');
-  await env.DB.prepare('UPDATE rate_limits SET count = count + 1 WHERE key = ?').bind(key).run();
+  await gdb(env).prepare('UPDATE rate_limits SET count = count + 1 WHERE key = ?').bind(key).run();
 }
 
 export function clientIp(req) {
@@ -193,6 +194,22 @@ async function hmacKey(secret) {
 
 // Alleen sleutels van dit exacte formaat worden ondertekend, opgeslagen of geserveerd.
 export const PHOTO_KEY_RE = /^labels\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|heic)$/;
+
+// Foto's staan in één bucket; bij een eigen wijnkelder hoort het huishouden in de metadata. Een foto van een ander
+// huishouden telt als niet gevonden (ook al zijn de sleutels willekeurig en worden ze nooit gedeeld).
+export function photoMeta(env, user, extra = {}) {
+  const h = householdOf(env);
+  return { uploadedBy: user.id, ...(h ? { household: h } : {}), ...extra };
+}
+
+export function photoBelongs(env, obj) {
+  return !!obj && (obj.customMetadata?.household || null) === householdOf(env);
+}
+
+export async function getOwnPhoto(env, key) {
+  const obj = await env.FOTOS.get(key);
+  return photoBelongs(env, obj) ? obj : null;
+}
 
 export function isValidPhotoKey(key) {
   return typeof key === 'string' && PHOTO_KEY_RE.test(key);

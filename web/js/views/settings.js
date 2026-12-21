@@ -20,7 +20,9 @@ export async function render(main, context) {
 
 async function personalView(main, { navigate }) {
   const user = session.user;
-  main.append(el('p', { class: 'muted', text: `Ingelogd als ${user?.name} (${user?.role === 'admin' ? 'beheerder' : 'lid'})` }));
+  const who = el('p', { class: 'muted', text: `Ingelogd als ${user?.name} (${user?.role === 'admin' ? 'beheerder' : 'lid'})` });
+  main.append(who);
+  api.get('/api/auth/me').then(({ user: me }) => { if (me?.household) who.textContent += ` · ${me.household}`; }).catch(() => {});
 
   const design = el('div', { class: 'card' });
   const designSelect = select([['modern', 'Modern'], ['classic', 'Klassiek']], { value: getDesign() });

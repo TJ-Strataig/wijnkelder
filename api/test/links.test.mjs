@@ -50,7 +50,7 @@ test('koppelen: toestemming + PKCE levert een sleutel die alleen voor /api/link/
   const tije = await seedUser(env, { name: 'Tije' });
   const { token, code, verifier, user } = await link(env, tije);
   assert.match(token, /^wkl_[A-Za-z0-9_-]{43}$/);
-  assert.deepEqual(user, { id: tije.id, name: 'Tije' });
+  assert.deepEqual(user, { id: tije.id, name: 'Tije', external_ref: null });
   // In de database staat alleen de hash.
   const rows = env.DB.raw.prepare('SELECT * FROM app_links').all();
   assert.equal(rows.length, 1); assert.notEqual(rows[0].token_hash, token); assert.equal(rows[0].user_id, tije.id);

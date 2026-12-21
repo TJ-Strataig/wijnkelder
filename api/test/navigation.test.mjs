@@ -13,7 +13,7 @@ const defaults = {
   '/api/auth/passkeys': { passkeys: [] },
   '/api/ai/settings': { providers: { anthropic: { label: 'Testprovider', models: [{ id: 'test', label: 'Testmodel' }] } } },
   '/api/notifications/prefs': { prefs: {}, push_available: false },
-  '/api/admin/users': { users: [], invites: [] },
+  '/api/admin/users': { users: [], invites: [], households: [], can_invite: true },
   '/api/intake': { items: [], counts: { pending: 0, recognized: 0, failed: 0, approved: 0, skipped: 0 } },
   '/api/insights/taste': { household: { tastings: 0 } },
   '/api/stats': {
@@ -142,7 +142,7 @@ test('administrator sees household management inside settings and retains person
   key.value = 'synthetic-draft';
   await button(main, 'Beheer').click();
   assert.match(main.textContent, /Beheer van het huishouden/);
-  assert.ok(button(main, 'Lid uitnodigen'));
+  assert.ok(button(main, '＋ Uitnodigen'));
   assert.equal(main.querySelectorAll('h1').length, 1);
   assert.ok(calls.includes('/api/admin/users'));
   await button(main, 'Persoonlijk & app').click();

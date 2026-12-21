@@ -15,6 +15,7 @@
 //
 // Transport: MCP "Streamable HTTP" zonder sessies; elk JSON-RPC-verzoek krijgt direct een JSON-antwoord.
 import { json, rateLimit, clientIp, WINE_TYPES, SECURITY_HEADERS, HttpError, BOTTLE_REMOVE_REASONS } from './util.js';
+import { tenantEnv } from './tenant.js';
 import { authenticateClaude, claudeKeyFrom, CLAUDE_KEY_HEADER } from './links.js';
 import { WINE_LIST_SQL, updateWine, removeBottle, restoreBottle } from './wines.js';
 import { nameKey } from './origin.js';
@@ -228,6 +229,7 @@ export async function handleMcp(req, env) {
   // Ruim genoeg voor gesprekken, maar een op hol geslagen client kan de dagelijkse D1-limiet niet opmaken.
   await rateLimit(env, `mcp:${user.linkId}`, 120, 3600);
   await rateLimit(env, `mcp-day:${user.linkId}`, 1000, 86400);
+  const tenv = tenantEnv(env, user.household_id); // alleen de eigen wijnkelder
 
   const pv = req.headers.get('MCP-Protocol-Version');
   if (pv && !PROTOCOL_VERSIONS.includes(pv)) return reply(rpcError(null, -32600, `Niet-ondersteunde protocolversie ${pv}.`), 400);
@@ -243,7 +245,7 @@ export async function handleMcp(req, env) {
   if (!messages.length || messages.length > 20) return reply(rpcError(null, -32600, 'Ongeldig verzoek.'), 400);
   const out = [];
   for (const m of messages) {
-    const r = await handleMessage(env, m, user);
+    const r = await handleMessage(tenv, m, user);
     if (r) out.push(r);
   }
   if (!out.length) return reply(null, 202); // alleen meldingen of antwoorden

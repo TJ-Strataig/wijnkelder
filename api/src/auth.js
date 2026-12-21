@@ -9,6 +9,7 @@ import {
   HttpError, json, readJson, uuid, randomToken, sha256Hex, b64url, b64urlDecode,
   nowIso, plusIso, str, oneOf, rateLimit, clientIp, logActivity,
 } from './util.js';
+import { gdb, householdOf, tenantEnv, syncMember } from './tenant.js';
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const SESSION_SLIDING_MS = 30 * 24 * 3600 * 1000;
@@ -21,8 +22,8 @@ function rp(env) {
 
 async function storeChallenge(env, kind, challenge, { userId = null, inviteId = null, payload = null } = {}) {
   const id = uuid();
-  await env.DB.prepare('DELETE FROM challenges WHERE expires_at < ?').bind(nowIso()).run();
-  await env.DB.prepare('INSERT INTO challenges (id, kind, challenge, user_id, invite_id, payload, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+  await gdb(env).prepare('DELETE FROM challenges WHERE expires_at < ?').bind(nowIso()).run();
+  await gdb(env).prepare('INSERT INTO challenges (id, kind, challenge, user_id, invite_id, payload, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(id, kind, challenge, userId, inviteId, payload ? JSON.stringify(payload) : null, plusIso(CHALLENGE_TTL_MS))
     .run();
   return id;
@@ -30,8 +31,8 @@ async function storeChallenge(env, kind, challenge, { userId = null, inviteId = 
 
 async function consumeChallenge(env, id, kind) {
   if (!id || typeof id !== 'string') throw new HttpError(400, 'Ontbrekende challenge.');
-  const row = await env.DB.prepare('SELECT * FROM challenges WHERE id = ? AND kind = ?').bind(id, kind).first();
-  await env.DB.prepare('DELETE FROM challenges WHERE id = ?').bind(id).run();
+  const row = await gdb(env).prepare('SELECT * FROM challenges WHERE id = ? AND kind = ?').bind(id, kind).first();
+  await gdb(env).prepare('DELETE FROM challenges WHERE id = ?').bind(id).run();
   if (!row || row.expires_at < nowIso()) throw new HttpError(400, 'De aanmeldpoging is verlopen. Probeer opnieuw.');
   return { ...row, payload: row.payload ? JSON.parse(row.payload) : null };
 }
@@ -39,7 +40,7 @@ async function consumeChallenge(env, id, kind) {
 async function createSession(env, req, userId) {
   const token = randomToken(32);
   const hash = await sha256Hex(token);
-  await env.DB.prepare(
+  await gdb(env).prepare(
     'INSERT INTO sessions (token_hash, user_id, expires_at, absolute_expires_at, user_agent) VALUES (?, ?, ?, ?, ?)'
   ).bind(hash, userId, plusIso(SESSION_SLIDING_MS), plusIso(SESSION_ABSOLUTE_MS), (req.headers.get('User-Agent') || '').slice(0, 200)).run();
   return token;
@@ -51,22 +52,23 @@ export async function authenticate(env, req) {
   const m = header.match(/^Bearer\s+([A-Za-z0-9_-]{20,200})$/);
   if (!m) return null;
   const hash = await sha256Hex(m[1]);
-  const row = await env.DB.prepare(
-    `SELECT s.token_hash, s.expires_at, s.absolute_expires_at, s.last_seen_at, u.id, u.name, u.role, u.disabled
-     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`
+  const row = await gdb(env).prepare(
+    `SELECT s.token_hash, s.expires_at, s.absolute_expires_at, s.last_seen_at, u.id, u.name, u.role, u.disabled, u.household_id,
+            COALESCE(h.disabled, 0) AS household_disabled
+     FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN households h ON h.id = u.household_id WHERE s.token_hash = ?`
   ).bind(hash).first();
   if (!row) return null;
   const now = nowIso();
-  if (row.disabled || row.expires_at < now || row.absolute_expires_at < now) {
-    await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(hash).run();
+  if (row.disabled || row.household_disabled || row.expires_at < now || row.absolute_expires_at < now) {
+    await gdb(env).prepare('DELETE FROM sessions WHERE token_hash = ?').bind(hash).run();
     return null;
   }
   // Glijdende verlenging, maximaal 1x per uur schrijven.
   if (Date.now() - Date.parse(row.last_seen_at) > 3600 * 1000) {
     const newExp = new Date(Math.min(Date.now() + SESSION_SLIDING_MS, Date.parse(row.absolute_expires_at))).toISOString();
-    await env.DB.prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?').bind(now, newExp, hash).run();
+    await gdb(env).prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?').bind(now, newExp, hash).run();
   }
-  return { id: row.id, name: row.name, role: row.role, tokenHash: hash };
+  return { id: row.id, name: row.name, role: row.role, household_id: row.household_id || null, tokenHash: hash };
 }
 
 function credentialRowToDescriptor(c) {
@@ -83,13 +85,14 @@ export async function registerOptions(req, env) {
   let name, role, inviteId = null;
   if (body.invite) {
     const hash = await sha256Hex(String(body.invite));
-    const inv = await env.DB.prepare('SELECT * FROM invites WHERE token_hash = ?').bind(hash).first();
+    const inv = await gdb(env).prepare('SELECT * FROM invites WHERE token_hash = ?').bind(hash).first();
     if (!inv || inv.used_at || inv.expires_at < nowIso()) throw new HttpError(400, 'Deze uitnodiging is ongeldig of verlopen.');
+    if (inv.new_household && !env.HOUSEHOLDS) throw new HttpError(503, 'Eigen wijnkelders zijn nog niet ingesteld op de server.');
     name = inv.name;
     role = inv.role;
     inviteId = inv.id;
   } else if (body.bootstrap) {
-    const count = (await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first()).n;
+    const count = (await gdb(env).prepare('SELECT COUNT(*) AS n FROM users').first()).n;
     if (count > 0) throw new HttpError(403, 'Er bestaat al een beheerder. Vraag een uitnodiging aan.');
     if (!env.BOOTSTRAP_SECRET || String(body.bootstrap) !== env.BOOTSTRAP_SECRET) {
       throw new HttpError(403, 'Onjuist opstartwachtwoord.');
@@ -140,25 +143,35 @@ export async function registerVerify(req, env) {
 
   if (ch.invite_id) {
     // Uitnodiging atomisch afboeken: voorkomt dubbel gebruik.
-    const upd = await env.DB.prepare('UPDATE invites SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?')
+    const upd = await gdb(env).prepare('UPDATE invites SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?')
       .bind(nowIso(), ch.invite_id, nowIso()).run();
     if (!upd.meta.changes) throw new HttpError(400, 'Deze uitnodiging is al gebruikt of verlopen.');
   } else {
-    const count = (await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first()).n;
+    const count = (await gdb(env).prepare('SELECT COUNT(*) AS n FROM users').first()).n;
     if (count > 0) throw new HttpError(403, 'Er bestaat al een beheerder.');
   }
 
   const label = str(body.label, { max: 60 }) || 'Passkey';
-  await env.DB.batch([
-    env.DB.prepare('INSERT INTO users (id, name, role) VALUES (?, ?, ?)').bind(ch.user_id, name, role),
-    env.DB.prepare(
+  // Uitnodiging voor een eigen wijnkelder: nieuw huishouden met een eigen, lege database; de genodigde beheert het.
+  const inv = ch.invite_id ? await gdb(env).prepare('SELECT household_id, new_household, external_ref, created_by FROM invites WHERE id = ?').bind(ch.invite_id).first() : null;
+  const householdId = inv?.new_household ? uuid() : (inv?.household_id || null);
+  const statements = [];
+  if (inv?.new_household) {
+    statements.push(gdb(env).prepare('INSERT INTO households (id, name, created_by) VALUES (?, ?, ?)').bind(householdId, inv.new_household, inv.created_by));
+  }
+  statements.push(
+    gdb(env).prepare('INSERT INTO users (id, name, role, household_id, external_ref) VALUES (?, ?, ?, ?, ?)')
+      .bind(ch.user_id, name, role, householdId, inv?.external_ref || null),
+    gdb(env).prepare(
       'INSERT INTO credentials (id, user_id, public_key, counter, transports, device_type, backed_up, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     ).bind(credential.id, ch.user_id, b64url(credential.publicKey), credential.counter, JSON.stringify(credential.transports || []),
       credentialDeviceType, credentialBackedUp ? 1 : 0, label),
-  ]);
-  await logActivity(env, ch.user_id, 'user.registered', 'user', ch.user_id, { name, role });
+  );
+  await gdb(env).batch(statements);
+  await syncMember(env, householdId, { id: ch.user_id, name, role, disabled: 0 });
+  await logActivity(tenantEnv(env, householdId), ch.user_id, 'user.registered', 'user', ch.user_id, { name, role });
   const token = await createSession(env, req, ch.user_id);
-  return json({ token, user: { id: ch.user_id, name, role } }, 201);
+  return json({ token, user: { id: ch.user_id, name, role, household: householdId ? inv?.new_household || null : null } }, 201);
 }
 
 // ---- inloggen (discoverable credentials, geen gebruikersnaam nodig) ---------
@@ -179,7 +192,7 @@ export async function loginVerify(req, env) {
   const credId = body.response?.id;
   if (typeof credId !== 'string') throw new HttpError(400, 'Ongeldig antwoord.');
 
-  const cred = await env.DB.prepare(
+  const cred = await gdb(env).prepare(
     'SELECT c.*, u.disabled FROM credentials c JOIN users u ON u.id = c.user_id WHERE c.id = ?'
   ).bind(credId).first();
   if (!cred || cred.disabled) throw new HttpError(401, 'Deze passkey is niet bekend.');
@@ -204,19 +217,22 @@ export async function loginVerify(req, env) {
   }
   if (!verification.verified) throw new HttpError(401, 'Inloggen mislukt.');
 
-  await env.DB.prepare('UPDATE credentials SET counter = ?, last_used_at = ? WHERE id = ?')
+  await gdb(env).prepare('UPDATE credentials SET counter = ?, last_used_at = ? WHERE id = ?')
     .bind(verification.authenticationInfo.newCounter, nowIso(), cred.id).run();
-  const user = await env.DB.prepare('SELECT id, name, role FROM users WHERE id = ?').bind(cred.user_id).first();
+  const user = await gdb(env).prepare(
+    'SELECT u.id, u.name, u.role, u.household_id, COALESCE(h.disabled, 0) AS household_disabled FROM users u LEFT JOIN households h ON h.id = u.household_id WHERE u.id = ?'
+  ).bind(cred.user_id).first();
+  if (user.household_disabled) throw new HttpError(403, 'Deze wijnkelder is uitgeschakeld.');
   const token = await createSession(env, req, user.id);
-  await logActivity(env, user.id, 'user.login', 'user', user.id);
-  return json({ token, user });
+  await logActivity(tenantEnv(env, user.household_id), user.id, 'user.login', 'user', user.id);
+  return json({ token, user: { id: user.id, name: user.name, role: user.role } });
 }
 
 // ---- extra passkey toevoegen voor een ingelogde gebruiker -------------------
 
 export async function addPasskeyOptions(req, env, { user }) {
   const { rpID, rpName } = rp(env);
-  const existing = (await env.DB.prepare('SELECT id, transports FROM credentials WHERE user_id = ?').bind(user.id).all()).results;
+  const existing = (await gdb(env).prepare('SELECT id, transports FROM credentials WHERE user_id = ?').bind(user.id).all()).results;
   const options = await generateRegistrationOptions({
     rpName,
     rpID,
@@ -246,7 +262,7 @@ export async function addPasskeyVerify(req, env, { user }) {
   }
   if (!verification.verified) throw new HttpError(400, 'Passkey kon niet worden geverifieerd.');
   const { credential, credentialDeviceType, credentialBackedUp } = verification.registrationInfo;
-  await env.DB.prepare(
+  await gdb(env).prepare(
     'INSERT INTO credentials (id, user_id, public_key, counter, transports, device_type, backed_up, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
   ).bind(credential.id, user.id, b64url(credential.publicKey), credential.counter, JSON.stringify(credential.transports || []),
     credentialDeviceType, credentialBackedUp ? 1 : 0, str(body.label, { max: 60 }) || 'Passkey').run();
@@ -255,100 +271,171 @@ export async function addPasskeyVerify(req, env, { user }) {
 }
 
 export async function listMyPasskeys(req, env, { user }) {
-  const rows = (await env.DB.prepare(
+  const rows = (await gdb(env).prepare(
     'SELECT id, label, device_type, backed_up, created_at, last_used_at FROM credentials WHERE user_id = ? ORDER BY created_at'
   ).bind(user.id).all()).results;
   return json({ passkeys: rows });
 }
 
 export async function deleteMyPasskey(req, env, { user, params }) {
-  const count = (await env.DB.prepare('SELECT COUNT(*) AS n FROM credentials WHERE user_id = ?').bind(user.id).first()).n;
+  const count = (await gdb(env).prepare('SELECT COUNT(*) AS n FROM credentials WHERE user_id = ?').bind(user.id).first()).n;
   if (count <= 1) throw new HttpError(400, 'Je kunt je laatste passkey niet verwijderen.');
-  const res = await env.DB.prepare('DELETE FROM credentials WHERE id = ? AND user_id = ?').bind(params.id, user.id).run();
+  const res = await gdb(env).prepare('DELETE FROM credentials WHERE id = ? AND user_id = ?').bind(params.id, user.id).run();
   if (!res.meta.changes) throw new HttpError(404, 'Passkey niet gevonden.');
   await logActivity(env, user.id, 'passkey.removed', 'credential', params.id);
   return json({ ok: true });
 }
 
 export async function me(req, env, { user }) {
-  return json({ user: { id: user.id, name: user.name, role: user.role } });
+  let household = null;
+  if (user.household_id) household = (await gdb(env).prepare('SELECT name FROM households WHERE id = ?').bind(user.household_id).first())?.name || null;
+  return json({ user: { id: user.id, name: user.name, role: user.role, owner: isOwner(user), household } });
 }
 
 export async function logout(req, env, { user }) {
-  await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(user.tokenHash).run();
+  await gdb(env).prepare('DELETE FROM sessions WHERE token_hash = ?').bind(user.tokenHash).run();
   return json({ ok: true });
 }
 
 export async function logoutEverywhere(req, env, { user }) {
-  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id).run();
+  await gdb(env).prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id).run();
   return json({ ok: true });
 }
 
 export async function bootstrapStatus(req, env) {
-  const count = (await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first()).n;
+  const count = (await gdb(env).prepare('SELECT COUNT(*) AS n FROM users').first()).n;
   return json({ needsBootstrap: count === 0 });
 }
 
-// ---- beheer van huishoudleden (alleen admin) --------------------------------
+// ---- beheer van huishoudleden (alleen admin, alleen binnen het eigen huishouden) ----------------------------
+// Uitnodigen (en eigen wijnkelders aanmaken) kan alleen de beheerder van het oorspronkelijke huishouden: geen vrije
+// registratie. Een beheerder van een eigen wijnkelder beheert de leden en instellingen van alleen die wijnkelder.
 
-export async function listUsers(req, env) {
-  const users = (await env.DB.prepare(
+export function isOwner(user) {
+  return user?.role === 'admin' && !user.household_id;
+}
+
+function requireOwner(user) {
+  if (!isOwner(user)) throw new HttpError(403, 'Alleen de hoofdbeheerder kan mensen uitnodigen.');
+}
+
+async function householdMember(env, actor, id) {
+  const target = await gdb(env).prepare('SELECT * FROM users WHERE id = ? AND household_id IS ?').bind(id, actor.household_id || null).first();
+  if (!target) throw new HttpError(404, 'Gebruiker niet gevonden.');
+  return target;
+}
+
+export async function listUsers(req, env, { user }) {
+  const users = (await gdb(env).prepare(
     `SELECT u.id, u.name, u.role, u.disabled, u.created_at,
             (SELECT COUNT(*) FROM credentials c WHERE c.user_id = u.id) AS passkeys,
             (SELECT MAX(last_used_at) FROM credentials c WHERE c.user_id = u.id) AS last_login
-     FROM users u ORDER BY u.created_at`
+     FROM users u WHERE u.household_id IS ? ORDER BY u.created_at`
+  ).bind(user.household_id || null).all()).results;
+  const invites = isOwner(user) ? (await gdb(env).prepare(
+    `SELECT id, name, role, new_household, created_at, expires_at, used_at FROM invites
+     WHERE used_at IS NULL AND expires_at > ? ORDER BY created_at DESC`
+  ).bind(nowIso()).all()).results : [];
+  const households = isOwner(user) ? await listHouseholdRows(env) : undefined;
+  return json({ users, invites, can_invite: isOwner(user), ...(households ? { households } : {}) });
+}
+
+async function listHouseholdRows(env) {
+  const rows = (await gdb(env).prepare(
+    `SELECT h.id, h.name, h.disabled, h.created_at, u.id AS user_id, u.name AS user_name, u.role AS user_role, u.disabled AS user_disabled,
+            u.external_ref, (SELECT MAX(last_used_at) FROM credentials c WHERE c.user_id = u.id) AS last_login
+     FROM households h LEFT JOIN users u ON u.household_id = h.id ORDER BY h.created_at, u.created_at`
   ).all()).results;
-  const invites = (await env.DB.prepare(
-    'SELECT id, name, role, created_at, expires_at, used_at FROM invites WHERE used_at IS NULL AND expires_at > ? ORDER BY created_at DESC'
-  ).bind(nowIso()).all()).results;
-  return json({ users, invites });
+  const map = new Map();
+  for (const r of rows) {
+    if (!map.has(r.id)) map.set(r.id, { id: r.id, name: r.name, disabled: !!r.disabled, created_at: r.created_at, members: [] });
+    if (r.user_id) map.get(r.id).members.push({ id: r.user_id, name: r.user_name, role: r.user_role, disabled: !!r.user_disabled, last_login: r.last_login, linked_account: !!r.external_ref });
+  }
+  return [...map.values()];
+}
+
+// Maakt een uitnodiging. Met `own_cellar` krijgt de genodigde een volledig eigen, lege wijnkelder (eigen huishouden,
+// zelf beheerder); zonder wordt het een lid van het oorspronkelijke huishouden. `externalRef` = Wijnnotities-account.
+export async function makeInvite(env, actor, { name, role, ownCellar, externalRef = null }) {
+  requireOwner(actor);
+  if (ownCellar && !env.HOUSEHOLDS) throw new HttpError(503, 'Eigen wijnkelders zijn nog niet ingesteld op de server.');
+  const token = randomToken(32);
+  const id = uuid();
+  const finalRole = ownCellar ? 'admin' : role;
+  const newHousehold = ownCellar ? `Wijnkelder van ${name}` : null;
+  await gdb(env).prepare(
+    'INSERT INTO invites (id, token_hash, name, role, created_by, expires_at, household_id, new_household, external_ref) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)'
+  ).bind(id, await sha256Hex(token), name, finalRole, actor.id, plusIso(48 * 3600 * 1000), newHousehold, externalRef).run();
+  await logActivity(env, actor.id, 'invite.created', 'invite', id, { name, role: finalRole, own_cellar: !!ownCellar });
+  // Het token wordt maar één keer getoond; in de database staat alleen de hash.
+  return { id, token, name, role: finalRole, own_cellar: !!ownCellar, expiresInHours: 48 };
 }
 
 export async function createInvite(req, env, { user }) {
   const body = await readJson(req, 10_000);
   const name = str(body.name, { max: 60, required: true, name: 'Naam' });
   const role = oneOf(body.role, ['admin', 'member'], { name: 'Rol' }) || 'member';
-  const token = randomToken(32);
-  const id = uuid();
-  await env.DB.prepare('INSERT INTO invites (id, token_hash, name, role, created_by, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(id, await sha256Hex(token), name, role, user.id, plusIso(48 * 3600 * 1000)).run();
-  await logActivity(env, user.id, 'invite.created', 'invite', id, { name, role });
-  // Het token wordt maar één keer getoond; in de database staat alleen de hash.
-  return json({ id, token, name, role, expiresInHours: 48 }, 201);
+  return json(await makeInvite(env, user, { name, role, ownCellar: body.own_cellar === true }), 201);
 }
 
 export async function revokeInvite(req, env, { user, params }) {
-  await env.DB.prepare('DELETE FROM invites WHERE id = ?').bind(params.id).run();
+  requireOwner(user);
+  await gdb(env).prepare('DELETE FROM invites WHERE id = ? AND used_at IS NULL').bind(params.id).run();
   await logActivity(env, user.id, 'invite.revoked', 'invite', params.id);
   return json({ ok: true });
 }
 
 export async function updateUser(req, env, { user, params }) {
   const body = await readJson(req, 10_000);
-  const target = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(params.id).first();
-  if (!target) throw new HttpError(404, 'Gebruiker niet gevonden.');
+  const target = await householdMember(env, user, params.id);
   const role = oneOf(body.role, ['admin', 'member'], { name: 'Rol' }) || target.role;
   const disabled = body.disabled === undefined ? target.disabled : (body.disabled ? 1 : 0);
   const name = str(body.name, { max: 60 }) || target.name;
   if (target.id === user.id && (role !== 'admin' || disabled)) {
     throw new HttpError(400, 'Je kunt jezelf niet degraderen of uitschakelen.');
   }
-  await env.DB.prepare('UPDATE users SET role = ?, disabled = ?, name = ? WHERE id = ?').bind(role, disabled, name, target.id).run();
-  if (disabled) await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id).run();
+  await gdb(env).prepare('UPDATE users SET role = ?, disabled = ?, name = ? WHERE id = ?').bind(role, disabled, name, target.id).run();
+  if (disabled) await gdb(env).prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id).run();
+  await syncMember(env, target.household_id, { id: target.id, name, role, disabled });
   await logActivity(env, user.id, 'user.updated', 'user', target.id, { role, disabled, name });
   return json({ ok: true });
 }
 
 export async function deleteUser(req, env, { user, params }) {
   if (params.id === user.id) throw new HttpError(400, 'Je kunt jezelf niet verwijderen.');
-  const target = await env.DB.prepare('SELECT id, name FROM users WHERE id = ?').bind(params.id).first();
-  if (!target) throw new HttpError(404, 'Gebruiker niet gevonden.');
+  const target = await householdMember(env, user, params.id);
   // Historie bewaren: verwijzingen naar deze gebruiker blijven staan, account wordt uitgeschakeld en passkeys verwijderd.
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM credentials WHERE user_id = ?').bind(target.id),
-    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id),
-    env.DB.prepare('UPDATE users SET disabled = 1 WHERE id = ?').bind(target.id),
+  await gdb(env).batch([
+    gdb(env).prepare('DELETE FROM credentials WHERE user_id = ?').bind(target.id),
+    gdb(env).prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id),
+    gdb(env).prepare('UPDATE app_links SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').bind(nowIso(), target.id),
+    gdb(env).prepare('UPDATE users SET disabled = 1 WHERE id = ?').bind(target.id),
   ]);
+  await syncMember(env, target.household_id, { ...target, disabled: 1 });
   await logActivity(env, user.id, 'user.removed', 'user', target.id, { name: target.name });
+  return json({ ok: true });
+}
+
+// ---- eigen wijnkelders (alleen hoofdbeheerder) ----------------------------------------------------------------
+
+export async function listHouseholds(req, env, { user }) {
+  requireOwner(user);
+  return json({ households: await listHouseholdRows(env) });
+}
+
+// Een eigen wijnkelder in- of uitschakelen. Uitschakelen beëindigt direct alle sessies en koppelingen van de leden;
+// de gegevens blijven bewaard en zijn na inschakelen weer bereikbaar.
+export async function updateHousehold(req, env, { user, params }) {
+  requireOwner(user);
+  const body = await readJson(req, 1000);
+  if (typeof body.disabled !== 'boolean') throw new HttpError(400, 'disabled moet true of false zijn.');
+  const h = await gdb(env).prepare('SELECT id, name FROM households WHERE id = ?').bind(params.id).first();
+  if (!h) throw new HttpError(404, 'Wijnkelder niet gevonden.');
+  const statements = [gdb(env).prepare('UPDATE households SET disabled = ? WHERE id = ?').bind(body.disabled ? 1 : 0, h.id)];
+  if (body.disabled) {
+    statements.push(gdb(env).prepare('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE household_id = ?)').bind(h.id));
+  }
+  await gdb(env).batch(statements);
+  await logActivity(env, user.id, body.disabled ? 'household.disabled' : 'household.enabled', 'household', h.id, { name: h.name });
   return json({ ok: true });
 }

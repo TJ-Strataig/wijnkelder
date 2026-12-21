@@ -3,7 +3,7 @@
 //  1. Onderwerpcontrole VOOR het antwoord (aparte, goedkope classificatie) → off-topic wordt beleefd afgewezen zonder de agent te raadplegen.
 //  2. Systeeminstructie die alleen wijn toestaat en elk ander verzoek laat afwijzen.
 //  3. Gereedschappen die uitsluitend wijngegevens kunnen lezen/schrijven — de agent kán niets anders.
-import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, isValidPhotoKey, signPhotoUrl, logActivity, WINE_TYPES, BOTTLE_REMOVE_REASONS, jsonObject } from './util.js';
+import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, photoMeta, isValidPhotoKey, signPhotoUrl, logActivity, WINE_TYPES, BOTTLE_REMOVE_REASONS, jsonObject } from './util.js';
 import { chatJson, chatWithTools } from './ai.js';
 import { findDuplicateWine } from './wines.js';
 import { tonight as tonightHandler, restaurant as restaurantHandler } from './sommelier.js';
@@ -121,7 +121,7 @@ async function runTool(env, user, name, input, ctx) {
     case 'zet_in_wachtrij': {
       const wijn = i.wijn && typeof i.wijn === 'object' ? i.wijn : ctx.lastRecognized; if (!wijn?.name) return { fout: 'Geen wijngegevens.' };
       let key = null;
-      if (ctx.imageDataUrl && !ctx.uploadedKey) { const m = ctx.imageDataUrl.match(/^data:(image\/[a-z]+);base64,(.+)$/); if (m) { const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)); key = `labels/${uuid()}.${m[1] === 'image/png' ? 'png' : 'jpg'}`; await env.FOTOS.put(key, bytes, { httpMetadata: { contentType: m[1] }, customMetadata: { uploadedBy: user.id } }); ctx.uploadedKey = key; } }
+      if (ctx.imageDataUrl && !ctx.uploadedKey) { const m = ctx.imageDataUrl.match(/^data:(image\/[a-z]+);base64,(.+)$/); if (m) { const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)); key = `labels/${uuid()}.${m[1] === 'image/png' ? 'png' : 'jpg'}`; await env.FOTOS.put(key, bytes, { httpMetadata: { contentType: m[1] }, customMetadata: photoMeta(env, user) }); ctx.uploadedKey = key; } }
       const bottle = { quantity: num(i.aantal, { min: 1, max: 500, int: true }) ?? 1, price: num(i.prijs, { min: 0, max: 1e5 }), purchase_place: str(i.winkel, { max: 150 }), location: str(i.locatie, { max: 120 }), gifted: !!i.gekregen_van, gifted_from: str(i.gekregen_van, { max: 120 }), purchase_date: nowIso().slice(0, 10) };
       const id = uuid();
       await env.DB.prepare('INSERT INTO intake_queue (id, status, label_image_key, back_image_key, wine, bottle, confidence, batch_label, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -133,7 +133,7 @@ async function runTool(env, user, name, input, ctx) {
       const wijn = i.wijn && typeof i.wijn === 'object' ? i.wijn : ctx.lastRecognized; if (!wijn?.name) return { fout: 'Geen wijngegevens.' };
       const { createWine } = await import('./wines.js');
       let key = ctx.uploadedKey || null;
-      if (ctx.imageDataUrl && !key) { const m = ctx.imageDataUrl.match(/^data:(image\/[a-z]+);base64,(.+)$/); if (m) { const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)); key = `labels/${uuid()}.${m[1] === 'image/png' ? 'png' : 'jpg'}`; await env.FOTOS.put(key, bytes, { httpMetadata: { contentType: m[1] }, customMetadata: { uploadedBy: user.id } }); ctx.uploadedKey = key; } }
+      if (ctx.imageDataUrl && !key) { const m = ctx.imageDataUrl.match(/^data:(image\/[a-z]+);base64,(.+)$/); if (m) { const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)); key = `labels/${uuid()}.${m[1] === 'image/png' ? 'png' : 'jpg'}`; await env.FOTOS.put(key, bytes, { httpMetadata: { contentType: m[1] }, customMetadata: photoMeta(env, user) }); ctx.uploadedKey = key; } }
       const bottle = { price: num(i.prijs, { min: 0, max: 1e5 }), purchase_place: str(i.winkel, { max: 150 }), location: str(i.locatie, { max: 120 }), gifted: !!i.gekregen_van, gifted_from: str(i.gekregen_van, { max: 120 }) };
       const c = i.al_gedronken && typeof i.al_gedronken === 'object' ? i.al_gedronken : null;
       const consumed = c ? { reason: 'consumed', date: str(c.datum, { max: 10 }), place: str(c.waar, { max: 150 }), occasion: str(c.gelegenheid, { max: 200 }), note: str(c.notitie, { max: 500 }) } : undefined;
@@ -183,7 +183,7 @@ async function storeChatPhoto(env, dataUrl, user) {
   const m = dataUrl.match(/^data:(image\/[a-z]+);base64,(.+)$/);
   const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
   const key = `labels/${uuid()}.${m[1] === 'image/png' ? 'png' : m[1] === 'image/webp' ? 'webp' : 'jpg'}`;
-  await env.FOTOS.put(key, bytes, { httpMetadata: { contentType: m[1] }, customMetadata: { uploadedBy: user.id, chat: '1' } });
+  await env.FOTOS.put(key, bytes, { httpMetadata: { contentType: m[1] }, customMetadata: photoMeta(env, user, { chat: '1' }) });
   return key;
 }
 
@@ -222,7 +222,7 @@ export async function chat(req, env, { user }) {
   // Gebruikersbericht opslaan (foto in R2 zodat hij in de geschiedenis zichtbaar blijft)
   let imageKey = null;
   const backImageKey = backImage ? await storeChatPhoto(env, backImage, user) : null;
-  if (image) { const m = image.match(/^data:(image\/[a-z]+);base64,(.+)$/); const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)); imageKey = `labels/${uuid()}.${m[1] === 'image/png' ? 'png' : 'jpg'}`; await env.FOTOS.put(imageKey, bytes, { httpMetadata: { contentType: m[1] }, customMetadata: { uploadedBy: user.id, chat: '1' } }); }
+  if (image) { const m = image.match(/^data:(image\/[a-z]+);base64,(.+)$/); const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)); imageKey = `labels/${uuid()}.${m[1] === 'image/png' ? 'png' : 'jpg'}`; await env.FOTOS.put(imageKey, bytes, { httpMetadata: { contentType: m[1] }, customMetadata: photoMeta(env, user, { chat: '1' }) }); }
   await env.DB.prepare('INSERT INTO chat_messages (id, user_id, role, content, image_key, back_image_key) VALUES (?, ?, ?, ?, ?, ?)').bind(uuid(), user.id, 'user', text || (backImage ? '📷 (voor- en achterkant)' : '📷 (foto)'), imageKey, backImageKey).run();
 
   // Laag 1: onderwerpcontrole

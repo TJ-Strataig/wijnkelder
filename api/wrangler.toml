@@ -37,6 +37,16 @@ database_id = "518a6439-4e26-4efa-a512-b8fef052d480"
 binding = "FOTOS"
 bucket_name = "wijnkelder-fotos"
 
+# Eigen wijnkelders (op uitnodiging): elk huishouden een eigen SQLite-database in een Durable Object (src/tenant.js).
+# Het oorspronkelijke huishouden blijft in de D1-database hierboven. SQLite-Durable Objects werken ook op het gratis plan.
+[[durable_objects.bindings]]
+name = "HOUSEHOLDS"
+class_name = "HouseholdDB"
+
+[[migrations]]
+tag = "v1-huishoudens"
+new_sqlite_classes = ["HouseholdDB"]
+
 [observability]
 enabled = true
 

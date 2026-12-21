@@ -36,7 +36,7 @@ export function makeR2() {
   const store = new Map();
   return {
     put: async (k, body, opts) => { store.set(k, { body, ...opts }); },
-    get: async (k) => (store.has(k) ? { body: store.get(k).body, httpMetadata: store.get(k).httpMetadata } : null),
+    get: async (k) => (store.has(k) ? { body: store.get(k).body, httpMetadata: store.get(k).httpMetadata, customMetadata: store.get(k).customMetadata } : null),
     delete: async (k) => { store.delete(k); },
     store,
   };
@@ -77,4 +77,45 @@ export async function call(worker, env, ...args) {
   const text = await res.text();
   let json = null; try { json = JSON.parse(text); } catch {}
   return { status: res.status, headers: res.headers, json, text };
+}
+
+// Nep-Durable-Objects voor eigen huishoudens: per naam een eigen in-memory SQLite, met dezelfde code als in productie.
+export async function makeHouseholds() {
+  const { HouseholdDB } = await import('../src/tenant.js');
+  const dbs = new Map();
+  const objects = new Map();
+  let calls = 0;
+  const sqlStorage = (db) => ({
+    exec(sql, ...params) {
+      const rows = db.prepare(sql).all(...params); // zoals in een Durable Object: direct uitgevoerd
+      return {
+        toArray: () => rows,
+        raw: () => rows.map((r) => Object.values(r))[Symbol.iterator](),
+        one: () => { if (rows.length !== 1) throw new Error('Expected exactly one result'); return rows[0]; },
+        rowsRead: 0, rowsWritten: 0,
+      };
+    },
+  });
+  const ns = {
+    idFromName: (name) => name,
+    get(id) {
+      if (!objects.has(id)) {
+        const db = new DatabaseSync(':memory:');
+        db.exec('PRAGMA foreign_keys = ON');
+        dbs.set(id, db);
+        const storage = {
+          sql: sqlStorage(db),
+          transactionSync(fn) {
+            db.exec('BEGIN');
+            try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+          },
+        };
+        objects.set(id, new HouseholdDB({ storage, blockConcurrencyWhile: (fn) => fn() }));
+      }
+      const obj = objects.get(id);
+      return { fetch: (url, init) => { calls++; return obj.fetch(new Request(url, init)); } };
+    },
+    dbs, get calls() { return calls; },
+  };
+  return ns;
 }

@@ -1,6 +1,7 @@
 // AI-functies: etiket herkennen vanaf een foto, prijsindicatie en spijs-wijn advies uit de eigen kelder.
 // Werkt met Anthropic (Claude) én met elke OpenAI-compatibele API; de beheerder kiest aanbieder, sleutel en model in de app.
-import { HttpError, json, readJson, str, num, strArray, oneOf, rateLimit, WINE_TYPES, logActivity, nowIso, getSetting, setSetting, encryptSecret, decryptSecret, safeHttpsUrl, hasAiConfidence } from './util.js';
+import { HttpError, json, readJson, str, num, strArray, oneOf, rateLimit, WINE_TYPES, logActivity, nowIso, getSetting, setSetting, encryptSecret, decryptSecret, safeHttpsUrl, hasAiConfidence, getOwnPhoto } from './util.js';
+import { householdOf } from './tenant.js';
 
 const WINE_SCHEMA_HINT = `{
   "name": "naam van de wijn zoals op het etiket (zonder producent als die apart staat)",
@@ -112,7 +113,8 @@ async function aiConfig(env) {
     try { apiKey = await decryptSecret(env, saved.key_enc); } catch { throw new HttpError(500, 'De opgeslagen AI-sleutel kan niet worden ontsleuteld. Sla de sleutel opnieuw op in Instellingen.'); }
     return { provider: saved.provider, apiKey, model: saved.model || DEFAULT_MODEL[saved.provider], efforts: cleanEfforts(saved.provider, saved.efforts), baseUrl: PROVIDERS[saved.provider].baseUrl, source: 'settings' };
   }
-  if (env.AI_API_KEY) {
+  // De terugvalsleutel van de server is van het oorspronkelijke huishouden; een eigen wijnkelder stelt zelf een sleutel in.
+  if (env.AI_API_KEY && !householdOf(env)) {
     const provider = env.AI_PROVIDER === 'anthropic' || /^sk-ant-/.test(env.AI_API_KEY) ? 'anthropic' : 'openai';
     return { provider, apiKey: env.AI_API_KEY, model: env.AI_MODEL || DEFAULT_MODEL[provider], baseUrl: env.AI_BASE_URL || PROVIDERS[provider].baseUrl, source: 'env' };
   }
@@ -324,7 +326,7 @@ export async function getAiSettings(req, env) {
   } catch { /* niet ingesteld */ }
   // Modellen waaruit je per actie (bijv. de AI-check van een wijn) kunt kiezen: die van de actieve aanbieder.
   const models = active ? PROVIDERS[active.provider].models : [];
-  return json({ providers, active, models, env_fallback: !!env.AI_API_KEY });
+  return json({ providers, active, models, env_fallback: !!env.AI_API_KEY && !householdOf(env) });
 }
 
 // PUT /api/ai/settings — alleen beheerder. { provider, model, api_key? }  (api_key leeg = bestaande sleutel behouden)
@@ -634,7 +636,7 @@ function toBase64(bytes) {
 // Opgeslagen etiketfoto als data-URL voor de AI; null als die ontbreekt, te groot is of een formaat heeft dat de AI niet leest.
 async function storedPhotoDataUrl(env, key) {
   if (!key) return null;
-  const obj = await env.FOTOS.get(key);
+  const obj = await getOwnPhoto(env, key);
   if (!obj) return null;
   const type = obj.httpMetadata?.contentType || 'image/jpeg';
   if (!/^image\/(jpeg|png|webp)$/.test(type)) return null;

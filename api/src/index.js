@@ -17,6 +17,9 @@ import * as tastingSync from './tastingSync.js';
 import * as mcp from './mcp.js';
 import * as news from './news.js';
 import * as scan from './scan.js';
+import { tenantEnv, HouseholdDB } from './tenant.js';
+
+export { HouseholdDB };
 
 const routes = [];
 // auth: true = sessie (passkey-login), 'link' = koppelsleutel van een gekoppelde app, false = publiek.
@@ -46,6 +49,8 @@ route('POST', '/api/link/wines/:id/consume', links.linkConsume, { auth: 'link' }
 route('GET',  '/api/link/tastings', links.linkTastings, { auth: 'link' });
 route('POST', '/api/link/tastings/sync', tastingSync.linkSyncTastings, { auth: 'link' }); // notities uit Wijnnotities
 route('POST', '/api/link/revoke', links.linkRevokeSelf, { auth: 'link' });
+route('POST', '/api/link/admin/invites', links.linkCreateInvite, { auth: 'link' }); // alleen hoofdbeheerder (in de handler)
+route('GET',  '/api/link/admin/invites', links.linkInviteStatus, { auth: 'link' });
 
 // --- ingelogd ---
 route('GET',    '/api/auth/me', auth.me);
@@ -162,6 +167,8 @@ route('POST',   '/api/admin/invites', auth.createInvite, { admin: true });
 route('DELETE', '/api/admin/invites/:id', auth.revokeInvite, { admin: true });
 route('PATCH',  '/api/admin/users/:id', auth.updateUser, { admin: true });
 route('DELETE', '/api/admin/users/:id', auth.deleteUser, { admin: true });
+route('GET',    '/api/admin/households', auth.listHouseholds, { admin: true }); // alleen hoofdbeheerder (in de handler)
+route('PATCH',  '/api/admin/households/:id', auth.updateHousehold, { admin: true });
 route('PUT',    '/api/ai/settings', ai.saveAiSettings, { admin: true });
 route('DELETE', '/api/ai/settings', ai.deleteAiSettings, { admin: true });
 route('POST',   '/api/ai/test', ai.testAi, { admin: true });
@@ -208,7 +215,9 @@ export default {
         if (match.r.admin && user.role !== 'admin') throw new HttpError(403, 'Alleen voor beheerders.');
       }
 
-      const res = await match.r.handler(req, env, { params: match.params, user, ctx });
+      // Ingelogd of gekoppeld: env.DB wijst vanaf hier naar de database van het eigen huishouden.
+      const handlerEnv = user ? tenantEnv(env, user.household_id) : env;
+      const res = await match.r.handler(req, handlerEnv, { params: match.params, user, ctx });
       const headers = new Headers(res.headers);
       for (const [k, v] of Object.entries(cors)) headers.set(k, v);
       return new Response(res.body, { status: res.status, headers });
@@ -222,8 +231,18 @@ export default {
 
   // Elk uur: meldingen (wekelijkse sommelier-push, drinkvensters, voorraad), wijnnieuws verversen; dagelijks opruimen.
   async scheduled(event, env, ctx) {
-    try { await som.runScheduledNotifications(env); } catch (e) { console.error('notifications', e); }
-    try { await news.refreshNews(env, { limit: 2 }); } catch (e) { console.error('nieuws', e); }
+    try { await som.runScheduledNotifications(tenantEnv(env, null)); } catch (e) { console.error('notifications', e); }
+    // Eigen wijnkelders: elk met zijn eigen meldingen (alleen huishoudens met meldingsvoorkeuren).
+    try {
+      const hs = (await env.DB.prepare(
+        `SELECT DISTINCT h.id FROM households h JOIN users u ON u.household_id = h.id JOIN notification_prefs p ON p.user_id = u.id
+         WHERE h.disabled = 0 AND u.disabled = 0`
+      ).all()).results;
+      for (const h of hs) {
+        try { await som.runScheduledNotifications(tenantEnv(env, h.id)); } catch (e) { console.error('notifications', h.id, e); }
+      }
+    } catch (e) { console.error('notifications huishoudens', e); }
+    try { await news.refreshNews(tenantEnv(env, null), { limit: 2 }); } catch (e) { console.error('nieuws', e); }
     const now = new Date().toISOString();
     await env.DB.batch([
       env.DB.prepare('DELETE FROM sessions WHERE expires_at < ? OR absolute_expires_at < ?').bind(now, now),
