@@ -4,9 +4,10 @@ on:
   push:
     branches-ignore: [main]
     paths: ['api/**', 'web/**', '.github/workflows/**']
+  # Bij elke PR naar main, zonder padfilter: de check "check" is verplicht in de ruleset voor main,
+  # dus een PR zonder codewijziging (bijv. alleen de README) moet hem ook krijgen.
   pull_request:
     branches: [main]
-    paths: ['api/**', 'web/**', '.github/workflows/**']
   workflow_call:
 
 permissions:
