@@ -157,18 +157,25 @@ export async function resetDistinct(req, env, { user }) {
 
 // Zoekt bestaande producenten die (waarschijnlijk) hetzelfde wijnhuis zijn als `name`.
 export async function suggestFor(env, name) {
-  const key = producerKey(name);
-  if (!key) return { matches: [], canonical: null };
+  if (!producerKey(name)) return { matches: [], canonical: null };
+  return (await producerMatcher(env))(name);
+}
+
+// Laadt de producenten één keer en geeft een functie die per naam de voorstellen geeft (voor veel wijnen tegelijk).
+export async function producerMatcher(env) {
   const rows = await producerRows(env);
   const dismissed = await distinctSet(env);
-  const matches = rows.map((r) => ({ r, c: compareProducers(name, r.name) }))
-    .filter(({ r, c }) => c && r.name !== name && !dismissed.has(pairKey(name, r.name)))
-    .sort((a, b) => b.c.score - a.c.score || b.r.wines - a.r.wines)
-    .slice(0, 5)
-    .map(({ r, c }) => ({ name: r.name, wines: r.wines, bottles: r.bottles, has_profile: r.has_profile, region: r.region, country: r.country, score: c.score, reason: c.reason }));
-  const exact = matches.filter((m) => m.score >= 1);
-  const canonical = exact.length ? pickCanonical(exact.map((m) => ({ ...m }))) : null;
-  return { matches, canonical };
+  return (name) => {
+    if (!producerKey(name)) return { matches: [], canonical: null };
+    const matches = rows.map((r) => ({ r, c: compareProducers(name, r.name) }))
+      .filter(({ r, c }) => c && r.name !== name && !dismissed.has(pairKey(name, r.name)))
+      .sort((a, b) => b.c.score - a.c.score || b.r.wines - a.r.wines)
+      .slice(0, 5)
+      .map(({ r, c }) => ({ name: r.name, wines: r.wines, bottles: r.bottles, has_profile: r.has_profile, region: r.region, country: r.country, score: c.score, reason: c.reason }));
+    const exact = matches.filter((m) => m.score >= 1);
+    const canonical = exact.length ? pickCanonical(exact.map((m) => ({ ...m }))) : null;
+    return { matches, canonical };
+  };
 }
 
 // GET /api/producers/suggest?name=... — voor het toevoegformulier.

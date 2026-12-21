@@ -257,8 +257,8 @@ test('mcp: alleen-lezen-sleutel ziet en mag geen schrijftools; sleutel "lezen en
 
   r = await rpc(env, rw.token, 'tools/list');
   const tools = Object.fromEntries(r.json.result.tools.map((t) => [t.name, t]));
-  assert.equal(Object.keys(tools).length, 9);
-  for (const n of ['fles_afboeken', 'afboeking_terugdraaien', 'wijn_bewerken']) assert.equal(tools[n].annotations.readOnlyHint, false, n);
+  assert.equal(Object.keys(tools).length, 10);
+  for (const n of ['fles_afboeken', 'afboeking_terugdraaien', 'wijn_bewerken', 'wijnen_toevoegen']) assert.equal(tools[n].annotations.readOnlyHint, false, n);
   assert.equal(tools.fles_afboeken.annotations.destructiveHint, true);
   assert.deepEqual(tools.wijn_bewerken.inputSchema.properties.drinken_tot.type, ['integer', 'null'], 'nullable gepubliceerd als JSON-schema');
   assert.ok(!JSON.stringify(r.json.result).includes('nullable'));
@@ -393,4 +393,71 @@ test('mcp: bestaande sleutel omzetten naar lezen en wijzigen (en terug), alleen 
   assert.equal(env.DB.raw.prepare("SELECT client FROM app_links WHERE id = 'wn'").get().client, 'wijnnotities');
   await call(worker, env, `/api/links/${key.id}`, { method: 'DELETE', token: tije.token });
   assert.equal((await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: true } })).status, 404);
+});
+
+test('mcp: wijnen_toevoegen voegt veel wijnen tegelijk toe in één transactie, boekt dubbele bij en blijft onder de querylimiet', async () => {
+  const { env, tije } = await setup();
+  const muga = await seedWine(env, tije, { name: 'Reserva', producer: 'Bodegas Muga', vintage: 2019, type: 'rood', quantity: 2 });
+  const ro = (await newClaudeKey(env, tije)).token;
+  const rw = (await newClaudeKey(env, tije, { write: true })).token;
+  const wijnen = [
+    { naam: 'Reserva', producent: 'bodegas muga', jaargang: 2019, aantal: 3, prijs: 24.5, locatie: 'Rek A' },
+    { naam: 'Viña Ardanza', producent: 'La Rioja Alta', jaargang: 2016, druiven: ['Tempranillo', 'Garnacha'], land: 'Spanje', aantal: 6, aankoopdatum: '2024-03-01', winkel: 'Wijnkoperij', zekerheid: 0.9 },
+    { naam: 'Viña Ardanza', producent: 'La Rioja Alta', jaargang: 2016, druiven: ['Tempranillo', 'Garnacha'], aantal: 1 },
+    { naam: 'Riesling Kabinett', producent: 'Dr. Loosen', jaargang: 2021, type: 'wit', inhoud_ml: 375, gekregen_van: 'Angela' },
+  ];
+  // alleen met een schrijfsleutel
+  assert.equal((await rpc(env, ro, 'tools/call', { name: 'wijnen_toevoegen', arguments: { wijnen } })).json.error.code, -32602);
+
+  let queries = 0;
+  const prepare = env.DB.prepare; env.DB.prepare = (...a) => { queries++; return prepare(...a); };
+  const batch = env.DB.batch; let batches = 0, batched = 0; env.DB.batch = (stmts) => { batches++; batched += stmts.length; return batch(stmts); };
+  let r;
+  try { r = await tool(env, rw, 'wijnen_toevoegen', { wijnen }); } finally { env.DB.prepare = prepare; env.DB.batch = batch; }
+  assert.equal(r.isError, false, JSON.stringify(r));
+  const d = r.structuredContent;
+  assert.deepEqual({ t: d.toegevoegd, b: d.bijgeboekt, f: d.fouten, n: d.flessen }, { t: 2, b: 2, f: 0, n: 11 });
+  assert.equal(d.wijnen[0].status, 'bijgeboekt');
+  assert.equal(d.wijnen[0].wijn_id, muga.id);
+  assert.equal(d.wijnen[2].wijn_id, d.wijnen[1].wijn_id, 'dezelfde wijn twee keer in de lijst = bijboeken');
+  assert.equal(batches, 1, 'één transactie');
+  const reads = queries - batched + batches; // een batch telt bij D1 als één query
+  assert.ok(reads <= 20, `${reads} queries`);
+
+  const rows = env.DB.raw.prepare("SELECT w.name, w.needs_check, w.ai_confidence, w.volume_ml, COUNT(b.id) AS n, MIN(b.price) AS price, MIN(b.location) AS loc, MAX(b.gifted_from) AS gift FROM wines w JOIN bottles b ON b.wine_id = w.id WHERE b.status = 'in_cellar' GROUP BY w.id ORDER BY w.name").all();
+  assert.deepEqual(rows.map((x) => ({ ...x })), [
+    { name: 'Reserva', needs_check: 1, ai_confidence: null, volume_ml: 750, n: 5, price: 24.5, loc: 'Rek A', gift: null },
+    { name: 'Riesling Kabinett', needs_check: 1, ai_confidence: null, volume_ml: 375, n: 1, price: null, loc: null, gift: 'Angela' },
+    { name: 'Viña Ardanza', needs_check: 1, ai_confidence: 0.9, volume_ml: 750, n: 7, price: null, loc: null, gift: null },
+  ]);
+  const log = env.DB.raw.prepare("SELECT action, details FROM activity WHERE action IN ('wine.created', 'bottles.added') AND details LIKE '%Claude%'").all();
+  assert.equal(log.length, 4, 'elke wijziging in het logboek met "via Claude"');
+
+  // overslaan bij dubbel
+  r = await tool(env, rw, 'wijnen_toevoegen', { wijnen: [wijnen[3]], bij_dubbel: 'overslaan' });
+  assert.equal(r.structuredContent.overgeslagen, 1);
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM bottles WHERE status = 'in_cellar'").get().n, 13);
+});
+
+test('mcp: wijnen_toevoegen controleert elke wijn; fouten per wijn, te veel flessen of wijnen geweigerd', async () => {
+  const { env, tije } = await setup();
+  const rw = (await newClaudeKey(env, tije, { write: true })).token;
+  let r = await tool(env, rw, 'wijnen_toevoegen', { wijnen: [{ naam: 'A', onbekend: 1 }] });
+  assert.equal(r.isError, true); assert.match(r.content[0].text, /wijnen\[0\]: Onbekend argument/);
+  r = await tool(env, rw, 'wijnen_toevoegen', { wijnen: [{ producent: 'X' }] });
+  assert.match(r.content[0].text, /wijnen\[0\]: naam is verplicht/);
+  r = await tool(env, rw, 'wijnen_toevoegen', { wijnen: Array.from({ length: 51 }, (_, i) => ({ naam: `W${i}` })) });
+  assert.match(r.content[0].text, /1 tot 50/);
+  r = await tool(env, rw, 'wijnen_toevoegen', { wijnen: [{ naam: 'A', aantal: 400 }, { naam: 'B', aantal: 300 }] });
+  assert.match(r.content[0].text, /Maximaal 600 flessen/);
+  r = await tool(env, rw, 'wijnen_toevoegen', { wijnen: [{ naam: 'A', aankoopdatum: '2999-01-01' }] });
+  assert.match(r.content[0].text, /niet in de toekomst/);
+  r = await tool(env, rw, 'wijnen_toevoegen', { wijnen: [{ naam: 'A', drinken_van: 2030, drinken_tot: 2025 }] });
+  assert.match(r.content[0].text, /drinkvenster/);
+  assert.equal(env.DB.raw.prepare('SELECT COUNT(*) AS n FROM wines').get().n, 0, 'niets toegevoegd');
+  // gepubliceerd schema: geneste nullable velden als JSON-schema
+  const list = await rpc(env, rw, 'tools/list');
+  const t = list.json.result.tools.find((x) => x.name === 'wijnen_toevoegen');
+  assert.deepEqual(t.inputSchema.properties.wijnen.items.properties.jaargang.type, ['integer', 'null']);
+  assert.ok(!JSON.stringify(t).includes('nullable'));
 });
