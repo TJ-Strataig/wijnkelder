@@ -47,23 +47,23 @@ test('late navigation renders are detached, disposed and cannot redirect the cur
   assert.equal(document.getElementById('main').textContent, 'history');
 
   const mainLinks = (id) => document.getElementById(id).querySelectorAll('a').map((a) => a.attrs.href);
-  const expectedMainLinks = ['#/kelder', '#/toevoegen', '#/sommelier', '#/historie', '#/inzichten', '#/voorraad', '#/instellingen', '#/meer'];
+  const expectedMainLinks = ['#/kelder', '#/toevoegen', '#/sommelier', '#/historie', '#/meer'];
   assert.deepEqual(mainLinks('sidenav'), expectedMainLinks);
 
-  // Vier onderdelen onderaan; alles wat daar ontbreekt moet via Meer bereikbaar blijven.
+  // Vijf onderdelen, boven en onder gelijk; alles wat daar ontbreekt moet via Meer bereikbaar blijven.
   location.hash = '#/meer';
   await listeners.hashchange();
   assert.deepEqual(mainLinks('sidenav'), expectedMainLinks);
-  assert.deepEqual(mainLinks('bottomnav'), ['#/kelder', '#/toevoegen', '#/historie', '#/meer']);
+  assert.deepEqual(mainLinks('bottomnav'), expectedMainLinks);
   const more = document.getElementById('main').querySelectorAll('a').map((a) => a.attrs.href);
-  for (const link of expectedMainLinks) assert.ok(mainLinks('bottomnav').includes(link) || more.includes(link), `${link} is op de telefoon niet bereikbaar`);
+  for (const link of ['#/overzicht', '#/nieuws', '#/inzichten', '#/voorraad', '#/rekken', '#/instellingen']) assert.ok(more.includes(link), `${link} is niet bereikbaar via Meer`);
   location.hash = '#/sommelier';
   await listeners.hashchange();
   assert.equal(document.getElementById('sidenav').querySelector('.active').attrs.href, '#/sommelier');
-  assert.equal(document.getElementById('bottomnav').querySelector('.active').attrs.href, '#/meer');
+  assert.equal(document.getElementById('bottomnav').querySelector('.active').attrs.href, '#/sommelier');
 
   for (const [parent, routes, views] of [
-    ['/voorraad', ['/voorraad', '/herkomst', '/wijnhuizen'], ['manage', 'map', 'producers']],
+    ['/meer', ['/voorraad', '/herkomst', '/wijnhuizen'], ['manage', 'map', 'producers']],
     ['/sommelier', ['/sommelier', '/winkel', '/vanavond', '/verlanglijst'], ['chat', 'scan', 'tonight', 'wishlist']],
   ]) {
     for (const [i, path] of routes.entries()) {
@@ -75,7 +75,7 @@ test('late navigation renders are detached, disposed and cannot redirect the cur
       assert.equal(menu.querySelector('[aria-current="page"]').attrs.href, `#${path}`);
       assert.equal(main.querySelector('p').textContent, views[i]);
       assert.equal(document.getElementById('sidenav').querySelector('.active').attrs.href, `#${parent}`);
-      assert.equal(document.getElementById('bottomnav').querySelector('.active').attrs.href, '#/meer');
+      assert.equal(document.getElementById('bottomnav').querySelector('.active').attrs.href, `#${parent}`);
     }
   }
   location.hash = '#/toevoegen?tab=bulk';
@@ -91,7 +91,6 @@ test('late navigation renders are detached, disposed and cannot redirect the cur
     assert.ok(!moreLinks.some((link) => link.startsWith(`#${path}`)));
   }
   assert.ok(moreLinks.includes('#/voorraad'));
-  assert.ok(moreLinks.includes('#/sommelier'));
   assert.ok(mainLinks('sidenav').includes('#/meer'));
   assert.equal(mainLinks('sidenav').at(-1), '#/meer', 'Meer staat als laatste rechts in het desktopmenu');
 });

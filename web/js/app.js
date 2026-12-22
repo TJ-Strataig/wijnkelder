@@ -24,19 +24,14 @@ import * as overview from './views/overview.js';
 import * as news from './views/news.js';
 import * as scan from './views/scan.js';
 
+// Vijf onderdelen, op de telefoon en op een groot scherm hetzelfde; de rest staat onder Meer.
 const NAV = [
   { path: '/kelder', label: 'Kelder', ico: '🍷' },
   { path: '/toevoegen', label: 'Toevoegen', ico: '＋' },
   { path: '/sommelier', label: 'Sommelier', ico: '🎩' },
-  { path: '/historie', label: 'Gedronken', ico: '📜' },
-  { path: '/inzichten', label: 'Inzichten', ico: '👅' },
-  { path: '/voorraad', label: 'Voorraad', ico: '🛒' },
-  { path: '/instellingen', label: 'Instellingen', ico: '⚙️' },
+  { path: '/historie', label: 'Historie', ico: '📜' },
   { path: '/meer', label: 'Meer', ico: '☰' },
 ];
-
-// Onderbalk met vier vaste onderdelen; de rest staat onder Meer. Op desktop past het volledige menu.
-const BOTTOM_NAV = ['/kelder', '/toevoegen', '/historie', '/meer'];
 
 const MENU_GROUPS = [
   { path: '/voorraad', label: 'Voorraad', links: [
@@ -90,13 +85,9 @@ function renderNav(active) {
   const side = document.getElementById('sidenav');
   const bottom = document.getElementById('bottomnav');
   clear(side); clear(bottom);
-  const bottomActive = BOTTOM_NAV.includes(active) ? active : '/meer';
-  const navLink = (n, current) => el('a', { href: `#${n.path}`, class: current === n.path ? 'active' : '' },
+  const navLink = (n) => el('a', { href: `#${n.path}`, class: active === n.path ? 'active' : '' },
     el('span', { class: `ico ico-${n.path.slice(1)}`, text: n.ico }), n.label);
-  for (const n of NAV) {
-    side.append(navLink(n, active));
-    if (BOTTOM_NAV.includes(n.path)) bottom.append(navLink(n, bottomActive));
-  }
+  for (const n of NAV) { side.append(navLink(n)); bottom.append(navLink(n)); }
   document.getElementById('user-chip').textContent = user ? user.name : '';
   refreshBell();
 }
@@ -117,8 +108,6 @@ function renderMore(main) {
   const links = [
     ['/overzicht', '📋', 'Wijnoverzicht', 'Alle wijnen in één tabel: bewerken, selecteren, verwijderen en AI-check (handig op een groot scherm)'],
     ['/nieuws', '📰', 'Wijnnieuws', 'Het laatste uit de wijnwereld, met bovenaan wat over jullie kelder gaat'],
-    ['/historie', '📜', 'Gedronken', 'Gedronken flessen, proefnotities, activiteitenlog'],
-    ['/sommelier', '🎩', 'De Sommelier', 'Chat, In de winkel: fles fotograferen, Vanavond: spijs & wijn, restaurantadvies en verlanglijst'],
     ['/inzichten', '👅', 'Inzichten', 'Smaakprofielen, prijs-kwaliteit, jaaroverzicht en statistieken'],
     ['/voorraad', '🛒', 'Voorraad', 'Aankooplijst, inventarisatie, cadeaus, herkomst en wijnhuizen'],
     ['/rekken', '🗄️', 'Rekken & vakken', 'Locaties, rekken, vakken en bezetting'],

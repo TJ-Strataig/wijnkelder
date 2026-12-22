@@ -819,12 +819,27 @@ body.design-gallery .cellar-list .count-badge { font-size: 0.8rem; top: 0.3rem; 
 .tl-bar.drink:nth-last-child(2) { opacity: 1; } /* zonder apart hoogtepunt: volle kleur */
 .tl-now { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--cream); }
 
+/* Kelder: Nu opdrinken */
+.drink-now { margin: 0 0 1.2rem; }
+.drink-now h2 { margin: 0; }
+.now-list { display: grid; gap: 0 1.5rem; }
+.now-item { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 0.9rem; align-items: center; padding: 0.7rem 0; border-top: 1px solid var(--line); }
+.now-item:first-child { border-top: 0; }
+.now-item .bottle-thumb { width: 56px; height: 70px; }
+.now-name { font-family: var(--font-serif); font-size: 1.08rem; font-weight: 600; line-height: 1.25; color: inherit; text-decoration: none; }
+.now-name:hover { text-decoration: underline; text-underline-offset: 3px; }
+.now-reason { margin-top: 0.15rem; color: var(--warn); }
+@media (min-width: 900px) {
+  .now-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .now-item { border-top: 0; }
+}
+
 /* Wijnpagina */
 body.design-gallery .wine-detail-page .detail-hero { background: transparent; padding: 0; border-radius: 0; }
 body.design-gallery .wine-detail-page .label-img { background: var(--wall); border: 0; border-radius: 16px; }
 body.design-gallery .kv-location { order: 9; font-size: 0.8rem; color: var(--muted); }
 body.design-gallery .bottle-location { color: var(--muted); font-size: 0.8rem; }
-.open-bar { position: sticky; bottom: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding: 0.7rem 0; background: var(--cream); border-top: 1px solid var(--line); }
+.open-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; background: var(--cream); border-bottom: 1px solid var(--line); padding: 0.7rem max(0.8rem, env(safe-area-inset-right)) 0.7rem max(0.8rem, env(safe-area-inset-left)); }
 .open-bar strong { font-size: 1.25rem; }
 
 /* Toevoegen */
@@ -854,9 +869,8 @@ body.design-gallery .stack > a.card.row { flex-wrap: nowrap; }
   body.design-gallery .wine-photos .label-img { height: 34svh; object-fit: cover; }
   body.design-gallery .detail-hero h1 { font-size: 1.9rem; }
   /* Op de telefoon staat de balk in het vaste menu zelf, zodat ze samen één laag zijn en niet los van elkaar kunnen bewegen. */
-  .open-bar.in-page { display: none; }
-  .open-bar.in-nav { position: static; margin: 0; border-top: 0; border-bottom: 1px solid var(--line); padding: 0.7rem max(0.8rem, env(safe-area-inset-right)) 0.7rem max(0.8rem, env(safe-area-inset-left)); }
-  body.design-gallery .main:has(> .open-bar, > * > .open-bar) { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
+  .open-top { display: none; }
+  body.design-gallery:has(.open-bar) .main { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
 }
 @media (min-width: 900px) {
   body.design-gallery .cellar-head { margin-top: 0; padding: 1.4rem 1.6rem; border-radius: 18px; }

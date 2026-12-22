@@ -43,6 +43,7 @@ export async function render(main, { params, navigate }) {
     root.append(el('div', { class: 'row between' },
       el('a', { href: '#/kelder', class: 'muted small', text: '← Terug naar de kelder' }),
       el('div', { class: 'row' },
+        inCellar.length ? el('button', { class: 'btn open-top', type: 'button', text: '🍷 Fles openen', onClick: () => removeBottleDialog(w, inCellar[0], reload, inCellar) }) : null,
         el('button', { class: 'btn ghost sm', type: 'button', text: w.favorite ? '★ Favoriet' : '☆ Favoriet', onClick: async () => { await api.post(`/api/wines/${w.id}/favorite`, { favorite: !w.favorite }); reload(); } }),
         el('button', { class: 'btn secondary sm', type: 'button', text: '🤖 AI-check', title: 'Laat de AI alle gegevens opnieuw controleren, met een model naar keuze', onClick: () => reviewDialog(w, { onApplied: reload }) }),
         el('a', { class: 'btn secondary sm', href: `#/wijn/${w.id}/bewerken`, text: '✎ Bewerken' }))));
@@ -238,15 +239,14 @@ export async function render(main, { params, navigate }) {
         try { await api.del(`/api/wines/${w.id}`); invalidateWines(); toast('Wijn verwijderd'); navigate('/kelder'); } catch (e) { toast(e.message, 'error'); }
       } })));
 
-    // Vaste balk om direct een fles te openen, zonder eerst naar de flessentabel te scrollen.
+    // Op de telefoon staat "Fles openen" ook vast in het menu, zodat hij bij het scrollen in beeld blijft.
+    // In het menu zelf: een balk in de scrollende pagina trilt op de iPhone bij het scrollen.
     if (inCellar.length) {
-      const openBar = (cls) => el('div', { class: `open-bar ${cls}` },
+      const openBar = () => el('div', { class: 'open-bar in-nav' },
         el('div', {}, el('strong', { text: String(inCellar.length) }), ` ${inCellar.length === 1 ? 'fles' : 'flessen'} op voorraad`),
         el('button', { class: 'btn', type: 'button', text: 'Fles openen', onClick: () => removeBottleDialog(w, inCellar[0], reload, inCellar) }));
-      root.append(openBar('in-page')); // desktop, zonder onderbalk
-      // Telefoon: in het vaste menu zelf. Een balk in de scrollende pagina trilt op de iPhone bij het scrollen.
       const wrap = document.getElementById('bottomnav-wrap');
-      if (wrap && root.isConnected) wrap.prepend(navBar = openBar('in-nav'));
+      if (wrap && root.isConnected) wrap.prepend(navBar = openBar());
     }
   }
 
@@ -411,6 +411,14 @@ export function bottleLabel(b) {
     b.gifted ? `gekregen${b.gifted_from ? ` van ${b.gifted_from}` : ''}` : (b.price === null || b.price === undefined ? null : money(b.price, b.currency)),
     b.purchase_date ? fmtDate(b.purchase_date) : null, b.purchase_place, b.location,
   ].filter(Boolean).join(' · ') || 'Zonder gegevens';
+}
+
+// Een fles openen vanaf een ander scherm: haalt de flessen van de wijn op en toont dezelfde dialoog als de wijnpagina.
+export async function openBottle(wineId, reload) {
+  const { wine, bottles } = await api.get(`/api/wines/${wineId}`);
+  const inCellar = bottles.filter((b) => b.status === 'in_cellar');
+  if (!inCellar.length) { toast('Er ligt geen fles van deze wijn meer in de kelder', 'error'); return reload(); }
+  removeBottleDialog(wine, inCellar[0], reload, inCellar);
 }
 
 // choices: meerdere flessen om uit te kiezen. De keuze verschijnt alleen als de flessen echt verschillen.

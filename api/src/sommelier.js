@@ -1,5 +1,5 @@
 // Sommelier-functies: "Wat drinken we vanavond?", restaurant-modus (wijnkaart lezen), en de wekelijkse/dagelijkse push.
-import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, logActivity, aiLimit } from './util.js';
+import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, logActivity, aiLimit, getSetting, setSetting } from './util.js';
 import { chatJson, PAIRING_RULES, TASTE_SQL, tasteText, scoresPerWine } from './ai.js';
 import { addNotification } from './insights.js';
 import { gdb, householdOf } from './tenant.js';
@@ -160,7 +160,7 @@ async function broadcast(env, payload, { kind, onlyUsersWith } = {}) {
 
 // Wordt door de cron (elk uur) aangeroepen: wekelijkse sommelier-push, drinkvenster-meldingen, voorraadtekorten.
 export async function runScheduledNotifications(env, now = new Date()) {
-  const year = now.getFullYear();
+  const year = currentYear(now);
   const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Europe/Amsterdam' }).format(now)) % 24;
   const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'Europe/Amsterdam' }).format(now));
   const prefs = (await gdb(env).prepare('SELECT p.*, u.disabled FROM notification_prefs p JOIN users u ON u.id = p.user_id WHERE u.household_id IS ?').bind(householdOf(env)).all()).results.filter((p) => !p.disabled);
@@ -184,16 +184,22 @@ export async function runScheduledNotifications(env, now = new Date()) {
     } catch (e) { console.error('weekly', e.message); }
   }
 
-  // 2. Drinkvenster: eens per week (maandagochtend 9u) wijnen die dit jaar hun venster binnenlopen of het volgend jaar verlaten
+  // 2. Drinkvenster: maandagochtend 9u wijnen die dit jaar hun venster binnenlopen of het binnenkort verlaten. Elke wijn komt
+  // per onderwerp één keer per jaar langs, hooguit drie per keer; is alles genoemd, dan blijft het stil.
   const dueWindow = prefs.filter((p) => p.drink_window && dow === 1 && hour === 9 && (!p.last_window_at || Date.now() - Date.parse(p.last_window_at) > 6 * 86400e3));
   if (dueWindow.length) {
     const ws = (await env.DB.prepare(`SELECT w.id, w.name, w.producer, w.vintage, w.drink_from, w.drink_until, w.peak_from, w.peak_until, COUNT(b.id) AS n FROM wines w JOIN bottles b ON b.wine_id = w.id AND b.status = 'in_cellar' GROUP BY w.id`).all()).results;
-    const entering = ws.filter((w) => (w.peak_from || w.drink_from) === year && ['op_zijn_best', 'kan_nu'].includes(drinkStatus(w, year)));
-    const leaving = ws.filter((w) => drinkStatus(w, year) === 'snel_drinken');
+    const saved = await getSetting(env, 'drink_window_notified');
+    const told = saved?.year === year ? saved : { year, entering: [], leaving: [] };
+    const fresh = (key, test) => ws.filter((w) => test(w) && !told[key].includes(w.id));
+    const until = (w) => w.drink_until || w.peak_until;
+    const entering = fresh('entering', (w) => (w.peak_from || w.drink_from) === year && ['op_zijn_best', 'kan_nu'].includes(drinkStatus(w, year))).slice(0, 3);
+    const leaving = fresh('leaving', (w) => drinkStatus(w, year) === 'snel_drinken').sort((a, b) => until(a) - until(b)).slice(0, 3);
     if (entering.length || leaving.length) {
       const fmt = (w) => `${w.producer ? w.producer + ' ' : ''}${w.name}${w.vintage ? ' ' + w.vintage : ''} (${w.n}×)`;
-      const body = [entering.length ? `Dit jaar aan de beurt: ${entering.slice(0, 3).map(fmt).join(', ')}${entering.length > 3 ? ` +${entering.length - 3}` : ''}.` : null, leaving.length ? `Snel drinken: ${leaving.slice(0, 3).map(fmt).join(', ')}${leaving.length > 3 ? ` +${leaving.length - 3}` : ''}.` : null].filter(Boolean).join(' ');
-      await broadcast(env, { title: '⏳ Drinkvensters deze week', body, link: '#/statistieken' }, { kind: 'drink_window', onlyUsersWith: new Set(dueWindow.map((p) => p.user_id)) });
+      const body = [entering.length ? `Dit jaar aan de beurt: ${entering.map(fmt).join(', ')}.` : null, leaving.length ? `Snel drinken: ${leaving.map(fmt).join(', ')}.` : null].filter(Boolean).join(' ');
+      await broadcast(env, { title: '⏳ Drinkvensters deze week', body, link: '#/kelder' }, { kind: 'drink_window', onlyUsersWith: new Set(dueWindow.map((p) => p.user_id)) });
+      await setSetting(env, 'drink_window_notified', { year, entering: [...told.entering, ...entering.map((w) => w.id)], leaving: [...told.leaving, ...leaving.map((w) => w.id)] }, null);
       results.window = entering.length + leaving.length;
     }
     for (const p of dueWindow) await gdb(env).prepare('UPDATE notification_prefs SET last_window_at = ? WHERE user_id = ?').bind(nowIso(), p.user_id).run();
@@ -213,7 +219,6 @@ export async function runScheduledNotifications(env, now = new Date()) {
   if (dow === 0 && hour === 11) {
     try {
       const { listVariants } = await import('./producers.js');
-      const { getSetting, setSetting } = await import('./util.js');
       const { groups } = await (await listVariants(new Request('https://x/api/producers/varianten'), env)).json();
       const sig = groups.map((g) => g.variants.map((v) => v.name).sort().join('|')).sort().join(';');
       const last = await getSetting(env, 'producer_variants_notified');
