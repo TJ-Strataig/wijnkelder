@@ -3,7 +3,7 @@ import { el, field, input, toast } from '../util.js';
 import { api } from '../api.js';
 import { passkeysSupported, loginWithPasskey, registerPasskey } from '../auth.js';
 import { markTourPending } from '../tour.js';
-import { APP_NAME, COPYRIGHT } from '../../config.js';
+import { COPYRIGHT } from '../../config.js';
 
 // Na inloggen: terug naar een openstaande koppelaanvraag (alleen #/koppelen), anders naar de kelder.
 function afterLogin() {
@@ -20,8 +20,6 @@ export async function render(main, { query, mode, navigate }) {
   main.append(el('div', { class: 'hero' }, card), el('p', { class: 'muted small copyright', text: COPYRIGHT }));
   card.append(el('i', { class: 'logo', 'aria-hidden': 'true' }));
   card.append(el('h1', { class: 'hero-title', text: 'Wijnkelder' }));
-  // Een genodigde voor een eigen wijnkelder hoort niet de naam van het oorspronkelijke huishouden te zien.
-  if (mode !== 'register') card.append(el('p', { class: 'muted', text: APP_NAME }));
 
   if (!passkeysSupported()) {
     card.append(el('p', { class: 'badge bad', text: 'Deze browser ondersteunt geen passkeys.' }));
