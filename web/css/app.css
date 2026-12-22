@@ -748,7 +748,7 @@ p, h1, h2, h3, li, .small, .muted { overflow-wrap: break-word; }
 /* ===== Ontwerp Galerij: flesfoto's voorop ================================== */
 /* Bouwt voort op Modern (body krijgt beide klassen) en verandert alleen opmaak; functies blijven gelijk. */
 body.design-gallery {
-  /* Kleuren uit het logo: bordeaux van de kelder, zandsteen van de boog, rood van de wijn */
+  /* Kleuren uit het logo: bordeaux van de achtergrond, goud van glas en flessen, rood van de wijn */
   --bordeaux: #6a0d1d; --bordeaux-deep: #4a0612; --bordeaux-light: #96202f; --gold: #e6b684; --gold-soft: #f7e0c2;
   --cream: #fbf6ef; --paper: #fffdfa; --line: #ebdfd1; --shadow: 0 4px 18px rgba(74, 6, 18, 0.08);
   --band: #4a0612; --band-text: #f1cca1; --wall: #efe5d8; --edge: rgba(74, 6, 18, 0.35);
