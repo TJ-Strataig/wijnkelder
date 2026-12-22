@@ -49,26 +49,22 @@ test('late navigation renders are detached, disposed and cannot redirect the cur
   const mainLinks = (id) => document.getElementById(id).querySelectorAll('a').map((a) => a.attrs.href);
   const expectedMainLinks = ['#/kelder', '#/toevoegen', '#/sommelier', '#/historie', '#/inzichten', '#/voorraad', '#/instellingen', '#/meer'];
   assert.deepEqual(mainLinks('sidenav'), expectedMainLinks);
-  assert.deepEqual(mainLinks('bottomnav'), expectedMainLinks);
-  assert.deepEqual(mainLinks('bottomnav'), mainLinks('sidenav'), 'desktop en mobiel gebruiken dezelfde volledige hoofdnavigatie');
 
-  // Galerij: vier onderdelen onderaan; alles wat daar ontbreekt moet via Meer bereikbaar blijven.
-  globalThis.localStorage = { getItem: (key) => (key === 'wijnkelder.design' ? 'gallery' : null) };
+  // Vier onderdelen onderaan; alles wat daar ontbreekt moet via Meer bereikbaar blijven.
   location.hash = '#/meer';
   await listeners.hashchange();
   assert.deepEqual(mainLinks('sidenav'), expectedMainLinks);
   assert.deepEqual(mainLinks('bottomnav'), ['#/kelder', '#/toevoegen', '#/historie', '#/meer']);
   const more = document.getElementById('main').querySelectorAll('a').map((a) => a.attrs.href);
-  for (const link of expectedMainLinks) assert.ok(mainLinks('bottomnav').includes(link) || more.includes(link), `${link} is in Galerij niet bereikbaar`);
+  for (const link of expectedMainLinks) assert.ok(mainLinks('bottomnav').includes(link) || more.includes(link), `${link} is op de telefoon niet bereikbaar`);
   location.hash = '#/sommelier';
   await listeners.hashchange();
   assert.equal(document.getElementById('sidenav').querySelector('.active').attrs.href, '#/sommelier');
   assert.equal(document.getElementById('bottomnav').querySelector('.active').attrs.href, '#/meer');
-  globalThis.localStorage = { getItem: () => null };
 
-  for (const [parent, routes, views, bottom] of [
-    ['/voorraad', ['/voorraad', '/herkomst', '/wijnhuizen'], ['manage', 'map', 'producers'], '/voorraad'],
-    ['/sommelier', ['/sommelier', '/winkel', '/vanavond', '/verlanglijst'], ['chat', 'scan', 'tonight', 'wishlist'], '/sommelier'],
+  for (const [parent, routes, views] of [
+    ['/voorraad', ['/voorraad', '/herkomst', '/wijnhuizen'], ['manage', 'map', 'producers']],
+    ['/sommelier', ['/sommelier', '/winkel', '/vanavond', '/verlanglijst'], ['chat', 'scan', 'tonight', 'wishlist']],
   ]) {
     for (const [i, path] of routes.entries()) {
       location.hash = `#${path}${path === '/vanavond' ? '?tab=restaurant' : ''}`;
@@ -79,7 +75,7 @@ test('late navigation renders are detached, disposed and cannot redirect the cur
       assert.equal(menu.querySelector('[aria-current="page"]').attrs.href, `#${path}`);
       assert.equal(main.querySelector('p').textContent, views[i]);
       assert.equal(document.getElementById('sidenav').querySelector('.active').attrs.href, `#${parent}`);
-      assert.equal(document.getElementById('bottomnav').querySelector('.active').attrs.href, `#${bottom}`);
+      assert.equal(document.getElementById('bottomnav').querySelector('.active').attrs.href, '#/meer');
     }
   }
   location.hash = '#/toevoegen?tab=bulk';

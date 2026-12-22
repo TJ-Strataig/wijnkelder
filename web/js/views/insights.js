@@ -2,7 +2,6 @@
 import { el, clear, select, typeLabel, TYPE_ICONS, money, stars, wineTitle } from '../util.js';
 import { api } from '../api.js';
 import { renderTabs } from '../tabs.js';
-import { heading } from '../design.js';
 import { render as renderStats } from './stats.js';
 
 function bars(rows, { max = null, labelFn = (r) => r.label, valFn = (r) => r.n, fmt = (v) => String(v) } = {}) {
@@ -14,11 +13,11 @@ const scoreBars = (rows) => bars(rows, { max: 100, valFn: (r) => r.avg, labelFn:
 export async function render(main, { query }) {
   main.append(el('h1', { text: 'Inzichten' }));
   return renderTabs(main, { path: '/inzichten', query, tabs: [
-    { key: 'taste', label: '👅 Smaakprofielen', retain: false, render: tasteView },
-    { key: 'waarde', label: '💰 Waarde', retain: false, render: worthView },
-    { key: 'value', label: '💶 Prijs & kwaliteit', retain: false, render: valueView },
-    { key: 'year', label: '📅 Jaaroverzicht', retain: false, render: yearView },
-    { key: 'stats', label: '📊 Statistieken', retain: false, render: renderStats },
+    { key: 'taste', label: 'Smaakprofielen', retain: false, render: tasteView },
+    { key: 'waarde', label: 'Waarde', retain: false, render: worthView },
+    { key: 'value', label: 'Prijs & kwaliteit', retain: false, render: valueView },
+    { key: 'year', label: 'Jaaroverzicht', retain: false, render: yearView },
+    { key: 'stats', label: 'Statistieken', retain: false, render: renderStats },
   ] });
 }
 
@@ -88,7 +87,7 @@ async function tasteView(body) {
     for (const x of d.differences) c.append(el('div', { class: 'row between', style: { padding: '0.3rem 0', borderBottom: '1px solid var(--line)' } }, el('span', {}, el('strong', { text: x.label }), el('span', { class: 'muted small', text: ` (${{ byType: 'type', byGrape: 'druif', byCountry: 'land', byRegion: 'streek' }[x.dim]})` })), el('span', { class: 'small', text: names.map((n) => `${n}: ${x[n]}`).join(' · ') })));
     body.append(c);
   }
-  if (d.shared.length) body.append(el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: heading('❤️ Gedeelde favorieten (beiden ≥ 88)') }), el('ul', {}, d.shared.map((w) => el('li', {}, el('a', { href: `#/wijn/${w.wine_id}`, text: `${TYPE_ICONS[w.type] || ''} ${wineTitle(w)}` }), el('span', { class: 'muted small', text: ` — ${Object.entries(w.ratings).map(([n, r]) => `${n} ${r}`).join(', ')}` }))))));
+  if (d.shared.length) body.append(el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: 'Gedeelde favorieten (beiden ≥ 88)' }), el('ul', {}, d.shared.map((w) => el('li', {}, el('a', { href: `#/wijn/${w.wine_id}`, text: `${TYPE_ICONS[w.type] || ''} ${wineTitle(w)}` }), el('span', { class: 'muted small', text: ` — ${Object.entries(w.ratings).map(([n, r]) => `${n} ${r}`).join(', ')}` }))))));
   const grid = el('div', { class: 'grid', style: { gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' } });
   for (const p of d.perUser) {
     if (!p.tastings) { grid.append(el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: p.user.name }), el('p', { class: 'muted small', text: 'Nog geen scores.' }))); continue; }
@@ -124,8 +123,8 @@ async function valueView(body) {
   if (!d.points.length) return body.append(el('div', { class: 'empty' }, el('div', { class: 'big', text: '💶' }), el('p', { text: 'Nog niet genoeg wijnen met zowel een prijs als een score.' })));
   body.append(el('p', { class: 'muted small', text: 'Welke wijnen gaven de meeste punten voor hun geld? "Waarde" is hoeveel punten een wijn scoorde boven wat je op basis van de prijs mag verwachten (ten opzichte van jullie eigen collectie).' }));
   const grid = el('div', { class: 'grid', style: { gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' } });
-  const list = (title, items, cls) => { const c = el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: heading(title) })); if (!items.length) c.append(el('p', { class: 'muted small', text: 'Niets gevonden.' })); for (const p of items) c.append(el('div', { class: 'row between', style: { padding: '0.35rem 0', borderBottom: '1px solid var(--line)' } }, el('div', {}, el('a', { href: `#/wijn/${p.id}`, style: { textDecoration: 'none', color: 'inherit', fontWeight: 600 }, text: `${TYPE_ICONS[p.type] || ''} ${wineTitle(p)}` }), el('div', { class: 'small muted', text: `${money(p.price)} · score ${p.avg_rating} (verwacht ${p.expected})` })), el('span', { class: `badge ${cls}`, text: `${p.value_score > 0 ? '+' : ''}${p.value_score}` }))); return c; };
-  grid.append(list('🏆 Beste prijs-kwaliteit', d.bestValue, 'ok'), list('😕 Viel tegen voor de prijs', d.disappointing, 'bad'));
+  const list = (title, items, cls) => { const c = el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: title })); if (!items.length) c.append(el('p', { class: 'muted small', text: 'Niets gevonden.' })); for (const p of items) c.append(el('div', { class: 'row between', style: { padding: '0.35rem 0', borderBottom: '1px solid var(--line)' } }, el('div', {}, el('a', { href: `#/wijn/${p.id}`, style: { textDecoration: 'none', color: 'inherit', fontWeight: 600 }, text: `${TYPE_ICONS[p.type] || ''} ${wineTitle(p)}` }), el('div', { class: 'small muted', text: `${money(p.price)} · score ${p.avg_rating} (verwacht ${p.expected})` })), el('span', { class: `badge ${cls}`, text: `${p.value_score > 0 ? '+' : ''}${p.value_score}` }))); return c; };
+  grid.append(list('Beste prijs-kwaliteit', d.bestValue, 'ok'), list('Viel tegen voor de prijs', d.disappointing, 'bad'));
   body.append(grid);
   body.append(el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: 'Gemiddelde score per prijsklasse' }), bars(d.byBand, { max: 100, valFn: (r) => r.avg, labelFn: (r) => `${r.label} (${r.n})` }),
     el('p', { class: 'small muted', style: { marginTop: '0.6rem' }, text: d.slope > 0 ? `Elke verdubbeling van de prijs levert jullie gemiddeld ${Math.round(d.slope * Math.LN2 * 10) / 10} punten meer op.` : 'Duurder is bij jullie niet per se beter.' })));
@@ -158,10 +157,10 @@ async function yearView(body) {
     if (!t.consumed && !t.bought) return content.append(el('div', { class: 'empty' }, el('div', { class: 'big', text: '📅' }), el('p', { text: `Nog geen activiteit in ${d.year}.` })));
     content.append(el('div', { class: 'kpis' }, kpi(t.consumed, 'flessen gedronken'), kpi(t.bought, 'flessen gekocht'), kpi(t.gifts_received, 'cadeau gekregen'), kpi(money(t.spent), 'uitgegeven'), kpi(money(t.drunk_value), 'waarde gedronken'), kpi(t.avg_rating ?? '—', 'gem. score'), kpi(t.tastings, 'proefnotities')));
     const hi = el('div', { class: 'grid', style: { marginTop: '1rem', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' } });
-    if (d.best) hi.append(el('div', { class: 'card' }, el('div', { class: 'small muted', text: heading('🏆 Beste fles van het jaar') }), el('a', { href: `#/wijn/${d.best.wine_id}`, style: { fontFamily: 'var(--font-serif)', fontSize: '1.15rem', textDecoration: 'none', color: 'inherit' }, text: wineTitle(d.best) }), el('div', { class: 'small', text: `${d.best.rating}/100 volgens ${d.best.by}` })));
-    if (d.oldest) hi.append(el('div', { class: 'card' }, el('div', { class: 'small muted', text: heading('🕰️ Oudste fles geopend') }), el('div', { style: { fontFamily: 'var(--font-serif)', fontSize: '1.15rem' }, text: wineTitle(d.oldest) }), el('div', { class: 'small', text: `${d.oldest.age} jaar oud` })));
-    if (d.mostDrunk.length) hi.append(el('div', { class: 'card' }, el('div', { class: 'small muted', text: heading('🔁 Meest gedronken') }), el('div', { style: { fontFamily: 'var(--font-serif)', fontSize: '1.15rem' }, text: d.mostDrunk[0].label }), el('div', { class: 'small', text: `${d.mostDrunk[0].n}× geopend` })));
-    if (d.countries.length) hi.append(el('div', { class: 'card' }, el('div', { class: 'small muted', text: heading('🌍 Landen geproefd') }), el('div', { style: { fontFamily: 'var(--font-serif)', fontSize: '1.15rem' }, text: String(d.countries.length) }), el('div', { class: 'small', text: d.countries.join(', ') })));
+    if (d.best) hi.append(el('div', { class: 'card' }, el('div', { class: 'small muted', text: 'Beste fles van het jaar' }), el('a', { href: `#/wijn/${d.best.wine_id}`, style: { fontFamily: 'var(--font-serif)', fontSize: '1.15rem', textDecoration: 'none', color: 'inherit' }, text: wineTitle(d.best) }), el('div', { class: 'small', text: `${d.best.rating}/100 volgens ${d.best.by}` })));
+    if (d.oldest) hi.append(el('div', { class: 'card' }, el('div', { class: 'small muted', text: 'Oudste fles geopend' }), el('div', { style: { fontFamily: 'var(--font-serif)', fontSize: '1.15rem' }, text: wineTitle(d.oldest) }), el('div', { class: 'small', text: `${d.oldest.age} jaar oud` })));
+    if (d.mostDrunk.length) hi.append(el('div', { class: 'card' }, el('div', { class: 'small muted', text: 'Meest gedronken' }), el('div', { style: { fontFamily: 'var(--font-serif)', fontSize: '1.15rem' }, text: d.mostDrunk[0].label }), el('div', { class: 'small', text: `${d.mostDrunk[0].n}× geopend` })));
+    if (d.countries.length) hi.append(el('div', { class: 'card' }, el('div', { class: 'small muted', text: 'Landen geproefd' }), el('div', { style: { fontFamily: 'var(--font-serif)', fontSize: '1.15rem' }, text: String(d.countries.length) }), el('div', { class: 'small', text: d.countries.join(', ') })));
     content.append(hi);
     const g = el('div', { class: 'grid', style: { marginTop: '1rem', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' } });
     g.append(el('div', { class: 'card' }, el('h3', { text: 'Per maand' }), bars(d.byMonth, { labelFn: (r) => ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'][Number(r.label.slice(5, 7)) - 1] })));

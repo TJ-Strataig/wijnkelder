@@ -142,35 +142,26 @@ test('tijdlijn: as en balken blijven binnen beeld, ook bij onbekende of verre ja
   }
 });
 
-test('kelder in Galerij: tijdlijn, drinkmoment-chips en selecteren gebruiken dezelfde filters en acties', async () => {
+test('kelder: tijdlijn, drinkmoment-chips en selecteren gebruiken dezelfde filters en acties', async () => {
   seed(); store.clear(); errors.length = 0;
   const now = new Date().getFullYear();
   Object.assign(db.get('a'), { drink_from: now + 3, drink_until: now + 9 });
   Object.assign(db.get('b'), { drink_from: now - 1, drink_until: now + 5 });
-  globalThis.localStorage = { getItem: (key) => (key === 'wijnkelder.design' ? 'gallery' : null) };
-  try {
-    const main = el('main');
-    await render(main);
-    await flush();
-    for (const text of ['Overzicht', 'Bij vrienden gedronken', 'Wijn toevoegen']) assert.ok(main.textContent.includes(text));
-    assert.equal(cards(main).length, 3);
-    await button(main, 'Tijdlijn').click();
-    const rows = () => main.querySelectorAll('.wine-row');
-    assert.deepEqual(rows().map((r) => r.attrs.href), ['#/wijn/b', '#/wijn/a', '#/wijn/c'], 'eerst wat het eerst op moet');
-    assert.match(rows()[2].textContent, /Geen drinkvenster/);
-    await button(main, 'Te jong').click();
-    assert.deepEqual(rows().map((r) => r.attrs.href), ['#/wijn/a']);
-    await button(main, 'Te jong').click();
-    assert.equal(rows().length, 3);
-    await button(main, 'Selecteren').click();
-    await rows()[0].click();
-    assert.match(main.querySelector('.overview-bulk').textContent, /1 geselecteerd/);
-    // Terug naar Modern: de bewaarde tijdlijnweergave valt terug op kaarten.
-    globalThis.localStorage = { getItem: () => null };
-    const modern = el('main');
-    await render(modern);
-    assert.equal(cards(modern).length, 3);
-    assert.equal(button(modern, 'Tijdlijn'), undefined);
-    assert.deepEqual(errors, []);
-  } finally { delete globalThis.localStorage; }
+  const main = el('main');
+  await render(main);
+  await flush();
+  for (const text of ['Overzicht', 'Bij vrienden gedronken', 'Wijn toevoegen']) assert.ok(main.textContent.includes(text));
+  assert.equal(cards(main).length, 3);
+  await button(main, 'Tijdlijn').click();
+  const rows = () => main.querySelectorAll('.wine-row');
+  assert.deepEqual(rows().map((r) => r.attrs.href), ['#/wijn/b', '#/wijn/a', '#/wijn/c'], 'eerst wat het eerst op moet');
+  assert.match(rows()[2].textContent, /Geen drinkvenster/);
+  await button(main, 'Te jong').click();
+  assert.deepEqual(rows().map((r) => r.attrs.href), ['#/wijn/a']);
+  await button(main, 'Te jong').click();
+  assert.equal(rows().length, 3);
+  await button(main, 'Selecteren').click();
+  await rows()[0].click();
+  assert.match(main.querySelector('.overview-bulk').textContent, /1 geselecteerd/);
+  assert.deepEqual(errors, []);
 });

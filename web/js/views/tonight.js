@@ -3,11 +3,10 @@ import { el, clear, field, input, toast, typeLabel, TYPE_ICONS, wineTitle, money
 import { api } from '../api.js';
 import { loadWines } from '../data.js';
 import { DISHES, DISH_GROUPS } from '../pairings.js';
-import { heading, isGallery } from '../design.js';
 import { bottleThumb } from '../thumb.js';
 import { renderDishMatches, renderPairingAdvice, renderByWine } from './pairing.js';
 
-const ROLE = { veilig: ['🎯', 'Veilige keuze', 'ok'], verrassing: ['🎲', 'Verrassing', 'gold'], 'nu-open': ['⏳', 'Nu openen', 'warn'] };
+const ROLE = { veilig: ['Veilige keuze', 'ok'], verrassing: ['Verrassing', 'gold'], 'nu-open': ['Nu openen', 'warn'] };
 
 export async function render(main, { query = new URLSearchParams() } = {}) {
   main.classList.add('tonight-page');
@@ -17,8 +16,8 @@ export async function render(main, { query = new URLSearchParams() } = {}) {
   main.append(tabs, body);
   let mode = ['wijn', 'restaurant'].includes(query.get('tab')) ? query.get('tab') : 'home';
   const panels = new Map();
-  for (const [key, label] of [['home', '🏠 Gerecht & avondadvies'], ['wijn', '🍷 Wat eten we bij deze wijn?'], ['restaurant', '🍽️ Restaurant: wijnkaart lezen']]) {
-    const b = el('button', { type: 'button', class: key === mode ? 'active' : '', text: heading(label) });
+  for (const [key, label] of [['home', 'Gerecht & avondadvies'], ['wijn', 'Wat eten we bij deze wijn?'], ['restaurant', 'Restaurant: wijnkaart lezen']]) {
+    const b = el('button', { type: 'button', class: key === mode ? 'active' : '', text: label });
     b.setAttribute('aria-pressed', String(key === mode));
     b.addEventListener('click', () => {
       mode = key;
@@ -102,15 +101,15 @@ function homeView(body) {
     btn.disabled = true; btn.textContent = 'De sommelier kijkt in de kelder…'; clear(out);
     try {
       const r = await api.post('/api/sommelier/tonight', { dish: dishText() || undefined, mood: mood.value.trim() || undefined });
-      const photos = new Map(isGallery() ? (await loadWines().catch(() => [])).map((x) => [x.id, x]) : []);
+      const photos = new Map((await loadWines().catch(() => [])).map((x) => [x.id, x]));
       if (current !== revision) return;
       out.append(el('h2', { text: 'Advies voor vanavond' }));
       if (r.summary) out.append(el('p', { style: { fontFamily: 'var(--font-serif)', fontSize: '1.1rem' }, text: r.summary }));
       if (!r.picks.length) out.append(el('p', { class: 'muted', text: 'Geen suggestie gevonden — is de kelder leeg?' }));
       for (const p of r.picks) {
-        const [ico, label, cls] = ROLE[p.role] || ROLE.veilig;
+        const [label, cls] = ROLE[p.role] || ROLE.veilig;
         const w = p.wine; const st = drinkStatus(w);
-        out.append(el('div', { class: 'card suggestion' }, isGallery() ? bottleThumb(photos.get(w.id) || w) : el('div', { class: 'score', style: { fontSize: '1.8rem' }, text: ico }),
+        out.append(el('div', { class: 'card suggestion' }, bottleThumb(photos.get(w.id) || w),
           el('div', {}, el('span', { class: `badge ${cls}`, text: label }),
             el('div', {}, el('a', { href: `#/wijn/${w.id}`, style: { fontWeight: 600, fontSize: '1.05rem', textDecoration: 'none', color: 'inherit' }, text: `${TYPE_ICONS[w.type] || ''} ${wineTitle(w)}` })),
             el('div', { class: 'small muted', text: [typeLabel(w.type), w.region || w.country, `${w.bottles} fles${w.bottles === 1 ? '' : 'sen'}`, w.avg_rating ? `jullie score ${Math.round(w.avg_rating)}` : null, st?.label].filter(Boolean).join(' · ') }),

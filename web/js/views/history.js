@@ -1,11 +1,9 @@
 // Historie: alle flessen die de kelder hebben verlaten (met de proefnotities bij die fles, ook uit Wijnnotities),
 // alle proefnotities en het activiteitenlogboek.
-import { el, clear, select, typeLabel, TYPE_ICONS, stars, money, fmtDate, fmtDateTime, REMOVE_REASONS } from '../util.js';
-import { api, photoUrl } from '../api.js';
+import { el, clear, select, typeLabel, money, fmtDate, fmtDateTime, REMOVE_REASONS } from '../util.js';
+import { api } from '../api.js';
 import { tastingNote, wijnnotitiesLink } from './wine.js';
 import { WIJNNOTITIES_URL } from '../../config.js';
-import { zoomable } from '../lightbox.js';
-import { isGallery } from '../design.js';
 import { loadWines } from '../data.js';
 import { bottleThumb } from '../thumb.js';
 
@@ -18,7 +16,7 @@ const ACTION_LABELS = {
 };
 
 export async function render(main) {
-  main.append(el('h1', { text: isGallery() ? 'Gedronken' : 'Historie' }));
+  main.append(el('h1', { text: 'Gedronken' }));
   const tabs = el('div', { class: 'tabs' });
   const body = el('div');
   main.append(tabs, body);
@@ -57,18 +55,7 @@ async function renderBottles(body, hist) {
     clear(list);
     const spent = rows.reduce((s, b) => s + (b.price || 0), 0);
     summary.textContent = `${rows.length} flessen · ${rows.filter((b) => b.status === 'consumed').length} gedronken${spent ? ` · aankoopwaarde ${money(spent)}` : ''}`;
-    for (const b of rows) {
-      if (isGallery()) { list.append(galleryBottle(b)); continue; }
-      list.append(el('div', { class: 'history-item' },
-        b.label_image_url ? zoomable(el('img', { src: photoUrl(b.label_image_url), alt: `Etiket van ${b.name}` })) : el('div', { class: `ph type-${b.type}`, text: TYPE_ICONS[b.type] || '🍇' }),
-        el('div', {},
-          el('a', { href: `#/wijn/${b.wine_id}`, style: { fontWeight: 600, textDecoration: 'none', color: 'inherit' }, text: `${b.producer ? b.producer + ' · ' : ''}${b.name}${b.vintage ? ' ' + b.vintage : ''}` }),
-          el('div', { class: 'small muted', text: [typeLabel(b.type), b.region || b.country, b.gifted ? '🎁 gekregen' : money(b.price)].filter(Boolean).join(' · ') }),
-          el('div', { class: 'small', text: `${REMOVE_REASONS[b.status] || b.status} op ${fmtDate(b.removed_at)}${b.removed_by_name ? ` door ${b.removed_by_name}` : ''}${b.removed_note ? ` — ${b.removed_note}` : ''}` }),
-          !b.tastings?.length && b.status === 'consumed' ? el('div', { class: 'small' }, wijnnotitiesLink(b.wine_id, '📝 Proefnotitie maken in Wijnnotities ↗', '')) : null),
-        b.rating ? el('span', { class: 'stars', title: `${b.rating}/100`, text: stars(b.rating) }) : el('span'),
-        b.tastings?.length ? bottleNotes(b.tastings) : null));
-    }
+    for (const b of rows) list.append(bottleItem(b));
     if (!rows.length) list.append(el('p', { class: 'muted center', text: 'Niets gevonden.' }));
   }
   for (const c of [search, reason, yearSel]) c.addEventListener('input', update);
@@ -77,8 +64,8 @@ async function renderBottles(body, hist) {
 
 const score = (rating) => el('span', { class: 'history-score', title: `${rating}/100`, text: String(Math.round(rating)) });
 
-// Galerij: foto, naam en score voorop; de notities als gewone tekst eronder.
-function galleryBottle(b) {
+// Foto, naam en score voorop; de notities als gewone tekst eronder.
+function bottleItem(b) {
   return el('article', { class: 'g-item' },
     bottleThumb(b, { zoom: true }),
     el('div', { class: 'g-body' },
@@ -105,32 +92,16 @@ function bottleNotes(tastings) {
       full.hidden = !full.hidden;
       toggle.setAttribute('aria-expanded', String(!full.hidden));
     } },
-    isGallery() ? el('strong', { text: `${t.user_name}${t.rating ? ` ${Math.round(t.rating)}` : ''}` }) : el('span', { text: `📝 ${t.user_name}` }),
-    t.rating && !isGallery() ? el('span', { class: 'stars', title: `${t.rating}/100`, text: ` ${stars(t.rating)}` }) : null,
-    summary ? el('span', { class: 'muted bottle-note-text', text: `${isGallery() ? ' ' : ' — '}${summary.length > 110 ? `${summary.slice(0, 110).trim()}…` : summary}` }) : null);
+    el('strong', { text: `${t.user_name}${t.rating ? ` ${Math.round(t.rating)}` : ''}` }),
+    summary ? el('span', { class: 'muted bottle-note-text', text: ` ${summary.length > 110 ? `${summary.slice(0, 110).trim()}…` : summary}` }) : null);
     box.append(toggle, full);
   }
   return box;
 }
 
+// Per proefmoment één foto met de notities van iedereen die meeproefde.
 async function renderTastings(body) {
   const { tastings } = await api.get('/api/tastings');
-  if (isGallery()) return renderGalleryTastings(body, tastings);
-  body.append(el('div', { class: 'card' },
-    el('p', { style: { marginTop: 0 }, text: 'Proefnotities maak je in Wijnnotities. Notities bij wijnen uit de kelder komen vanzelf hier binnen (en bij de gedronken fles onder Flessen). Wijzigen of verwijderen doe je in Wijnnotities. Oudere notities die nog in de wijnkelder zijn gemaakt staan er ook tussen.' }),
-    el('a', { class: 'btn secondary sm', href: WIJNNOTITIES_URL, target: '_blank', rel: 'noopener', text: 'Wijnnotities openen ↗' })));
-  if (!tastings.length) return body.append(el('div', { class: 'empty' }, el('div', { class: 'big', text: '📝' }), el('p', { text: 'Nog geen proefnotities.' })));
-  const card = el('div', { class: 'card stack' });
-  for (const t of tastings) {
-    card.append(el('div', {},
-      el('a', { href: `#/wijn/${t.wine_id}`, style: { fontWeight: 600, textDecoration: 'none', color: 'inherit' }, text: `${TYPE_ICONS[t.type] || ''} ${t.producer ? t.producer + ' · ' : ''}${t.wine_name}${t.vintage ? ' ' + t.vintage : ''}` }),
-      tastingNote(t, null)));
-  }
-  body.append(card);
-}
-
-// Galerij: per proefmoment één foto met de notities van iedereen die meeproefde.
-async function renderGalleryTastings(body, tastings) {
   const photos = new Map((await loadWines().catch(() => [])).map((w) => [w.id, w]));
   const list = el('div', { class: 'card' });
   const groups = new Map();
@@ -157,8 +128,8 @@ async function renderGalleryTastings(body, tastings) {
 
 const activityExtra = (d) => [d.name, d.app, d.via ? `via ${d.via}` : null, d.quantity ? `${d.quantity} fles(sen)` : null, d.reason ? REMOVE_REASONS[d.reason] : null, d.rating ? `${d.rating}/100` : null, d.price ? money(d.price) : null].filter(Boolean).join(' · ');
 
-// Galerij: het logboek per dag in plaats van als tabel.
-function galleryActivity(body, activity) {
+// Het logboek, per dag gegroepeerd.
+function renderActivity(body, { activity }) {
   let day = null;
   let list = null;
   for (const a of activity) {
@@ -174,20 +145,4 @@ function galleryActivity(body, activity) {
       el('div', {}, el('strong', { text: a.user_name || 'Systeem' }), ` ${ACTION_LABELS[a.action] || a.action}`, extra ? el('div', { class: 'small muted', text: extra }) : null),
       el('time', { class: 'small muted', text: at.startsWith(date) ? at.slice(date.length).replace(/^[, ]+/, '') : at })));
   }
-}
-
-async function renderActivity(body, hist) {
-  if (isGallery()) return galleryActivity(body, hist.activity);
-  const card = el('div', { class: 'card' });
-  const tbl = el('table', { class: 'table' });
-  tbl.append(el('thead', {}, el('tr', {}, ['Wanneer', 'Wie', 'Wat'].map((h) => el('th', { text: h })))));
-  const tb = el('tbody');
-  for (const a of hist.activity) {
-    const extra = activityExtra(a.details || {});
-    tb.append(el('tr', {}, el('td', { class: 'small muted', text: fmtDateTime(a.at) }), el('td', { text: a.user_name || 'Systeem' }),
-      el('td', {}, ACTION_LABELS[a.action] || a.action, extra ? el('div', { class: 'small muted', text: extra }) : null)));
-  }
-  tbl.append(tb);
-  card.append(el('div', { class: 'table-wrap' }, tbl));
-  body.append(card);
 }

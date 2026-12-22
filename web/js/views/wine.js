@@ -7,7 +7,6 @@ import { producerPanel } from './producers.js';
 import { WIJNNOTITIES_URL } from '../../config.js';
 import { reviewDialog } from '../aiReview.js';
 import { zoomable } from '../lightbox.js';
-import { isGallery } from '../design.js';
 import { windowSourceText, windowYears } from '../drinkWindow.js';
 
 // Proefnotities maak je in Wijnnotities; deze link opent daar de wijn uit de kelder.
@@ -239,8 +238,8 @@ export async function render(main, { params, navigate }) {
         try { await api.del(`/api/wines/${w.id}`); invalidateWines(); toast('Wijn verwijderd'); navigate('/kelder'); } catch (e) { toast(e.message, 'error'); }
       } })));
 
-    // Galerij: vaste balk om direct een fles te openen, zonder eerst naar de flessentabel te scrollen.
-    if (isGallery() && inCellar.length) {
+    // Vaste balk om direct een fles te openen, zonder eerst naar de flessentabel te scrollen.
+    if (inCellar.length) {
       const openBar = (cls) => el('div', { class: `open-bar ${cls}` },
         el('div', {}, el('strong', { text: String(inCellar.length) }), ` ${inCellar.length === 1 ? 'fles' : 'flessen'} op voorraad`),
         el('button', { class: 'btn', type: 'button', text: 'Fles openen', onClick: () => removeBottleDialog(w, inCellar[0], reload, inCellar) }));
@@ -270,26 +269,8 @@ export async function render(main, { params, navigate }) {
   return { destroy() { navBar?.remove(); } };
 }
 
+// Score groot, de notitie als lopende tekst en de waarnemingen eronder.
 export function tastingNote(t, reload) {
-  if (isGallery()) return galleryNote(t, reload);
-  const n = el('div', { class: 'note' });
-  const fromNotes = t.source === 'wijnnotities';
-  n.append(el('div', { class: 'row between' },
-    el('div', {}, el('strong', { text: t.user_name }), el('span', { class: 'muted small', text: ` · ${fmtDate(t.tasted_at)}${t.occasion ? ` · ${t.occasion}` : ''}` }),
-      fromNotes ? el('span', { class: 'badge note-source', text: 'Wijnnotities' }) : null),
-    t.rating ? el('span', {}, el('span', { class: 'stars', text: stars(t.rating) }), el('span', { class: 'small muted', text: ` ${t.rating}/100` })) : null));
-  const parts = [['Kleur', t.appearance], ['Neus', t.nose], ['Smaak', t.palate], ['Afdronk', t.finish], ['Gegeten met', t.paired_with], ['Samen met', t.details?.together?.join(', ')]].filter(([, v]) => v);
-  for (const [k, v] of parts) n.append(el('div', { class: 'small' }, el('strong', { text: `${k}: ` }), v));
-  if (t.notes) n.append(el('p', { class: 'note-text', style: { margin: '0.3rem 0 0' }, text: t.notes }));
-  if (t.would_buy_again !== null && t.would_buy_again !== undefined) n.append(el('div', { class: 'small muted', text: t.would_buy_again ? '👍 Opnieuw kopen' : '👎 Niet opnieuw kopen' }));
-  if (fromNotes) {
-    if (reload) n.append(el('div', { class: 'small', style: { marginTop: '0.4rem' } }, wijnnotitiesLink(t.wine_id, 'Wijzigen in Wijnnotities ↗', '')));
-  } else if (reload) n.append(deleteNoteButton(t, reload));
-  return n;
-}
-
-// Galerij: score groot, de notitie als lopende tekst en de waarnemingen eronder. Zelfde gegevens en acties.
-function galleryNote(t, reload) {
   const fromNotes = t.source === 'wijnnotities';
   const facts = [['Kleur', t.appearance], ['Neus', t.nose], ['Smaak', t.palate], ['Afdronk', t.finish], ['Gegeten met', t.paired_with], ['Samen met', t.details?.together?.join(', ')]].filter(([, v]) => v);
   const buy = t.would_buy_again === null || t.would_buy_again === undefined ? null : t.would_buy_again ? 'Opnieuw kopen' : 'Niet opnieuw kopen';
@@ -432,7 +413,7 @@ export function bottleLabel(b) {
   ].filter(Boolean).join(' · ') || 'Zonder gegevens';
 }
 
-// choices: meerdere flessen om uit te kiezen (Galerij). De keuze verschijnt alleen als de flessen echt verschillen.
+// choices: meerdere flessen om uit te kiezen. De keuze verschijnt alleen als de flessen echt verschillen.
 function removeBottleDialog(w, bottle, reload, choices = [bottle]) {
   const distinct = [...new Map(choices.map((c) => [bottleLabel(c), c])).entries()];
   const which = distinct.length > 1 ? select(distinct.map(([label, c]) => [c.id, label])) : null;

@@ -3,7 +3,6 @@
 import { el, clear, select, checkbox, typeLabel, TYPE_LABELS, TYPE_ICONS, stars, drinkStatus, uniqSorted, debounce } from '../util.js';
 import { photoUrl } from '../api.js';
 import { loadWines } from '../data.js';
-import { isGallery } from '../design.js';
 import { bulkActions, MAX_AI_BATCH } from '../bulkActions.js';
 import { CONFIDENCE_FILTERS, CONFIDENCE_TITLE, confidencePct, confidenceClass, confidenceMatches, compareConfidence } from '../confidence.js';
 
@@ -111,7 +110,7 @@ export function wineCard(w, { select: sel } = {}) {
   return card;
 }
 
-// ---- tijdlijn (ontwerp Galerij): drinkvensters van alle wijnen op één jaaras ------------------------------------
+// ---- tijdlijn: drinkvensters van alle wijnen op één jaaras ------------------------------------
 const AXIS_BEFORE = 3; // jaren vóór dit jaar
 const AXIS_MAX = 20; // zo ver vooruit loopt de as hooguit
 
@@ -170,7 +169,6 @@ const wholeEuros = (v) => new Intl.NumberFormat('nl-NL', { style: 'currency', cu
 
 export async function render(main) {
   const f = loadFilters();
-  const gallery = isGallery();
   let wines = await loadWines();
   const inCellar = wines.filter((w) => w.bottles_in_cellar > 0);
   const totalBottles = inCellar.reduce((s, w) => s + w.bottles_in_cellar, 0);
@@ -187,9 +185,11 @@ export async function render(main) {
     el('a', { class: 'btn ghost', href: '#/overzicht', title: 'Alle wijnen in één tabel: bewerken, selecteren, verwijderen en AI-check', text: '📋 Overzicht' }),
     el('a', { class: 'btn secondary', href: '#/toevoegen?tab=friends', text: '📷 Bij vrienden gedronken' }),
     el('a', { class: 'btn gold', href: '#/toevoegen', text: '＋ Wijn toevoegen' }));
+  // De weergaveknoppen staan in de kop, zodat de foto's hoger beginnen.
+  const viewToggle = el('div', { class: 'view-toggle', role: 'group', 'aria-label': 'Weergave' });
   const head = el('div', { class: 'row between cellar-head' },
-    el('div', {}, el('h1', { text: gallery ? 'Kelder' : 'Onze kelder' }), el('div', { class: 'muted small', text: gallery ? `${totalBottles} flessen, ${inCellar.length} wijnen` : `${totalBottles} flessen · ${inCellar.length} verschillende wijnen` })),
-    actions);
+    el('div', {}, el('h1', { text: 'Kelder' }), el('div', { class: 'muted small', text: `${totalBottles} flessen, ${inCellar.length} wijnen` })),
+    viewToggle, actions);
   main.append(head);
 
   // Drie kleine tegels; de uitgebreide waardes staan onder Inzichten → Waarde.
@@ -203,23 +203,19 @@ export async function render(main) {
 
   // Zoekbalk en filterknop
   const search = el('input', { type: 'search', placeholder: 'Zoek op naam, producent, druif, streek, gerecht…', value: f.q, 'aria-label': 'Zoeken' });
-  const filterBtn = el('button', { class: 'btn ghost', type: 'button', text: 'Filters' });
+  const filterBtn = el('button', { class: 'btn ghost', type: 'button', text: 'Filter en sorteer' });
   const selectBtn = el('button', { class: 'btn ghost cellar-select-btn', type: 'button', text: '☑ Selecteren', 'aria-pressed': 'false', title: 'Wijnen selecteren om ze te verwijderen of door de AI te laten controleren' });
   const sortSel = select([
     ['recent', 'Laatst gewijzigd'], ['added', 'Toegevoegd: nieuwste eerst'], ['addedAsc', 'Toegevoegd: oudste eerst'],
     ['name', 'Naam A-Z'], ['producer', 'Producent A-Z'], ['vintage', 'Jaargang oud → jong'], ['vintageDesc', 'Jaargang jong → oud'],
     ['rating', 'Beoordeling'], ['bottles', 'Aantal flessen'], ['drink', 'Drinken vóór'], ['price', 'Prijs hoog → laag'], ['confidence', 'AI-zekerheid laag → hoog'],
   ], { value: f.sort, 'aria-label': 'Sorteren' });
-  const viewToggle = el('div', { class: 'view-toggle', role: 'group', 'aria-label': 'Weergave' });
   const viewKey = 'wijnkelder.cellar-view';
-  const VIEWS = gallery ? [['cards', 'Foto’s'], ['timeline', 'Tijdlijn'], ['list', 'Lijst']] : [['cards', '▦ Kaarten'], ['list', '☷ Lijst']];
+  const VIEWS = [['cards', 'Foto’s'], ['timeline', 'Tijdlijn'], ['list', 'Lijst']];
   let view = (() => { try { const saved = sessionStorage.getItem(viewKey); return VIEWS.some(([key]) => key === saved) ? saved : 'cards'; } catch { return 'cards'; } })();
   const viewBtns = VIEWS.map(([key, text]) => el('button', { class: 'btn ghost sm', type: 'button', text, 'aria-pressed': String(view === key), onClick: () => setView(key) }));
   viewToggle.append(...viewBtns);
-  const toolbar = el('div', { class: 'toolbar modern-cellar-toolbar' }, search, sortSel, filterBtn, selectBtn);
-  // Galerij: de weergaveknoppen staan in de kop, zodat de foto's hoger beginnen.
-  if (gallery) { filterBtn.textContent = 'Filter en sorteer'; actions.remove(); head.append(viewToggle, actions); }
-  else toolbar.append(viewToggle);
+  const toolbar = el('div', { class: 'toolbar cellar-toolbar' }, search, sortSel, filterBtn, selectBtn);
   main.append(toolbar);
 
   // Type-chips, met vooraan "Te controleren" zolang er snel toegevoegde wijnen zijn die nog nagekeken moeten worden
@@ -231,8 +227,8 @@ export async function render(main) {
     c.addEventListener('click', () => { f.toCheck = !f.toCheck; c.classList.toggle('active', f.toCheck); c.setAttribute('aria-pressed', String(f.toCheck)); update(); });
     chips.append(c);
   }
-  // Galerij: het drinkmoment als snelle chips, gekoppeld aan het filter "Drinkvenster".
-  const statusChips = !gallery ? [] : [['peak', 'Nu op z’n best'], ['soon', 'Snel drinken'], ['young', 'Te jong']].map(([key, label]) => {
+  // Het drinkmoment als snelle chips, gekoppeld aan het filter "Drinkvenster".
+  const statusChips = [['peak', 'Nu op z’n best'], ['soon', 'Snel drinken'], ['young', 'Te jong']].map(([key, label]) => {
     const c = el('button', { class: 'chip', type: 'button', text: label });
     c.addEventListener('click', () => { status.value = status.value === key ? '' : key; update(); });
     chips.append(c);
@@ -324,7 +320,7 @@ export async function render(main) {
     for (const [key, c] of statusChips) { c.classList.toggle('active', f.status === key); c.setAttribute('aria-pressed', String(f.status === key)); }
     const bottles = list.reduce((s, w) => s + w.bottles_in_cellar, 0);
     summary.textContent = `${list.length} wijnen · ${bottles} flessen`;
-    summary.hidden = gallery && list.length === inCellar.length && bottles === totalBottles; // staat dan al in de kop
+    summary.hidden = list.length === inCellar.length && bottles === totalBottles; // staat dan al in de kop
     if (!list.length) {
       grid.append(el('div', { class: 'empty', style: { gridColumn: '1 / -1' } }, el('div', { class: 'big', text: '🍇' }), el('p', { text: wines.length ? 'Geen wijnen gevonden met deze filters.' : 'De kelder is nog leeg. Voeg je eerste wijn toe!' })));
       syncSelection(list);

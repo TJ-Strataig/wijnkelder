@@ -102,8 +102,8 @@ export async function render(main, { query }) {
   }
   refreshCount();
   return renderTabs(main, { path: '/toevoegen', query, param: 'bulkTab', tabs: [
-    { key: 'upload', label: '📷 Foto\'s toevoegen', render: (body) => uploadView(body, existing, { refreshCount }) },
-    { key: 'queue', label: ['🗂️ Beoordelen', queueCount], retain: false, render: (body) => queueView(body, existing, { refreshCount }) },
+    { key: 'upload', label: 'Foto\'s toevoegen', render: (body) => uploadView(body, existing, { refreshCount }) },
+    { key: 'queue', label: ['Beoordelen', queueCount], retain: false, render: (body) => queueView(body, existing, { refreshCount }) },
   ] });
 }
 
