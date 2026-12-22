@@ -58,6 +58,17 @@ body.design-modern {
   --line: #eadfdc;
   --shadow: 0 4px 18px rgba(53, 21, 45, 0.08);
 }
+/* Donker: Modern zet hierboven eigen lichte vlakken; hier de donkere tegenhangers. Galerij heeft verderop eigen donkere kleuren. */
+[data-theme="dark"] body.design-modern {
+  --bordeaux: #8b4770; --bordeaux-deep: #35152d; --bordeaux-light: #f0a98c; --gold: #e89172; --gold-soft: #54303a;
+  --cream: #1a0f16; --paper: #23151e; --card: #2c1b26; --ink: #f4e9e4; --muted: #bda5b0; --line: #4a3340;
+  --ok: #8cc79b; --warn: #e5a869; --bad: #f09a94; --shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+[data-theme="dark"] body.design-modern:not(.design-gallery) .brand,
+[data-theme="dark"] body.design-modern:not(.design-gallery) .icon-btn,
+[data-theme="dark"] body.design-modern:not(.design-gallery) .sidenav a.active { color: var(--bordeaux-light); }
+[data-theme="dark"] body.design-modern:not(.design-gallery) .topbar .logo { background-image: url("../icons/logo-goud.svg"); }
+[data-theme="dark"] body.design-modern:not(.design-gallery) .btn:not(.ghost):not(.secondary):not(.gold):not(.danger):hover { background: #a05a85; }
 body.design-modern h1, body.design-modern h2, body.design-modern h3,
 body.design-modern .brand span { font-family: var(--font-sans); letter-spacing: -0.01em; }
 body.design-modern .card, body.design-modern .wine-card { box-shadow: var(--shadow); border-color: transparent; }

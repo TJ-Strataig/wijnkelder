@@ -80,7 +80,7 @@ async function personalView(main, { navigate }) {
           } }))));
     }
     lk.append(el('h3', { text: 'Claude (connector)' }),
-      el('p', { class: 'small muted', text: 'Praat in de Claude-app over jullie kelder: Claude kan wijnen zoeken, details en proefnotities lezen en de historie bekijken. Met een sleutel "lezen en wijzigen" kan Claude ook flessen afboeken (en terugzetten) en wijngegevens bewerken; verwijderen en wijnen toevoegen kan niet. Je maakt hier een persoonlijke sleutel die je in Claude invult; zonder die sleutel heeft niemand toegang.' }),
+      el('p', { class: 'small muted', text: 'Praat in de Claude-app over jullie kelder: Claude kan wijnen zoeken, details en proefnotities lezen en de historie bekijken. Met een sleutel "lezen en wijzigen" kan Claude ook wijnen toevoegen (tot 50 tegelijk), flessen afboeken en terugzetten, en wijngegevens bewerken; verwijderen kan niet. Je maakt hier een persoonlijke sleutel die je in Claude invult; zonder die sleutel heeft niemand toegang.' }),
       el('div', { class: 'row', style: { gap: '0.5rem', flexWrap: 'wrap' } },
         el('button', { class: 'btn secondary sm', type: 'button', text: '🔗 Koppel met Claude (alleen lezen)', onClick: () => createClaudeKey(false) }),
         el('button', { class: 'btn secondary sm', type: 'button', text: '✏️ Koppel met Claude (lezen en wijzigen)', onClick: () => createClaudeKey(true) })));
@@ -92,7 +92,7 @@ async function personalView(main, { navigate }) {
     const write = l.client === 'claude';
     return el('button', { class: 'btn ghost sm', type: 'button', text: write ? '✏️ Wijzigen toestaan' : '👁 Alleen lezen maken', onClick: async () => {
       const ok = await confirmDialog(write ? 'Wijzigen toestaan' : 'Alleen lezen maken', write
-        ? 'Claude kan met deze sleutel dan ook flessen afboeken, een afboeking terugdraaien en wijngegevens bewerken, op jouw naam; elke wijziging staat in het activiteitenlog met "via Claude". Verwijderen en wijnen toevoegen kan niet. De sleutel in Claude blijft dezelfde. In Claude kun je per tool instellen of Claude eerst om toestemming vraagt.'
+        ? 'Claude kan met deze sleutel dan ook wijnen toevoegen (tot 50 tegelijk), flessen afboeken, een afboeking terugdraaien en wijngegevens bewerken, op jouw naam; elke wijziging staat in het activiteitenlog met "via Claude". Verwijderen kan niet. De sleutel in Claude blijft dezelfde. In Claude kun je per tool instellen of Claude eerst om toestemming vraagt.'
         : 'Claude kan met deze sleutel daarna alleen nog lezen. De sleutel in Claude blijft dezelfde.',
       { okLabel: write ? 'Wijzigen toestaan' : 'Alleen lezen maken' });
       if (!ok) return;
@@ -103,7 +103,7 @@ async function personalView(main, { navigate }) {
   async function createClaudeKey(write) {
     const ok = await confirmDialog(write ? 'Koppelen met Claude (lezen en wijzigen)' : 'Koppelen met Claude (alleen lezen)',
       'Er wordt een sleutel gemaakt waarmee Claude de kelder kan lezen: wijnen, flessen (met prijs en locatie), proefnotities, historie en wijnhuizen. '
-      + (write ? 'Claude kan daarnaast flessen afboeken, een afboeking terugdraaien en wijngegevens bewerken, op jouw naam; elke wijziging staat in het activiteitenlog met "via Claude". In Claude kun je per tool instellen of Claude eerst om toestemming vraagt. ' : '')
+      + (write ? 'Claude kan daarnaast wijnen toevoegen (tot 50 tegelijk), flessen afboeken, een afboeking terugdraaien en wijngegevens bewerken, op jouw naam; elke wijziging staat in het activiteitenlog met "via Claude". In Claude kun je per tool instellen of Claude eerst om toestemming vraagt. ' : '')
       + 'Wat Claude opvraagt, gaat naar Anthropic, net als de rest van je gesprek. Inloggegevens, gebruikers en AI-sleutels worden nooit gedeeld. Je kunt de sleutel hier altijd intrekken.',
       { okLabel: 'Sleutel maken' });
     if (!ok) return;

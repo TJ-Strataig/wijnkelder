@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
 test('service worker isolates caches, retains good responses, and only uses HTML fallback for navigation', async () => {
@@ -52,4 +52,12 @@ test('service worker isolates caches, retains good responses, and only uses HTML
   assert.equal(await event('fetch', request('/another-app/index.html')), undefined);
   assert.equal(await event('fetch', request('https://api.example.test/wines')), undefined);
   assert.equal(await event('fetch', { ...asset, method: 'POST' }), undefined);
+});
+
+test('de offline-lijst bevat elk script van de webapp en alleen bestaande bestanden', async () => {
+  const web = new URL('../../web/', import.meta.url);
+  const shell = (await readFile(new URL('sw.js', web), 'utf8')).match(/const SHELL = \[([\s\S]*?)\];/)[1].match(/'[^']+'/g).map((s) => s.slice(1, -1));
+  const scripts = (await readdir(new URL('js/', web), { recursive: true })).filter((f) => f.endsWith('.js')).map((f) => `./js/${f.replaceAll('\\', '/')}`);
+  assert.deepEqual(scripts.filter((f) => !shell.includes(f)), []);
+  for (const path of shell) if (path !== './') await readFile(new URL(path.split('?')[0], web));
 });
