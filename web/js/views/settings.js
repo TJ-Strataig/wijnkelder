@@ -257,7 +257,7 @@ async function personalView(main, { navigate }) {
     const p = d.prefs;
     const day = select([['', 'Uit'], ['5', 'Vrijdag'], ['6', 'Zaterdag'], ['4', 'Donderdag'], ['0', 'Zondag'], ['1', 'Maandag'], ['2', 'Dinsdag'], ['3', 'Woensdag']], { value: p.weekly_day === null || p.weekly_day === undefined ? '' : String(p.weekly_day) });
     const hour = select(Array.from({ length: 24 }, (_, h) => [String(h), `${String(h).padStart(2, '0')}:00`]), { value: String(p.weekly_hour ?? 17) });
-    const win = checkbox('Drinkvenster-meldingen (maandagochtend: wat nu op dreef is en wat snel op moet)', { checked: !!p.drink_window });
+    const win = checkbox('Drinkvenster-meldingen (maandagochtend: wat dit jaar aan de beurt is en wat snel op moet)', { checked: !!p.drink_window });
     const low = checkbox('Voorraadtekorten (zaterdagochtend, op basis van de aankooplijst)', { checked: !!p.low_stock });
     const save = el('button', { class: 'btn sm', type: 'button', text: 'Voorkeuren opslaan', onClick: async () => { await api.put('/api/notifications/prefs', { weekly_day: day.value === '' ? null : Number(day.value), weekly_hour: Number(hour.value), drink_window: win.input.checked, low_stock: low.input.checked }); toast('Opgeslagen', 'ok'); } });
     nt.append(el('div', { class: 'form-grid' }, field('Wekelijkse sommelier-tip', day, { hint: 'Een fles-suggestie voor het weekend uit jullie eigen kelder' }), field('Tijdstip', hour)), win.wrap, low.wrap, el('div', { style: { marginTop: '0.5rem' } }, save));

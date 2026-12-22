@@ -19,6 +19,8 @@ import { tenantEnv } from './tenant.js';
 import { authenticateClaude, claudeKeyFrom, CLAUDE_KEY_HEADER } from './links.js';
 import { WINE_LIST_SQL, updateWine, removeBottle, restoreBottle, createWinesBulk } from './wines.js';
 import { nameKey } from './origin.js';
+import { drinkStatus, currentYear, DRINK_STATUSES } from './drinkStatus.js';
+import { searchCellar, parse, plain, SORTS } from './cellarSearch.js';
 
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_VERSION = '2025-06-18';
@@ -27,7 +29,7 @@ const SERVER_INFO = { name: 'wijnkelder', title: 'Wijnkelder', version: '1.0.0' 
 const INSTRUCTIONS = 'Dit is de wijnkelder van een Nederlands huishouden. Gebruik de tools om wijnen te zoeken (zoek_wijnen), '
   + 'details van één wijn te bekijken (wijn_details), een overzicht van de kelder te krijgen (kelder_overzicht), te zien wat er '
   + 'gedronken is (historie, proefnotities) en informatie over een wijnhuis op te vragen (wijnhuis). Alles is alleen-lezen. '
-  + 'Drinkstatus: op_dronk, laatste_jaar (drinken vóór eind dit jaar), over_datum, nog_te_jong of onbekend. Scores zijn 1-100. '
+  + 'Drinkstatus: op_zijn_best, kan_nu (drinkbaar, buiten het hoogtepunt), snel_drinken (het drinkvenster sluit dit of volgend jaar), over_hoogtepunt, te_jong of onbekend. Scores zijn 1-100. '
   + 'Prijzen in euro. Antwoord in het Nederlands, tenzij de gebruiker een andere taal gebruikt.';
 const WRITE_INSTRUCTIONS = INSTRUCTIONS.replace('Alles is alleen-lezen. ', '')
   + ' Met deze sleutel kun je ook flessen afboeken (fles_afboeken), een afboeking terugdraaien (afboeking_terugdraaien), '
@@ -37,8 +39,8 @@ const WRITE_INSTRUCTIONS = INSTRUCTIONS.replace('Alles is alleen-lezen. ', '')
 const WRITE_HOURLY = 100;
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
-const DRINK_STATUSES = ['op_dronk', 'laatste_jaar', 'over_datum', 'nog_te_jong', 'onbekend'];
-const SORTS = ['naam', 'producent', 'jaargang_oud', 'jaargang_jong', 'drinken_voor', 'toegevoegd_nieuw', 'score', 'flessen'];
+// Namen van vóór de gedeelde drinkstatus; een gesprek met een oude toolbeschrijving kan ze nog sturen.
+const OLD_DRINK_STATUSES = { op_dronk: ['op_zijn_best', 'kan_nu'], laatste_jaar: ['snel_drinken'], over_datum: ['over_hoogtepunt'], nog_te_jong: ['te_jong'] };
 const REASONS = BOTTLE_REMOVE_REASONS;
 const REASON_LABELS = { consumed: 'gedronken', gifted_away: 'weggegeven', sold: 'verkocht', damaged: 'beschadigd', other: 'anders' };
 
@@ -354,7 +356,7 @@ function validateArgs(schema, args) {
     if (def.type === 'string') {
       if (typeof v !== 'string') throw new ArgError(`${key} moet tekst zijn.`);
       if (v.length > def.maxLength) throw new ArgError(`${key} is te lang.`);
-      if (def.enum && !def.enum.includes(v)) throw new ArgError(`${key} moet een van deze zijn: ${def.enum.join(', ')}.`);
+      if (def.enum && !def.enum.includes(v) && !(key === 'drinkstatus' && Object.hasOwn(OLD_DRINK_STATUSES, v))) throw new ArgError(`${key} moet een van deze zijn: ${def.enum.join(', ')}.`);
       if (def.pattern && !new RegExp(def.pattern).test(v)) throw new ArgError(`${key} heeft een ongeldig formaat.`);
       out[key] = v.trim();
     } else if (def.type === 'integer') {
@@ -382,18 +384,7 @@ function validateArgs(schema, args) {
 
 // ---- gegevens -----------------------------------------------------------------------------------------------------
 
-const parse = (v, fallback) => { if (!v) return fallback; try { return JSON.parse(v); } catch { return fallback; } };
-const plain = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const round = (n, d = 0) => (n === null || n === undefined ? null : Math.round(n * 10 ** d) / 10 ** d);
-const thisYear = () => new Date().getUTCFullYear();
-
-function drinkStatus(w, year = thisYear()) {
-  if (w.drink_until && w.drink_until < year) return 'over_datum';
-  if (w.drink_from && w.drink_from > year) return 'nog_te_jong';
-  if (w.drink_until && w.drink_until === year) return 'laatste_jaar';
-  if (w.drink_from || w.drink_until) return 'op_dronk';
-  return 'onbekend';
-}
 
 function summary(w) {
   return {
@@ -409,35 +400,9 @@ async function wineRows(env) {
 }
 
 async function searchWines(env, a) {
-  const words = a.tekst ? plain(a.tekst).split(/\s+/).filter(Boolean) : [];
-  let list = (await wineRows(env)).filter((w) => {
-    if (!a.ook_zonder_flessen && !w.bottles_in_cellar) return false;
-    if (a.type && w.type !== a.type) return false;
-    if (a.land && !plain(w.country).includes(plain(a.land))) return false;
-    if (a.streek && !plain(`${w.region} ${w.appellation}`).includes(plain(a.streek))) return false;
-    if (a.druif && !parse(w.grapes, []).some((g) => plain(g).includes(plain(a.druif)))) return false;
-    if (a.drinkstatus && drinkStatus(w) !== a.drinkstatus) return false;
-    if (a.jaargang_van && !(w.vintage >= a.jaargang_van)) return false;
-    if (a.jaargang_tot && !(w.vintage && w.vintage <= a.jaargang_tot)) return false;
-    if (words.length) {
-      const hay = plain([w.name, w.producer, w.country, w.region, w.appellation, w.vintage, ...parse(w.grapes, []), ...parse(w.food_pairings, []), w.description, w.notes].join(' '));
-      if (!words.every((x) => hay.includes(x))) return false;
-    }
-    return true;
-  });
-  const by = {
-    naam: (x, y) => (x.name || '').localeCompare(y.name || '', 'nl'),
-    producent: (x, y) => (x.producer || '').localeCompare(y.producer || '', 'nl'),
-    jaargang_oud: (x, y) => (x.vintage || 9999) - (y.vintage || 9999),
-    jaargang_jong: (x, y) => (y.vintage || 0) - (x.vintage || 0),
-    drinken_voor: (x, y) => (x.drink_until || 9999) - (y.drink_until || 9999),
-    toegevoegd_nieuw: (x, y) => String(y.created_at || '').localeCompare(String(x.created_at || '')),
-    score: (x, y) => (y.avg_rating || 0) - (x.avg_rating || 0),
-    flessen: (x, y) => (y.bottles_in_cellar || 0) - (x.bottles_in_cellar || 0),
-  }[a.sorteer || 'drinken_voor'];
-  list = list.sort(by);
+  const list = searchCellar(await wineRows(env), { ...a, drinkstatus: OLD_DRINK_STATUSES[a.drinkstatus] || a.drinkstatus });
   const limit = a.limiet || 20;
-  return { jaar: thisYear(), gevonden: list.length, getoond: Math.min(limit, list.length), wijnen: list.slice(0, limit).map(summary) };
+  return { jaar: currentYear(), gevonden: list.length, getoond: Math.min(limit, list.length), wijnen: list.slice(0, limit).map(summary) };
 }
 
 async function wineDetails(env, a) {
@@ -493,7 +458,7 @@ async function tastingNotes(env, a) {
 }
 
 async function cellarOverview(env) {
-  const year = thisYear();
+  const year = currentYear();
   const list = (await wineRows(env)).filter((w) => w.bottles_in_cellar > 0);
   const count = (key) => {
     const m = new Map();
@@ -514,8 +479,8 @@ async function cellarOverview(env) {
       flessen_zonder_prijs: list.reduce((s, w) => s + (w.bottles_without_value || 0), 0),
     },
     drinkstatus: Object.fromEntries(DRINK_STATUSES.map((s) => [s, byStatus(s).length])),
-    dit_jaar_opdrinken: byStatus('laatste_jaar').map(short).slice(0, 20),
-    over_datum: byStatus('over_datum').sort((x, y) => x.drink_until - y.drink_until).map(short).slice(0, 20),
+    dit_jaar_opdrinken: byStatus('snel_drinken').filter((w) => (w.drink_until || w.peak_until) === year).map(short).slice(0, 20),
+    over_hoogtepunt: byStatus('over_hoogtepunt').sort((x, y) => (x.drink_until || x.peak_until) - (y.drink_until || y.peak_until)).map(short).slice(0, 20),
   };
 }
 

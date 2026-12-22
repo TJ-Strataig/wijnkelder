@@ -3,6 +3,7 @@ import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, logActivi
 import { chatJson } from './ai.js';
 import { addNotification } from './insights.js';
 import { gdb, householdOf } from './tenant.js';
+import { drinkStatus, currentYear, DRINK_STATUS_LABELS } from './drinkStatus.js';
 
 const parse = (v, fb) => { try { return v ? JSON.parse(v) : fb; } catch { return fb; } };
 const DAYS = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
@@ -10,7 +11,7 @@ const season = (d) => ['winter', 'winter', 'lente', 'lente', 'lente', 'zomer', '
 
 // Compacte kelderlijst + smaakprofiel voor de AI.
 async function cellarContext(env) {
-  const year = new Date().getFullYear();
+  const year = currentYear();
   const wines = (await env.DB.prepare(
     `SELECT w.id, w.name, w.producer, w.country, w.region, w.type, w.vintage, w.grapes, w.body, w.sweetness, w.drink_from, w.drink_until, w.peak_from, w.peak_until, w.food_pairings, w.estimated_price,
             COUNT(b.id) AS bottles, AVG(b.price) AS price,
@@ -21,7 +22,7 @@ async function cellarContext(env) {
   const recent = (await env.DB.prepare(`SELECT w.name, w.type, w.region, b.removed_at FROM bottles b JOIN wines w ON w.id = b.wine_id WHERE b.status = 'consumed' AND b.removed_at >= date('now', '-21 days') ORDER BY b.removed_at DESC LIMIT 10`).all()).results;
   const tastes = (await env.DB.prepare(`SELECT u.name AS user_name, w.type, w.grapes, w.region, AVG(t.rating) AS avg, COUNT(*) AS n FROM tasting_notes t JOIN users u ON u.id = t.user_id JOIN wines w ON w.id = t.wine_id WHERE t.rating IS NOT NULL GROUP BY u.name, w.type, w.region ORDER BY n DESC LIMIT 40`).all()).results;
   const lines = wines.map((w) => {
-    const status = (w.peak_from ?? w.drink_from ?? 0) <= year && (w.peak_until ?? w.drink_until ?? 9999) >= year ? 'op dreef' : w.drink_until && w.drink_until < year ? 'OVER hoogtepunt' : w.drink_from && w.drink_from > year ? 'te jong' : 'drinkbaar';
+    const status = DRINK_STATUS_LABELS[drinkStatus(w, year)].toLowerCase();
     return `${w.id}|${w.producer || ''} ${w.name}${w.vintage ? ' ' + w.vintage : ''}|${w.type}|${w.region || w.country || ''}|${parse(w.grapes, []).join('/')}|${w.body || ''}|${status}|€${Math.round(w.price || w.estimated_price || 0)}|score ${w.avg_rating ? Math.round(w.avg_rating) : '-'}|${w.bottles} fl${w.last_drunk ? '|laatst ' + w.last_drunk : ''}`;
   });
   return { wines, lines, recent, tastes, year };
@@ -36,7 +37,7 @@ export async function tonight(req, env, { user }) {
   const now = new Date();
   const wish = [body.dish && `eten: ${str(body.dish, { max: 200 })}`, body.mood && `stemming: ${str(body.mood, { max: 100 })}`, body.guests && `gezelschap: ${str(body.guests, { max: 100 })}`, body.occasion && `gelegenheid: ${str(body.occasion, { max: 100 })}`].filter(Boolean).join('; ');
   const result = await chatJson(env, [
-    { role: 'system', content: `Je bent de huissommelier van Angela en Tije. Kies uit HUN kelder drie flessen voor vanavond: "veilig" (een zekere hit, past bij hun smaak), "verrassing" (iets wat ze zelden pakken of nog nooit proefden), en "nu-open" (een fles die nu op dreef is of over zijn hoogtepunt dreigt te gaan). Houd rekening met: dag (${DAYS[now.getDay()]} — doordeweeks geen topfles, weekend mag), seizoen (${season(now)}), wat ze de laatste weken al dronken (vermijd herhaling), hun scores, en de drinkvensters. Antwoord uitsluitend met JSON: {"summary": "1 zin", "picks": [{"role": "veilig|verrassing|nu-open", "wine_id": "id uit lijst", "reason": "max 2 zinnen, Nederlands, persoonlijk", "serve": "korte serveertip"}]}. Gebruik alleen id's uit de lijst.` },
+    { role: 'system', content: `Je bent de huissommelier van Angela en Tije. Kies uit HUN kelder drie flessen voor vanavond: "veilig" (een zekere hit, past bij hun smaak), "verrassing" (iets wat ze zelden pakken of nog nooit proefden), en "nu-open" (een fles met status "snel drinken", "over hoogtepunt" of "nu op z'n best", in die volgorde van urgentie). Houd rekening met: dag (${DAYS[now.getDay()]} — doordeweeks geen topfles, weekend mag), seizoen (${season(now)}), wat ze de laatste weken al dronken (vermijd herhaling), hun scores, en de drinkvensters. Antwoord uitsluitend met JSON: {"summary": "1 zin", "picks": [{"role": "veilig|verrassing|nu-open", "wine_id": "id uit lijst", "reason": "max 2 zinnen, Nederlands, persoonlijk", "serve": "korte serveertip"}]}. Gebruik alleen id's uit de lijst.` },
     { role: 'user', content: `Wensen: ${wish || 'geen specifieke'}\n\nRecent gedronken: ${ctx.recent.map((r) => `${r.name} (${r.type}, ${r.removed_at})`).join('; ') || 'niets'}\n\nSmaakprofiel (persoon|type|streek|gem. score|aantal): ${ctx.tastes.map((t) => `${t.user_name}|${t.type}|${t.region || '-'}|${Math.round(t.avg)}|${t.n}`).join('; ') || 'nog geen scores'}\n\nKelder (id|wijn|type|herkomst|druiven|body|status|prijs|score|voorraad):\n${ctx.lines.join('\n')}` },
   ], { maxTokens: 1200, temperature: 0.6 });
   const ids = new Map(ctx.wines.map((w) => [w.id, w]));
@@ -179,11 +180,11 @@ export async function runScheduledNotifications(env, now = new Date()) {
   const dueWindow = prefs.filter((p) => p.drink_window && dow === 1 && hour === 9 && (!p.last_window_at || Date.now() - Date.parse(p.last_window_at) > 6 * 86400e3));
   if (dueWindow.length) {
     const ws = (await env.DB.prepare(`SELECT w.id, w.name, w.producer, w.vintage, w.drink_from, w.drink_until, w.peak_from, w.peak_until, COUNT(b.id) AS n FROM wines w JOIN bottles b ON b.wine_id = w.id AND b.status = 'in_cellar' GROUP BY w.id`).all()).results;
-    const entering = ws.filter((w) => (w.peak_from || w.drink_from) === year);
-    const leaving = ws.filter((w) => w.drink_until && w.drink_until <= year + 1 && w.drink_until >= year);
+    const entering = ws.filter((w) => (w.peak_from || w.drink_from) === year && ['op_zijn_best', 'kan_nu'].includes(drinkStatus(w, year)));
+    const leaving = ws.filter((w) => drinkStatus(w, year) === 'snel_drinken');
     if (entering.length || leaving.length) {
       const fmt = (w) => `${w.producer ? w.producer + ' ' : ''}${w.name}${w.vintage ? ' ' + w.vintage : ''} (${w.n}×)`;
-      const body = [entering.length ? `Nu op dreef: ${entering.slice(0, 3).map(fmt).join(', ')}${entering.length > 3 ? ` +${entering.length - 3}` : ''}.` : null, leaving.length ? `Snel drinken: ${leaving.slice(0, 3).map(fmt).join(', ')}${leaving.length > 3 ? ` +${leaving.length - 3}` : ''}.` : null].filter(Boolean).join(' ');
+      const body = [entering.length ? `Dit jaar aan de beurt: ${entering.slice(0, 3).map(fmt).join(', ')}${entering.length > 3 ? ` +${entering.length - 3}` : ''}.` : null, leaving.length ? `Snel drinken: ${leaving.slice(0, 3).map(fmt).join(', ')}${leaving.length > 3 ? ` +${leaving.length - 3}` : ''}.` : null].filter(Boolean).join(' ');
       await broadcast(env, { title: '⏳ Drinkvensters deze week', body, link: '#/statistieken' }, { kind: 'drink_window', onlyUsersWith: new Set(dueWindow.map((p) => p.user_id)) });
       results.window = entering.length + leaving.length;
     }
