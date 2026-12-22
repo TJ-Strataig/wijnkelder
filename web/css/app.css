@@ -869,11 +869,13 @@ body.design-gallery .stack > a.card.row { flex-wrap: nowrap; }
   body.design-gallery .modern-cellar-toolbar { margin-bottom: 0.7rem; }
   body.design-gallery .modern-cellar-toolbar > select, body.design-gallery .modern-cellar-toolbar > .cellar-select-btn { order: 1; }
   body.design-gallery .toolbar select, body.design-gallery .toolbar > .btn { flex: 1 1 40%; min-width: 0; padding-left: 0.6rem; padding-right: 0.6rem; justify-content: center; white-space: nowrap; }
-  body.design-gallery .label-img { width: 100%; height: 46dvh; max-height: none; object-fit: contain; }
+  body.design-gallery .label-img { width: 100%; height: 46svh; max-height: none; object-fit: contain; }
   body.design-gallery .label-img.no-photo { height: 300px; }
-  body.design-gallery .wine-photos .label-img { height: 34dvh; object-fit: cover; }
+  body.design-gallery .wine-photos .label-img { height: 34svh; object-fit: cover; }
   body.design-gallery .detail-hero h1 { font-size: 1.9rem; }
-  .open-bar { bottom: calc(63px + env(safe-area-inset-bottom)); }
+  /* Echt vast, net als het menu: een meeplakkende (sticky) balk trilt op de iPhone bij het scrollen. Loopt door achter het menu, dus er kan geen kier ontstaan. */
+  .open-bar { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding: 0.7rem max(0.8rem, env(safe-area-inset-right)) calc(65px + 0.7rem + env(safe-area-inset-bottom)) max(0.8rem, env(safe-area-inset-left)); transform: translateZ(0); -webkit-transform: translateZ(0); }
+  body.design-gallery .main:has(> .open-bar, > * > .open-bar) { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
 }
 @media (min-width: 900px) {
   body.design-gallery .cellar-head { margin-top: 0; padding: 1.4rem 1.6rem; border-radius: 18px; }
