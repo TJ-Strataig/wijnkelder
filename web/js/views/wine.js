@@ -7,6 +7,7 @@ import { producerPanel } from './producers.js';
 import { WIJNNOTITIES_URL } from '../../config.js';
 import { reviewDialog } from '../aiReview.js';
 import { zoomable } from '../lightbox.js';
+import { isGallery } from '../design.js';
 
 // Proefnotities maak je in Wijnnotities; deze link opent daar de wijn uit de kelder.
 export function wijnnotitiesUrl(wineId) {
@@ -60,7 +61,7 @@ export async function render(main, { params, navigate }) {
     const hero = el('div', { class: 'detail-hero', style: { marginTop: '0.8rem' } });
     const front = w.label_image_url
       ? zoomable(el('img', { class: 'label-img', src: photoUrl(w.label_image_url), alt: `Voorkant van ${w.name}`, title: 'Voorkant' }))
-      : el('div', { class: 'label-img', style: { display: 'grid', placeItems: 'center', fontSize: '4rem' }, text: TYPE_ICONS[w.type] || '🍇' });
+      : el('div', { class: `label-img no-photo tint-${w.type}`, style: { display: 'grid', placeItems: 'center', fontSize: '4rem' }, text: TYPE_ICONS[w.type] || '🍇' });
     // Voor- en achterkant naast elkaar (achterkant alleen als die er is).
     const img = w.back_image_url
       ? el('div', { class: 'wine-photos', 'data-zoom-group': '' }, front, zoomable(el('img', { class: 'label-img', src: photoUrl(w.back_image_url), alt: `Achterkant van ${w.name}`, title: 'Achterkant' })))
@@ -77,14 +78,14 @@ export async function render(main, { params, navigate }) {
     info.append(badges);
 
     const kv = el('dl', { class: 'kv' });
-    const add = (k, v) => { if (v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)) kv.append(el('dt', { text: k }), el('dd', { text: Array.isArray(v) ? v.join(', ') : String(v) })); };
+    const add = (k, v, cls) => { if (v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)) kv.append(el('dt', { class: cls, text: k }), el('dd', { class: cls, text: Array.isArray(v) ? v.join(', ') : String(v) })); };
     add('Herkomst', [w.appellation, w.region, w.country].filter(Boolean).join(', '));
     add('Druiven', w.grapes);
     add('Alcohol', w.alcohol ? `${w.alcohol}%` : null);
     add('Inhoud', w.volume_ml ? `${w.volume_ml} ml` : null);
     add('Stijl', [w.sweetness, w.body && `${w.body} van body`, w.tannin && `tannine ${w.tannin}`, w.acidity && `zuren ${w.acidity}`].filter(Boolean).join(' · '));
     add('Serveren', [w.serving_temp, w.decant_minutes ? `${w.decant_minutes} min decanteren` : null].filter(Boolean).join(' · '));
-    add('Locatie', w.locations);
+    add('Locatie', w.locations, 'kv-location');
     const priceInfo = [];
     const paid = inCellar.filter((b) => b.price !== null && !b.gifted).map((b) => b.price);
     if (paid.length) priceInfo.push(`betaald gem. ${money(paid.reduce((a, b) => a + b, 0) / paid.length)}`);
@@ -203,7 +204,7 @@ export async function render(main, { params, navigate }) {
         }
         tb.append(el('tr', {},
           el('td', {}, st, b.removed_note ? el('div', { class: 'small muted', text: b.removed_note }) : null),
-          el('td', { text: b.location || '—' }),
+          el('td', { class: 'bottle-location', text: b.location || '—' }),
           el('td', {}, b.gifted ? `🎁 gekregen${b.gifted_from ? ` van ${b.gifted_from}` : ''}` : money(b.price, b.currency), b.size_ml && b.size_ml !== 750 ? el('div', { class: 'small muted', text: `${b.size_ml} ml` }) : null),
           el('td', { text: [fmtDate(b.purchase_date), b.purchase_place].filter((x) => x && x !== '—').join(' · ') || '—' }),
           el('td', { text: b.added_by_name || '—' }),
@@ -232,6 +233,13 @@ export async function render(main, { params, navigate }) {
         if (!(await confirmDialog('Wijn verwijderen', `"${wineTitle(w)}" en alle flessen verwijderen? Dit kan alleen als er geen historie is.`, { okLabel: 'Verwijderen', danger: true }))) return;
         try { await api.del(`/api/wines/${w.id}`); invalidateWines(); toast('Wijn verwijderd'); navigate('/kelder'); } catch (e) { toast(e.message, 'error'); }
       } })));
+
+    // Galerij: vaste balk om direct een fles te openen, zonder eerst naar de flessentabel te scrollen.
+    if (isGallery() && inCellar.length) {
+      root.append(el('div', { class: 'open-bar' },
+        el('div', {}, el('strong', { text: String(inCellar.length) }), ` ${inCellar.length === 1 ? 'fles' : 'flessen'} op voorraad`),
+        el('button', { class: 'btn', type: 'button', text: 'Fles openen', onClick: () => removeBottleDialog(w, inCellar[0], reload, inCellar) })));
+    }
   }
 
   draw();
@@ -369,7 +377,19 @@ export function destinationForm() {
   };
 }
 
-function removeBottleDialog(w, b, reload) {
+// Korte omschrijving om flessen van dezelfde wijn uit elkaar te houden.
+export function bottleLabel(b) {
+  return [
+    b.size_ml && b.size_ml !== 750 ? `${b.size_ml} ml` : null,
+    b.gifted ? `gekregen${b.gifted_from ? ` van ${b.gifted_from}` : ''}` : (b.price === null || b.price === undefined ? null : money(b.price, b.currency)),
+    b.purchase_date ? fmtDate(b.purchase_date) : null, b.purchase_place, b.location,
+  ].filter(Boolean).join(' · ') || 'Zonder gegevens';
+}
+
+// choices: meerdere flessen om uit te kiezen (Galerij). De keuze verschijnt alleen als de flessen echt verschillen.
+function removeBottleDialog(w, bottle, reload, choices = [bottle]) {
+  const distinct = [...new Map(choices.map((c) => [bottleLabel(c), c])).entries()];
+  const which = distinct.length > 1 ? select(distinct.map(([label, c]) => [c.id, label])) : null;
   const reason = select(Object.entries(REMOVE_REASONS), { value: 'consumed' });
   const date = el('input', { type: 'date', value: new Date().toISOString().slice(0, 10) });
   const note = input({ placeholder: 'Bijv. weggegeven aan Peter, kurk, etc.', maxlength: 1000 });
@@ -378,8 +398,9 @@ function removeBottleDialog(w, b, reload) {
   reason.addEventListener('change', toggle); toggle();
   modal({
     title: `Fles uit de kelder — ${w.name}`,
-    body: el('div', {}, el('div', { class: 'form-grid' }, field('Wat is er met de fles gebeurd?', reason), field('Datum', date), el('div', { class: 'full' }, field('Opmerking', note))), tastingHint),
+    body: el('div', {}, which ? field('Welke fles?', which) : null, el('div', { class: 'form-grid' }, field('Wat is er met de fles gebeurd?', reason), field('Datum', date), el('div', { class: 'full' }, field('Opmerking', note))), tastingHint),
     actions: [{ label: 'Annuleren', class: 'ghost' }, { label: 'Bevestigen', class: 'gold', onClick: async () => {
+      const b = which ? choices.find((c) => String(c.id) === which.value) : bottle;
       const payload = { reason: reason.value, date: date.value, note: note.value };
       const res = await api.post(`/api/wines/${w.id}/bottles/${b.id}/remove`, payload);
       toast(reason.value === 'consumed' ? 'Proost! Fles naar de historie verplaatst.' : 'Fles naar de historie verplaatst', 'ok');

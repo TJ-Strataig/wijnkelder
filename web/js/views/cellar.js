@@ -3,6 +3,7 @@
 import { el, clear, select, checkbox, typeLabel, TYPE_LABELS, TYPE_ICONS, stars, drinkStatus, uniqSorted, debounce } from '../util.js';
 import { photoUrl } from '../api.js';
 import { loadWines } from '../data.js';
+import { isGallery } from '../design.js';
 import { bulkActions, MAX_AI_BATCH } from '../bulkActions.js';
 import { CONFIDENCE_FILTERS, CONFIDENCE_TITLE, confidencePct, confidenceClass, confidenceMatches, compareConfidence } from '../confidence.js';
 
@@ -61,6 +62,22 @@ export function applyFilters(wines, f) {
   return list.sort(cmp);
 }
 
+// Selectievakje op een tegel of tijdlijnrij, te bedienen met tik/klik, spatie of Enter.
+function selectMark(card, sel) {
+  const mark = el('span', { class: 'select-mark', 'aria-hidden': 'true', text: sel.checked ? '✓' : '' });
+  let checked = !!sel.checked;
+  const toggle = () => {
+    checked = !checked;
+    card.setAttribute('aria-checked', String(checked));
+    card.classList.toggle('selected', checked);
+    mark.textContent = checked ? '✓' : '';
+    sel.onToggle(checked);
+  };
+  card.addEventListener('click', toggle);
+  card.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); } });
+  return mark;
+}
+
 // select: { checked, onToggle } maakt van de tegel een selectievakje in plaats van een link naar de wijnpagina.
 export function wineCard(w, { select: sel } = {}) {
   const status = drinkStatus(w, year);
@@ -74,18 +91,7 @@ export function wineCard(w, { select: sel } = {}) {
   thumb.append(el('span', { class: 'count-badge', text: `${w.bottles_in_cellar} ×` }));
   if (w.favorite) thumb.append(el('span', { class: 'fav', text: '★' }));
   if (sel) {
-    const mark = el('span', { class: 'select-mark', 'aria-hidden': 'true', text: sel.checked ? '✓' : '' });
-    thumb.append(mark);
-    let checked = !!sel.checked;
-    const toggle = () => {
-      checked = !checked;
-      card.setAttribute('aria-checked', String(checked));
-      card.classList.toggle('selected', checked);
-      mark.textContent = checked ? '✓' : '';
-      sel.onToggle(checked);
-    };
-    card.addEventListener('click', toggle);
-    card.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); } });
+    thumb.append(selectMark(card, sel));
   }
   card.append(thumb);
   const body = el('div', { class: 'body' });
@@ -96,7 +102,7 @@ export function wineCard(w, { select: sel } = {}) {
   if (w.needs_check) badges.append(el('span', { class: 'badge warn', title: 'Snel toegevoegd op basis van AI-herkenning; gegevens nog nakijken', text: '🔍 Te controleren' }));
   const pct = confidencePct(w);
   if (pct !== null) badges.append(el('span', { class: `badge ${confidenceClass(pct)}`, title: CONFIDENCE_TITLE, 'aria-label': `AI-zekerheid ${pct}%`, text: `🤖 ${pct}%` }));
-  if (status) badges.append(el('span', { class: `badge ${status.cls}`, text: status.label }));
+  if (status) badges.append(el('span', { class: `badge status ${status.cls}`, text: status.label }));
   if (w.aging_wine) badges.append(el('span', { class: 'badge gold', text: 'Bewaarwijn' }));
   if (w.avg_rating) badges.append(el('span', { class: 'badge', title: `${Math.round(w.avg_rating)}/100` }, el('span', { class: 'stars', text: stars(w.avg_rating) })));
   if (w.any_gifted) badges.append(el('span', { class: 'badge', text: '🎁 Gekregen' }));
@@ -105,10 +111,66 @@ export function wineCard(w, { select: sel } = {}) {
   return card;
 }
 
+// ---- tijdlijn (ontwerp Galerij): drinkvensters van alle wijnen op één jaaras ------------------------------------
+const AXIS_BEFORE = 3; // jaren vóór dit jaar
+const AXIS_MAX = 20; // zo ver vooruit loopt de as hooguit
+
+/** Jaaras voor deze wijnen: { from, to } (inclusief), minstens tien jaar vooruit. */
+export function timelineAxis(wines, now = year) {
+  const last = Math.max(now + 10, ...wines.map((w) => w.drink_until || w.peak_until || 0));
+  return { from: now - AXIS_BEFORE, to: Math.min(last, now + AXIS_MAX) };
+}
+
+/** Balk (percentages) voor een periode in hele jaren; null als begin én einde onbekend zijn. */
+export function timelineSpan(from, until, axis) {
+  if (!from && !until) return null;
+  const span = axis.to - axis.from + 1;
+  const pos = (y) => Math.min(span, Math.max(0, y - axis.from)) / span * 100;
+  const left = Math.min(98, pos(from || axis.from));
+  return { left, width: Math.max(2, pos((until || axis.to) + 1) - left) };
+}
+
+const place = ({ left, width }) => ({ left: `${left}%`, width: `${width}%` });
+const nowLeft = (axis) => `${(year + 0.5 - axis.from) / (axis.to - axis.from + 1) * 100}%`;
+
+function timelineHead(axis) {
+  const head = el('div', { class: 'tl-axis', 'aria-hidden': 'true' });
+  const scale = el('div', { class: 'tl-scale' }, el('span', { class: 'now', style: { left: nowLeft(axis) }, text: 'nu' }));
+  for (let y = Math.ceil(axis.from / 5) * 5; y <= axis.to - 1; y += 5) {
+    if (Math.abs(y - year) < 3) continue; // geen overlap met "nu"
+    scale.append(el('span', { style: { left: `${(y + 0.5 - axis.from) / (axis.to - axis.from + 1) * 100}%` }, text: String(y) }));
+  }
+  head.append(scale);
+  return head;
+}
+
+export function timelineRow(w, axis, { select: sel } = {}) {
+  const status = drinkStatus(w, year);
+  const row = sel
+    ? el('div', { class: `wine-row selectable${sel.checked ? ' selected' : ''}`, role: 'checkbox', 'aria-checked': String(!!sel.checked), tabindex: '0', dataset: { id: w.id } })
+    : el('a', { class: 'wine-row', href: `#/wijn/${w.id}` });
+  const thumb = el('div', { class: 'thumb' });
+  if (w.label_image_url) thumb.append(el('img', { src: photoUrl(w.label_image_url), alt: '', loading: 'lazy' }));
+  else thumb.append(el('span', { class: 'placeholder', text: TYPE_ICONS[w.type] || '🍇' }), el('span', { class: `type-stripe type-${w.type}` }));
+  if (sel) thumb.append(selectMark(row, sel));
+  const drink = timelineSpan(w.drink_from || w.peak_from, w.drink_until || w.peak_until, axis);
+  const peak = w.peak_from && w.peak_until ? timelineSpan(w.peak_from, w.peak_until, axis) : null;
+  const period = [w.drink_from || w.peak_from || '?', w.drink_until || w.peak_until || '?'].join(' tot ');
+  row.append(thumb, el('div', { class: 'tl-body' },
+    el('div', { class: 'tl-line' }, el('h3', { text: w.name + (w.vintage ? ` ${w.vintage}` : '') }), el('span', { class: 'tl-count', text: `${w.bottles_in_cellar} ×` })),
+    el('div', { class: 'tl-line small' }, el('span', { class: 'muted', text: w.producer || typeLabel(w.type) }), el('span', { class: `tl-status ${status?.cls || ''}`, text: status?.label || 'Geen drinkvenster' })),
+    drink ? el('div', { class: 'tl-track', role: 'img', 'aria-label': `Drinken ${period}${peak ? `, op z'n best ${w.peak_from} tot ${w.peak_until}` : ''}` },
+      el('span', { class: `tl-bar drink type-${w.type}`, style: place(drink) }),
+      peak ? el('span', { class: `tl-bar type-${w.type}`, style: place(peak) }) : null,
+      el('span', { class: 'tl-now', style: { left: nowLeft(axis) } })) : null));
+  return row;
+}
+
 const wholeEuros = (v) => new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(v);
 
 export async function render(main) {
   const f = loadFilters();
+  const gallery = isGallery();
   let wines = await loadWines();
   const inCellar = wines.filter((w) => w.bottles_in_cellar > 0);
   const totalBottles = inCellar.reduce((s, w) => s + w.bottles_in_cellar, 0);
@@ -121,12 +183,13 @@ export async function render(main) {
   const aiValue = estimated.reduce((s, w) => s + w.estimated_price * w.bottles_in_cellar, 0);
   const withoutEstimate = totalBottles - estimated.reduce((s, w) => s + w.bottles_in_cellar, 0);
 
-  const head = el('div', { class: 'row between' },
-    el('div', {}, el('h1', { text: 'Onze kelder' }), el('div', { class: 'muted small', text: `${totalBottles} flessen · ${inCellar.length} verschillende wijnen` })),
-    el('div', { class: 'row' },
-      el('a', { class: 'btn ghost', href: '#/overzicht', title: 'Alle wijnen in één tabel: bewerken, selecteren, verwijderen en AI-check', text: '📋 Overzicht' }),
-      el('a', { class: 'btn secondary', href: '#/toevoegen?tab=friends', text: '📷 Bij vrienden gedronken' }),
-      el('a', { class: 'btn gold', href: '#/toevoegen', text: '＋ Wijn toevoegen' })));
+  const actions = el('div', { class: 'row cellar-actions' },
+    el('a', { class: 'btn ghost', href: '#/overzicht', title: 'Alle wijnen in één tabel: bewerken, selecteren, verwijderen en AI-check', text: '📋 Overzicht' }),
+    el('a', { class: 'btn secondary', href: '#/toevoegen?tab=friends', text: '📷 Bij vrienden gedronken' }),
+    el('a', { class: 'btn gold', href: '#/toevoegen', text: '＋ Wijn toevoegen' }));
+  const head = el('div', { class: 'row between cellar-head' },
+    el('div', {}, el('h1', { text: gallery ? 'Kelder' : 'Onze kelder' }), el('div', { class: 'muted small', text: gallery ? `${totalBottles} flessen, ${inCellar.length} wijnen` : `${totalBottles} flessen · ${inCellar.length} verschillende wijnen` })),
+    actions);
   main.append(head);
 
   // Drie kleine tegels; de uitgebreide waardes staan onder Inzichten → Waarde.
@@ -149,11 +212,15 @@ export async function render(main) {
   ], { value: f.sort, 'aria-label': 'Sorteren' });
   const viewToggle = el('div', { class: 'view-toggle', role: 'group', 'aria-label': 'Weergave' });
   const viewKey = 'wijnkelder.cellar-view';
-  let view = (() => { try { return sessionStorage.getItem(viewKey) === 'list' ? 'list' : 'cards'; } catch { return 'cards'; } })();
-  const cardsBtn = el('button', { class: 'btn ghost sm', type: 'button', text: '▦ Kaarten', 'aria-pressed': view === 'cards' });
-  const listBtn = el('button', { class: 'btn ghost sm', type: 'button', text: '☷ Lijst', 'aria-pressed': view === 'list' });
-  viewToggle.append(cardsBtn, listBtn);
-  main.append(el('div', { class: 'toolbar modern-cellar-toolbar' }, search, sortSel, filterBtn, selectBtn, viewToggle));
+  const VIEWS = gallery ? [['cards', 'Foto’s'], ['timeline', 'Tijdlijn'], ['list', 'Lijst']] : [['cards', '▦ Kaarten'], ['list', '☷ Lijst']];
+  let view = (() => { try { const saved = sessionStorage.getItem(viewKey); return VIEWS.some(([key]) => key === saved) ? saved : 'cards'; } catch { return 'cards'; } })();
+  const viewBtns = VIEWS.map(([key, text]) => el('button', { class: 'btn ghost sm', type: 'button', text, 'aria-pressed': String(view === key), onClick: () => setView(key) }));
+  viewToggle.append(...viewBtns);
+  const toolbar = el('div', { class: 'toolbar modern-cellar-toolbar' }, search, sortSel, filterBtn, selectBtn);
+  // Galerij: de weergaveknoppen staan in de kop, zodat de foto's hoger beginnen.
+  if (gallery) { filterBtn.textContent = 'Filter en sorteer'; actions.remove(); head.append(viewToggle, actions); }
+  else toolbar.append(viewToggle);
+  main.append(toolbar);
 
   // Type-chips, met vooraan "Te controleren" zolang er snel toegevoegde wijnen zijn die nog nagekeken moeten worden
   const chips = el('div', { class: 'chips', style: { marginBottom: '0.8rem' } });
@@ -164,6 +231,13 @@ export async function render(main) {
     c.addEventListener('click', () => { f.toCheck = !f.toCheck; c.classList.toggle('active', f.toCheck); c.setAttribute('aria-pressed', String(f.toCheck)); update(); });
     chips.append(c);
   }
+  // Galerij: het drinkmoment als snelle chips, gekoppeld aan het filter "Drinkvenster".
+  const statusChips = !gallery ? [] : [['peak', 'Nu op z’n best'], ['soon', 'Snel drinken'], ['young', 'Te jong']].map(([key, label]) => {
+    const c = el('button', { class: 'chip', type: 'button', text: label });
+    c.addEventListener('click', () => { status.value = status.value === key ? '' : key; update(); });
+    chips.append(c);
+    return [key, c];
+  });
   for (const [t, label] of Object.entries(TYPE_LABELS)) {
     if (!wines.some((w) => w.type === t)) continue;
     const c = el('button', { class: `chip ${f.types.includes(t) ? 'active' : ''}`, type: 'button', text: `${TYPE_ICONS[t]} ${label}` });
@@ -177,7 +251,7 @@ export async function render(main) {
   main.append(chips);
 
   // Uitgebreide filters
-  const filters = el('div', { class: 'filters', hidden: !(f.country || f.region || f.grape || f.vintageMin || f.vintageMax || f.aging || f.status || f.confidence || f.gifted || f.favorite || f.location || f.priceMin || f.priceMax) });
+  const filters = el('div', { class: 'filters', hidden: !(f.country || f.region || f.grape || f.vintageMin || f.vintageMax || f.aging || (f.status && !statusChips.some(([key]) => key === f.status)) || f.confidence || f.gifted || f.favorite || f.location || f.priceMin || f.priceMax) });
   const opt = (arr, label) => [['', label], ...arr.map((v) => [v, v])];
   const country = select(opt(uniqSorted(wines.map((w) => w.country)), 'Alle landen'), { value: f.country });
   const region = select(opt(uniqSorted(wines.map((w) => w.region)), 'Alle streken'), { value: f.region });
@@ -196,7 +270,12 @@ export async function render(main) {
   const reset = el('button', { class: 'btn ghost sm', type: 'button', text: 'Filters wissen' });
   filters.append(country, region, grape, location, vMin, vMax, pMin, pMax, aging, status, confidence, gifted.wrap, fav.wrap, showEmpty.wrap, reset);
   main.append(filters);
-  filterBtn.addEventListener('click', () => { filters.hidden = !filters.hidden; });
+  const syncFilters = () => {
+    toolbar.classList.toggle('filters-open', !filters.hidden);
+    filterBtn.setAttribute('aria-expanded', String(!filters.hidden));
+  };
+  filterBtn.addEventListener('click', () => { filters.hidden = !filters.hidden; syncFilters(); });
+  syncFilters();
 
   // Selectiemodus: tik tegels aan; de actiebalk (verwijderen, AI-check met model en effort) is die van het Wijnoverzicht.
   const selected = new Set();
@@ -240,19 +319,24 @@ export async function render(main) {
     const list = applyFilters(wines, f);
     clear(grid);
     grid.classList.toggle('cellar-list', view === 'list');
-    cardsBtn.setAttribute('aria-pressed', String(view === 'cards'));
-    listBtn.setAttribute('aria-pressed', String(view === 'list'));
+    grid.classList.toggle('cellar-timeline', view === 'timeline');
+    VIEWS.forEach(([key], i) => viewBtns[i].setAttribute('aria-pressed', String(view === key)));
+    for (const [key, c] of statusChips) { c.classList.toggle('active', f.status === key); c.setAttribute('aria-pressed', String(f.status === key)); }
     const bottles = list.reduce((s, w) => s + w.bottles_in_cellar, 0);
     summary.textContent = `${list.length} wijnen · ${bottles} flessen`;
+    summary.hidden = gallery && list.length === inCellar.length && bottles === totalBottles; // staat dan al in de kop
     if (!list.length) {
       grid.append(el('div', { class: 'empty', style: { gridColumn: '1 / -1' } }, el('div', { class: 'big', text: '🍇' }), el('p', { text: wines.length ? 'Geen wijnen gevonden met deze filters.' : 'De kelder is nog leeg. Voeg je eerste wijn toe!' })));
       syncSelection(list);
       return;
     }
+    const axis = view === 'timeline' ? timelineAxis(list) : null;
+    if (axis) grid.append(timelineHead(axis));
     for (const w of list) {
-      grid.append(selecting
-        ? wineCard(w, { select: { checked: selected.has(w.id), onToggle: (on) => { if (on) selected.add(w.id); else selected.delete(w.id); syncSelection(list); } } })
-        : wineCard(w));
+      const options = selecting
+        ? { select: { checked: selected.has(w.id), onToggle: (on) => { if (on) selected.add(w.id); else selected.delete(w.id); syncSelection(list); } } }
+        : {};
+      grid.append(axis ? timelineRow(w, axis, options) : wineCard(w, options));
     }
     syncSelection(list);
   }
@@ -262,11 +346,10 @@ export async function render(main) {
   }
   function setView(next) {
     view = next;
+    if (view === 'timeline' && sortSel.value === 'recent') sortSel.value = 'drink'; // wat het eerst op moet bovenaan
     try { sessionStorage.setItem(viewKey, view); } catch { /* optioneel */ }
     update();
   }
-  cardsBtn.addEventListener('click', () => setView('cards'));
-  listBtn.addEventListener('click', () => setView('list'));
   const debounced = debounce(update, 150);
   search.addEventListener('input', debounced);
   for (const c of [sortSel, country, region, grape, location, vMin, vMax, pMin, pMax, aging, status, confidence, gifted.input, fav.input, showEmpty.input]) c.addEventListener('change', update);

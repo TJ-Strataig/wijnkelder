@@ -640,8 +640,8 @@ p, h1, h2, h3, li, .small, .muted { overflow-wrap: break-word; }
 .wine-card.selectable { cursor: pointer; user-select: none; outline-offset: 2px; }
 .wine-card.selectable:focus-visible { outline: 3px solid var(--gold); }
 .wine-card.selected { box-shadow: 0 0 0 3px var(--gold), var(--shadow); }
-.wine-card .select-mark { position: absolute; top: 0.5rem; left: 0.7rem; width: 1.7rem; height: 1.7rem; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,0.25); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,0.25); }
-.wine-card.selected .select-mark { background: var(--bordeaux); border-color: var(--gold); }
+.wine-card .select-mark, .wine-row .select-mark { position: absolute; top: 0.5rem; left: 0.7rem; width: 1.7rem; height: 1.7rem; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,0.25); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,0.25); }
+.wine-card.selected .select-mark, .wine-row.selected .select-mark { background: var(--bordeaux); border-color: var(--gold); }
 .wine-card.selectable .fav { display: none; }
 
 /* Wijnnieuws */
@@ -744,3 +744,148 @@ p, h1, h2, h3, li, .small, .muted { overflow-wrap: break-word; }
 .import-photo .multi-thumbs { width: 7rem; flex: 0 0 7rem; }
 .import-photo .multi-thumbs.two { width: 12rem; flex-basis: 12rem; }
 .import-photo .multi-thumbs figure { max-width: none; }
+
+/* ===== Ontwerp Galerij: flesfoto's voorop ================================== */
+/* Bouwt voort op Modern (body krijgt beide klassen) en verandert alleen opmaak; functies blijven gelijk. */
+body.design-gallery {
+  --band: #35152d; --band-text: #f5d8cb; --wall: #e9e1da; --edge: rgba(53, 21, 45, 0.35);
+  --muted: #705a5f; --ok: #2f6b40; --warn: #96500f;
+}
+[data-theme="dark"] body.design-gallery {
+  --bordeaux: #a8587f; --bordeaux-deep: #35152d; --bordeaux-light: #e0a3bd; --gold: #e89172; --gold-soft: #5b3a35;
+  --cream: #1a0f13; --paper: #22141a; --card: #2b1a21; --line: #45303a; --muted: #b9a2a9; --ok: #8cc79b; --warn: #e5a869; --bad: #f09a94;
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.35); --wall: #3a2830; --edge: rgba(245, 216, 203, 0.4);
+}
+[data-theme="dark"] body.design-gallery .btn:not(.ghost):not(.secondary):not(.gold):not(.danger) { background: #8b4770; color: #fff; }
+[data-theme="dark"] body.design-gallery .badge.gold { color: #f5d8cb; }
+body.design-gallery h1, body.design-gallery h2, body.design-gallery h3, body.design-gallery .brand span { font-family: var(--font-serif); letter-spacing: 0; }
+body.design-gallery h1 { font-size: clamp(2rem, 8vw, 2.5rem); line-height: 1.05; }
+body.design-gallery .card { box-shadow: none; border-color: var(--line); }
+
+/* Bovenbalk loopt door in de kop van de kelder */
+body.design-gallery .topbar { background: var(--band); color: #fffdfb; border-bottom: 0; box-shadow: none; }
+body.design-gallery .brand, body.design-gallery .icon-btn { color: #fffdfb; }
+body.design-gallery .sidenav a { color: var(--band-text); }
+body.design-gallery .sidenav a.active { color: var(--band); background: var(--band-text); }
+
+/* Onderbalk: vier vaste onderdelen met lijniconen */
+body.design-gallery .bottomnav { grid-auto-columns: minmax(0, 1fr); }
+body.design-gallery .bottomnav a { font-size: 0.8rem; padding: 0.55rem 0.2rem; gap: 4px; justify-content: center; }
+body.design-gallery .bottomnav a.active { color: var(--bordeaux); font-weight: 700; }
+[data-theme="dark"] body.design-gallery .bottomnav a.active { color: var(--gold); }
+body.design-gallery .bottomnav .ico { width: 24px; height: 24px; font-size: 0; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+body.design-gallery .ico-kelder { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 2.5h5v6c0 2.5 2.500 3 2.500 6v7H7v-7c0-3 2.500-3.500 2.500-6zM7 14.500h10'/%3E%3C/svg%3E"); }
+body.design-gallery .ico-toevoegen { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v16M4 12h16'/%3E%3C/svg%3E"); }
+body.design-gallery .ico-historie { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3h10l.5 5c0 4-2.500 6-5.500 6s-5.500-2-5.500-6zM12 14v7M8 21h8'/%3E%3C/svg%3E"); }
+body.design-gallery .ico-meer { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M4 12h16M4 17h16'/%3E%3C/svg%3E"); }
+
+/* Kelder */
+body.design-gallery .cellar-head { background: var(--band); color: #fffdfb; margin-bottom: 0; }
+body.design-gallery .cellar-head .muted { color: var(--band-text); font-size: 0.95rem; }
+body.design-gallery .cellar-head .btn.ghost, body.design-gallery .cellar-head .btn.secondary { color: #fffdfb; border-color: rgba(245, 216, 203, 0.45); background: transparent; }
+body.design-gallery .cellar-head .btn.gold { background: var(--gold); color: var(--band); }
+body.design-gallery .modern-cellar-toolbar { background: transparent; padding: 0; border-radius: 0; }
+body.design-gallery .view-toggle { gap: 0; margin: 0; padding: 3px; border-radius: 13px; background: #523049; }
+body.design-gallery .view-toggle .btn, [data-theme="dark"] body.design-gallery .view-toggle .btn { min-height: 44px; border: 0; border-radius: 10px; padding: 0.35rem 0.7rem; background: transparent; color: var(--band-text); font-weight: 600; justify-content: center; }
+body.design-gallery .view-toggle .btn[aria-pressed="true"], [data-theme="dark"] body.design-gallery .view-toggle .btn[aria-pressed="true"] { background: #fffdfb; color: var(--band); }
+body.design-gallery .chip { font-size: 0.9rem; padding: 0.3rem 0.85rem; }
+
+/* Fototegels: de foto zelf is de kaart, de tekst staat er los onder */
+body.design-gallery .grid:not(.cellar-list):not(.cellar-timeline) { grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 1.5rem 1rem; align-items: start; }
+body.design-gallery .wine-card { background: transparent; border: 0; border-radius: 14px; box-shadow: none; overflow: visible; }
+body.design-gallery .wine-card .thumb { aspect-ratio: 4 / 5; border-radius: 14px; background: var(--wall); }
+body.design-gallery .wine-card .thumb img, body.design-gallery .wine-row .thumb img { width: 100%; height: 100%; object-fit: cover; }
+body.design-gallery .wine-card .body { padding: 0.6rem 0.1rem 0; gap: 0.12rem; }
+body.design-gallery .wine-card h3 { font-size: 1.08rem; }
+body.design-gallery .count-badge { background: #fffdfb; color: #35152d; font-size: 0.95rem; box-shadow: none; }
+body.design-gallery .badges .badge.status { order: -1; flex-basis: 100%; padding: 0; border: 0; background: none; font-size: 0.85rem; white-space: normal; }
+body.design-gallery .detail-hero .badges .badge.status { flex-basis: auto; }
+/* Zonder foto: een fles in de kleur van de wijn in plaats van een emoji */
+body.design-gallery .thumb .type-stripe { display: none; }
+body.design-gallery .thumb .placeholder { display: none; }
+body.design-gallery .thumb .placeholder + .type-stripe { display: block; left: 0; right: 0; top: 14%; bottom: 10%; width: auto; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 200'%3E%3Cpath fill-rule='evenodd' d='M19 6h22v56c0 13 19 15 19 38v96c0 2-2 4-4 4H4c-2 0-4-2-4-4v-96c0-23 19-25 19-38zM7 124v44h46v-44z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 200'%3E%3Cpath fill-rule='evenodd' d='M19 6h22v56c0 13 19 15 19 38v96c0 2-2 4-4 4H4c-2 0-4-2-4-4v-96c0-23 19-25 19-38zM7 124v44h46v-44z'/%3E%3C/svg%3E") center / contain no-repeat; }
+body.design-gallery .label-img.no-photo { font-size: 0 !important; background: var(--wall); min-height: 300px; }
+body.design-gallery .label-img.no-photo::before { content: ''; width: 90px; height: 270px; background: var(--tint, #7a1f36); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 200'%3E%3Cpath fill-rule='evenodd' d='M19 6h22v56c0 13 19 15 19 38v96c0 2-2 4-4 4H4c-2 0-4-2-4-4v-96c0-23 19-25 19-38zM7 124v44h46v-44z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 200'%3E%3Cpath fill-rule='evenodd' d='M19 6h22v56c0 13 19 15 19 38v96c0 2-2 4-4 4H4c-2 0-4-2-4-4v-96c0-23 19-25 19-38zM7 124v44h46v-44z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.tint-rood { --tint: #7a1f36; } .tint-wit { --tint: #d2b94f; } .tint-rose { --tint: #ef9fb1; } .tint-mousserend { --tint: #a9b86f; } .tint-port { --tint: #4a1023; }
+.tint-dessert { --tint: #d9a441; } .tint-versterkt { --tint: #8b5a2b; } .tint-oranje { --tint: #e2893b; } .tint-overig { --tint: #9a9a9a; }
+body.design-gallery .thumb .placeholder + .type-wit { background: #d2b94f; } body.design-gallery .thumb .placeholder + .type-mousserend { background: #a9b86f; }
+/* Lijst */
+body.design-gallery .cellar-list .wine-card { grid-template-columns: 84px minmax(0, 1fr); gap: 0.9rem; border-bottom: 1px solid var(--line); border-radius: 0; padding-bottom: 0.7rem; }
+body.design-gallery .cellar-list .wine-card .thumb { height: 106px; }
+body.design-gallery .cellar-list .wine-card .body { padding: 0; justify-content: center; }
+body.design-gallery .cellar-list .count-badge { font-size: 0.8rem; top: 0.3rem; right: 0.3rem; }
+
+/* Tijdlijn */
+.cellar-timeline { display: block; --tl-thumb: 56px; --tl-gap: 0.9rem; }
+.tl-axis { padding-left: calc(var(--tl-thumb) + var(--tl-gap)); color: var(--muted); font-size: 0.8rem; }
+.tl-scale { position: relative; height: 1.7rem; }
+.tl-scale span { position: absolute; bottom: 0.3rem; transform: translateX(-50%); }
+.tl-scale .now { font-weight: 700; color: var(--bordeaux-light); }
+.wine-row { display: grid; grid-template-columns: var(--tl-thumb) minmax(0, 1fr); gap: var(--tl-gap); align-items: center; padding: 0.8rem 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.wine-row:hover h3 { text-decoration: underline; text-underline-offset: 3px; }
+.wine-row:focus-visible, .wine-card:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.wine-row .thumb { position: relative; height: 72px; border-radius: 10px; overflow: hidden; background: var(--wall); }
+.wine-row.selectable { cursor: pointer; }
+.wine-row .select-mark { left: 50%; top: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); }
+.tl-body { min-width: 0; }
+.tl-line { display: flex; justify-content: space-between; align-items: baseline; gap: 0.7rem; }
+.tl-line > :first-child { min-width: 0; overflow-wrap: break-word; }
+.tl-count { font-weight: 700; white-space: nowrap; }
+.tl-status { font-weight: 600; text-align: right; color: var(--muted); }
+.tl-status.ok { color: var(--ok); } .tl-status.warn { color: var(--warn); } .tl-status.bad { color: var(--bad); }
+.tl-track { position: relative; height: 12px; margin-top: 0.6rem; border-radius: 6px; background: var(--wall); }
+.tl-bar { position: absolute; top: 0; bottom: 0; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--edge); }
+.tl-bar.drink { opacity: 0.5; }
+.tl-bar.drink:nth-last-child(2) { opacity: 1; } /* zonder apart hoogtepunt: volle kleur */
+.tl-now { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--cream); }
+
+/* Wijnpagina */
+body.design-gallery .wine-detail-page .detail-hero { background: transparent; padding: 0; border-radius: 0; }
+body.design-gallery .wine-detail-page .label-img { background: var(--wall); border: 0; border-radius: 16px; }
+body.design-gallery .kv-location { order: 9; font-size: 0.8rem; color: var(--muted); }
+body.design-gallery .bottle-location { color: var(--muted); font-size: 0.8rem; }
+.open-bar { position: sticky; bottom: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding: 0.7rem 0; background: var(--cream); border-top: 1px solid var(--line); }
+.open-bar strong { font-size: 1.25rem; }
+
+/* Toevoegen */
+body.design-gallery .add-wizard > .card { border-left: 1px solid var(--line); }
+body.design-gallery .label-photo { background: var(--wall); border-color: var(--edge); min-height: 200px; }
+body.design-gallery .label-photo img { height: 240px; }
+
+/* Meer: pictogram naast de tekst */
+body.design-gallery .stack > a.card.row { flex-wrap: nowrap; }
+
+/* Gedronken */
+body.design-gallery .history-item { grid-template-columns: 84px minmax(0, 1fr) auto; gap: 1rem; align-items: start; padding: 1rem 0; }
+body.design-gallery .history-item > img, body.design-gallery .history-item > .ph { width: 84px; height: 106px; border-radius: 12px; }
+body.design-gallery .history-item > .ph { font-size: 0; position: relative; background: var(--wall); }
+.history-score { font-family: var(--font-serif); font-size: 1.9rem; line-height: 1; color: var(--bordeaux-light); }
+
+@media (max-width: 899px) {
+  body.design-gallery .cellar-head { width: auto; max-width: none; margin: -1rem -0.8rem 0.8rem; padding: 0.4rem 0.8rem 1.1rem; }
+  body.design-gallery .cellar-head h1 { flex: none; }
+  body.design-gallery .cellar-actions, body.design-gallery .cellar-head + .kpis { display: none !important; } /* staan onder Toevoegen, Meer en Inzichten */
+  body.design-gallery .main { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  body.design-gallery .grid:not(.cellar-list):not(.cellar-timeline) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.3rem 0.75rem; }
+  body.design-gallery .wine-card .body { padding: 0.55rem 0.1rem 0; }
+  body.design-gallery .wine-card h3 { font-size: 1.02rem; }
+  /* Sorteren en selecteren komen tevoorschijn met "Filter en sorteer" */
+  body.design-gallery .modern-cellar-toolbar:not(.filters-open) > select,
+  body.design-gallery .modern-cellar-toolbar:not(.filters-open) > .cellar-select-btn:not([aria-pressed="true"]) { display: none; }
+  body.design-gallery .modern-cellar-toolbar input[type="search"] { flex: 1 1 50%; }
+  body.design-gallery .modern-cellar-toolbar { margin-bottom: 0.7rem; }
+  body.design-gallery .modern-cellar-toolbar > select, body.design-gallery .modern-cellar-toolbar > .cellar-select-btn { order: 1; }
+  body.design-gallery .toolbar select, body.design-gallery .toolbar > .btn { flex: 1 1 40%; min-width: 0; padding-left: 0.6rem; padding-right: 0.6rem; justify-content: center; white-space: nowrap; }
+  body.design-gallery .label-img { width: 100%; height: 46dvh; max-height: none; object-fit: contain; }
+  body.design-gallery .label-img.no-photo { height: 300px; }
+  body.design-gallery .wine-photos .label-img { height: 34dvh; object-fit: cover; }
+  body.design-gallery .detail-hero h1 { font-size: 1.9rem; }
+  .open-bar { bottom: calc(63px + env(safe-area-inset-bottom)); }
+}
+@media (min-width: 900px) {
+  body.design-gallery .cellar-head { margin-top: 0; padding: 1.4rem 1.6rem; border-radius: 18px; }
+  body.design-gallery .modern-cellar-toolbar select { width: auto; flex: 0 1 260px; }
+  body.design-gallery .modern-cellar-toolbar input[type="search"] { flex: 1 1 320px; width: auto; }
+  body.design-gallery .cellar-actions { margin-left: auto; }
+  body.design-gallery .detail-hero { grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 2rem; }
+}

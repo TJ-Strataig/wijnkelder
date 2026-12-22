@@ -5,6 +5,7 @@ import { api, photoUrl } from '../api.js';
 import { tastingNote, wijnnotitiesLink } from './wine.js';
 import { WIJNNOTITIES_URL } from '../../config.js';
 import { zoomable } from '../lightbox.js';
+import { isGallery } from '../design.js';
 
 const ACTION_LABELS = {
   'wine.created': 'voegde een wijn toe', 'wine.updated': 'bewerkte een wijn', 'wine.checked': 'controleerde een wijn', 'wine.needs_check': 'markeerde een wijn als te controleren', 'wine.deleted': 'verwijderde een wijn', 'bottles.added': 'voegde flessen toe',
@@ -15,7 +16,7 @@ const ACTION_LABELS = {
 };
 
 export async function render(main) {
-  main.append(el('h1', { text: 'Historie' }));
+  main.append(el('h1', { text: isGallery() ? 'Gedronken' : 'Historie' }));
   const tabs = el('div', { class: 'tabs' });
   const body = el('div');
   main.append(tabs, body);
@@ -62,7 +63,9 @@ async function renderBottles(body, hist) {
           el('div', { class: 'small muted', text: [typeLabel(b.type), b.region || b.country, b.gifted ? '🎁 gekregen' : money(b.price)].filter(Boolean).join(' · ') }),
           el('div', { class: 'small', text: `${REMOVE_REASONS[b.status] || b.status} op ${fmtDate(b.removed_at)}${b.removed_by_name ? ` door ${b.removed_by_name}` : ''}${b.removed_note ? ` — ${b.removed_note}` : ''}` }),
           !b.tastings?.length && b.status === 'consumed' ? el('div', { class: 'small' }, wijnnotitiesLink(b.wine_id, '📝 Proefnotitie maken in Wijnnotities ↗', '')) : null),
-        b.rating ? el('span', { class: 'stars', title: `${b.rating}/100`, text: stars(b.rating) }) : el('span'),
+        !b.rating ? el('span')
+          : isGallery() ? el('span', { class: 'history-score', title: `${b.rating}/100`, text: String(Math.round(b.rating)) })
+            : el('span', { class: 'stars', title: `${b.rating}/100`, text: stars(b.rating) }),
         b.tastings?.length ? bottleNotes(b.tastings) : null));
     }
     if (!rows.length) list.append(el('p', { class: 'muted center', text: 'Niets gevonden.' }));

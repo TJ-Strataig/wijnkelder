@@ -15,7 +15,7 @@ globalThis.document = {
   } },
 };
 
-const { applyDesign, getDesign, setDesign, toggleDesign } = await import('../src/../../web/js/design.js?design-test');
+const { applyDesign, getDesign, isGallery, setDesign, toggleDesign } = await import('../src/../../web/js/design.js?design-test');
 
 afterEach(() => {
   storage.clear();
@@ -39,7 +39,21 @@ test('ontwerpmodus bewaart Klassiek en zet beide body-klassen correct', () => {
   assert.equal(document.body.classList.contains('design-modern'), false);
 });
 
-test('ontwerpmodus wisselt tussen Modern en Klassiek', () => {
+test('ontwerpmodus Galerij krijgt de klassen van Modern plus een eigen klasse', () => {
+  assert.equal(setDesign('gallery'), 'gallery');
+  assert.equal(getDesign(), 'gallery');
+  assert.ok(isGallery());
+  assert.ok(document.body.classList.contains('design-modern'));
+  assert.ok(document.body.classList.contains('design-gallery'));
+  setDesign('modern');
+  assert.equal(document.body.classList.contains('design-gallery'), false, 'terug naar Modern laat niets van Galerij achter');
+  setDesign('classic');
+  assert.equal(document.body.classList.contains('design-modern'), false);
+  assert.equal(document.body.classList.contains('design-gallery'), false);
+});
+
+test('wisselknop loopt langs Modern, Galerij en Klassiek en weer terug', () => {
+  assert.equal(toggleDesign(), 'gallery');
   assert.equal(toggleDesign(), 'classic');
   assert.equal(toggleDesign(), 'modern');
   assert.equal(getDesign(), 'modern');

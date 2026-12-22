@@ -51,6 +51,21 @@ test('late navigation renders are detached, disposed and cannot redirect the cur
   assert.deepEqual(mainLinks('sidenav'), expectedMainLinks);
   assert.deepEqual(mainLinks('bottomnav'), expectedMainLinks);
   assert.deepEqual(mainLinks('bottomnav'), mainLinks('sidenav'), 'desktop en mobiel gebruiken dezelfde volledige hoofdnavigatie');
+
+  // Galerij: vier onderdelen onderaan; alles wat daar ontbreekt moet via Meer bereikbaar blijven.
+  globalThis.localStorage = { getItem: (key) => (key === 'wijnkelder.design' ? 'gallery' : null) };
+  location.hash = '#/meer';
+  await listeners.hashchange();
+  assert.deepEqual(mainLinks('sidenav'), expectedMainLinks);
+  assert.deepEqual(mainLinks('bottomnav'), ['#/kelder', '#/toevoegen', '#/historie', '#/meer']);
+  const more = document.getElementById('main').querySelectorAll('a').map((a) => a.attrs.href);
+  for (const link of expectedMainLinks) assert.ok(mainLinks('bottomnav').includes(link) || more.includes(link), `${link} is in Galerij niet bereikbaar`);
+  location.hash = '#/sommelier';
+  await listeners.hashchange();
+  assert.equal(document.getElementById('sidenav').querySelector('.active').attrs.href, '#/sommelier');
+  assert.equal(document.getElementById('bottomnav').querySelector('.active').attrs.href, '#/meer');
+  globalThis.localStorage = { getItem: () => null };
+
   for (const [parent, routes, views, bottom] of [
     ['/voorraad', ['/voorraad', '/herkomst', '/wijnhuizen'], ['manage', 'map', 'producers'], '/voorraad'],
     ['/sommelier', ['/sommelier', '/winkel', '/vanavond', '/verlanglijst'], ['chat', 'scan', 'tonight', 'wishlist'], '/sommelier'],

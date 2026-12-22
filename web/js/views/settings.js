@@ -2,7 +2,7 @@
 import { el, clear, field, input, select, checkbox, modal, confirmDialog, toast, fmtDateTime, download } from '../util.js';
 import { api, session } from '../api.js';
 import { addPasskey, logout, deviceLabel } from '../auth.js';
-import { getDesign, setDesign } from '../design.js';
+import { DESIGNS, designLabel, getDesign, setDesign } from '../design.js';
 import { renderTabs } from '../tabs.js';
 import { render as renderAdmin } from './admin.js';
 import { fillEffortSelect, EFFORT_HINT, effortName, resetAiSettings } from '../aiReview.js';
@@ -25,13 +25,13 @@ async function personalView(main, { navigate }) {
   api.get('/api/auth/me').then(({ user: me }) => { if (me?.household) who.textContent += ` · ${me.household}`; }).catch(() => {});
 
   const design = el('div', { class: 'card' });
-  const designSelect = select([['modern', 'Modern'], ['classic', 'Klassiek']], { value: getDesign() });
+  const designSelect = select(DESIGNS, { value: getDesign() });
   design.append(el('h2', { style: { marginTop: 0 }, text: 'Jouw ontwerp' }),
     el('p', { class: 'small muted', text: 'De keuze geldt alleen voor deze browser en verandert geen wijngegevens. Sla eerst onafgemaakte invoer op voordat je wisselt.' }),
     field('Ontwerp', designSelect));
   designSelect.addEventListener('change', () => {
     const mode = setDesign(designSelect.value);
-    toast(`${mode === 'modern' ? 'Modern' : 'Klassiek'} ontwerp actief`, 'ok');
+    toast(`Ontwerp ${designLabel(mode)} actief`, 'ok');
   });
   main.append(design);
 

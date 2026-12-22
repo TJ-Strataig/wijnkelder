@@ -44,7 +44,7 @@ await mock.module('../../web/js/api.js', { namedExports: {
   },
 } });
 await mock.module('../../web/js/data.js', { namedExports: { loadWines: async () => [...db.values()].map((w) => ({ ...w })), invalidateWines() {} } });
-const { render, wineCard, applyFilters } = await import('../../web/js/views/cellar.js');
+const { render, wineCard, applyFilters, timelineAxis, timelineSpan } = await import('../../web/js/views/cellar.js');
 const flush = async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve)); };
 const cards = (main) => main.querySelectorAll('.wine-card');
 const cardOf = (main, id) => cards(main).find((c) => c.attrs.dataset?.id === id);
@@ -127,4 +127,50 @@ test('datum: een SQLite-tijdstip is UTC, dus vlak voor middernacht UTC is het in
   } finally {
     if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
   }
+});
+
+test('tijdlijn: as en balken blijven binnen beeld, ook bij onbekende of verre jaren', () => {
+  const axis = timelineAxis([{ drink_until: 2090 }, { drink_until: null }], 2026);
+  assert.deepEqual(axis, { from: 2023, to: 2046 });
+  assert.deepEqual(timelineAxis([], 2026), { from: 2023, to: 2036 });
+  assert.equal(timelineSpan(null, null, axis), null);
+  assert.deepEqual(timelineSpan(2023, 2046, axis), { left: 0, width: 100 });
+  assert.deepEqual(timelineSpan(2029, 2034, axis), { left: 25, width: 25 });
+  for (const [from, until] of [[2010, 2015], [2060, 2080], [null, 2030], [2030, null], [2046, 2046]]) {
+    const { left, width } = timelineSpan(from, until, axis);
+    assert.ok(left >= 0 && width >= 2 && left + width <= 100.001, `${from}-${until}: ${left}+${width}`);
+  }
+});
+
+test('kelder in Galerij: tijdlijn, drinkmoment-chips en selecteren gebruiken dezelfde filters en acties', async () => {
+  seed(); store.clear(); errors.length = 0;
+  const now = new Date().getFullYear();
+  Object.assign(db.get('a'), { drink_from: now + 3, drink_until: now + 9 });
+  Object.assign(db.get('b'), { drink_from: now - 1, drink_until: now + 5 });
+  globalThis.localStorage = { getItem: (key) => (key === 'wijnkelder.design' ? 'gallery' : null) };
+  try {
+    const main = el('main');
+    await render(main);
+    await flush();
+    for (const text of ['Overzicht', 'Bij vrienden gedronken', 'Wijn toevoegen']) assert.ok(main.textContent.includes(text));
+    assert.equal(cards(main).length, 3);
+    await button(main, 'Tijdlijn').click();
+    const rows = () => main.querySelectorAll('.wine-row');
+    assert.deepEqual(rows().map((r) => r.attrs.href), ['#/wijn/b', '#/wijn/a', '#/wijn/c'], 'eerst wat het eerst op moet');
+    assert.match(rows()[2].textContent, /Geen drinkvenster/);
+    await button(main, 'Te jong').click();
+    assert.deepEqual(rows().map((r) => r.attrs.href), ['#/wijn/a']);
+    await button(main, 'Te jong').click();
+    assert.equal(rows().length, 3);
+    await button(main, 'Selecteren').click();
+    await rows()[0].click();
+    assert.match(main.querySelector('.overview-bulk').textContent, /1 geselecteerd/);
+    // Terug naar Modern: de bewaarde tijdlijnweergave valt terug op kaarten.
+    globalThis.localStorage = { getItem: () => null };
+    const modern = el('main');
+    await render(modern);
+    assert.equal(cards(modern).length, 3);
+    assert.equal(button(modern, 'Tijdlijn'), undefined);
+    assert.deepEqual(errors, []);
+  } finally { delete globalThis.localStorage; }
 });
