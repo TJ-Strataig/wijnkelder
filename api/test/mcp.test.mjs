@@ -351,12 +351,26 @@ test('mcp: schrijftools zijn begrensd per sleutel', async () => {
   const { env, tije } = await setup();
   const wine = await seedWine(env, tije, { name: 'Huiswijn', type: 'rood', quantity: 1 });
   const rw = (await newClaudeKey(env, tije, { write: true })).token;
-  for (let i = 0; i < 30; i++) assert.equal((await tool(env, rw, 'wijn_bewerken', { wijn_id: wine.id, favoriet: i % 2 === 0 })).isError, false, `wijziging ${i + 1}`);
+  for (let i = 0; i < 100; i++) assert.equal((await tool(env, rw, 'wijn_bewerken', { wijn_id: wine.id, favoriet: i % 2 === 0 })).isError, false, `wijziging ${i + 1}`);
   const res = await tool(env, rw, 'wijn_bewerken', { wijn_id: wine.id, favoriet: true });
   assert.equal(res.isError, true);
   assert.match(res.content[0].text, /Te veel/);
   // lezen blijft werken
   assert.equal((await tool(env, rw, 'zoek_wijnen', {})).isError, false);
+});
+
+test('mcp: verzoeken zijn begrensd per sleutel, per uur en per dag', async () => {
+  const { env, tije } = await setup();
+  for (const [prefix, limit] of [['mcp', 300], ['mcp-day', 2000]]) {
+    const { token } = await newClaudeKey(env, tije);
+    assert.equal((await rpc(env, token, 'ping')).status, 200);
+    // teller van deze sleutel op één onder de grens zetten: het laatste verzoek mag nog, het volgende niet
+    const { key } = await env.DB.prepare("SELECT key FROM rate_limits WHERE key LIKE ? AND count = 1").bind(`${prefix}:%`).first();
+    await env.DB.prepare('UPDATE rate_limits SET count = ? WHERE key = ?').bind(limit - 1, key).run();
+    assert.equal((await rpc(env, token, 'ping')).status, 200, `${prefix}: verzoek ${limit}`);
+    assert.equal((await rpc(env, token, 'ping')).status, 429, `${prefix}: verzoek ${limit + 1}`);
+    await env.DB.prepare('DELETE FROM rate_limits').run();
+  }
 });
 
 test('mcp: bestaande sleutel omzetten naar lezen en wijzigen (en terug), alleen door het lid zelf', async () => {
