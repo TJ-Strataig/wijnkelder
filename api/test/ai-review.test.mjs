@@ -93,7 +93,7 @@ test('AI-check: foto\'s overslaan kan; de instellingen tonen de kiesbare modelle
   assert.ok(fields.includes('aging_wine'), 'expliciet false is een wijziging');
   assert.ok(!fields.includes('type'), 'ongeldig type wordt genegeerd');
   const s = await call(worker, env, '/api/ai/settings', { token: u.token });
-  assert.deepEqual(s.json.models.map((m) => m.id), ['claude-sonnet-5-5', 'claude-opus-5-5']);
+  assert.deepEqual(s.json.models.map((m) => m.id), ['claude-sonnet-5-5', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-opus-5-6']);
   assert.equal(s.json.active.model, 'claude-sonnet-5-5');
 });
 
@@ -111,7 +111,7 @@ test('AI-check: effort per actie gaat mee als output_config.effort, met extra ru
   assert.equal(seen[1].output_config, undefined);
   assert.equal(seen[1].max_tokens, 2200 + 3000);
   assert.equal(r.json.effort, 'medium');
-  // Alleen Sonnet 5.5 en Opus 5.5: Haiku is niet meer te kiezen (geweigerd zonder AI-aanroep)
+  // Alleen Sonnet en Opus (5.5 en 5.6): Haiku is niet meer te kiezen (geweigerd zonder AI-aanroep)
   r = await call(worker, env, '/api/ai/review', { method: 'POST', token: u.token, body: { wine_id: wine.id, model: 'claude-haiku-4-5' } });
   assert.equal(r.status, 400);
   assert.match(r.json.error, /Kies een model/);
@@ -134,6 +134,7 @@ test('Instellingen: effort per model bewaren; geldt voor alle AI-functies met da
   const sonnet = r.json.models.find((m) => m.id === 'claude-sonnet-5-5');
   assert.deepEqual(sonnet.efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.equal(sonnet.default_effort, 'high');
+  for (const id of ['claude-sonnet-5-6', 'claude-opus-5-6']) assert.equal(r.json.models.find((m) => m.id === id).default_effort, 'medium');
   assert.equal(r.json.models.find((m) => m.id === 'claude-haiku-4-5'), undefined);
 
   assert.equal((await put({ model: 'claude-haiku-4-5', effort: 'low' })).status, 400);

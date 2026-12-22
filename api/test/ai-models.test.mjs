@@ -23,7 +23,9 @@ test('Anthropic-modelijst gebruikt actuele modellen en de nieuwe standaard', asy
   assert.deepEqual(Object.keys(response.json.providers), ['anthropic']);
   assert.deepEqual(response.json.providers.anthropic.models.map((model) => model.id), [
     'claude-sonnet-5-5',
+    'claude-sonnet-5-6',
     'claude-opus-5-5',
+    'claude-opus-5-6',
   ]);
   assert.equal(response.json.active.model, 'claude-sonnet-5-5');
   const openAi = await call(worker, env, '/api/ai/settings', {
@@ -34,7 +36,7 @@ test('Anthropic-modelijst gebruikt actuele modellen en de nieuwe standaard', asy
   assert.equal(openAi.status, 400);
 });
 
-test('Anthropic 5.5-verzoeken laten temperature weg voor JSON- en tool-calls', async (t) => {
+test('Anthropic 5.5- en 5.6-verzoeken laten temperature weg voor JSON- en tool-calls', async (t) => {
   const env = makeEnv();
   const user = await seedUser(env);
   t.after(() => env.DB.raw.close());
@@ -47,7 +49,7 @@ test('Anthropic 5.5-verzoeken laten temperature weg voor JSON- en tool-calls', a
     return Response.json({ content: [{ type: 'text', text: '{"ok":true}' }] });
   };
 
-  for (const model of ['claude-sonnet-5-5', 'claude-opus-5-5']) {
+  for (const model of ['claude-sonnet-5-5', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-opus-5-6']) {
     const saved = await call(worker, env, '/api/ai/settings', {
       method: 'PUT',
       token: user.token,

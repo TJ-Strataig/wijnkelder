@@ -38,8 +38,8 @@ const WINE_SCHEMA_HINT = `{
 
 // ---- AI-provider: Anthropic (Claude) of OpenAI-compatibel, instelbaar door de beheerder ----------
 
-// Effort (output_config.effort): hoe grondig het model nadenkt. Sonnet 5.5 en Opus 5.5 kennen alle vijf niveaus;
-// zonder keuze geldt de standaard van de API (Sonnet 5.5: high, Opus 5.5: medium).
+// Effort (output_config.effort): hoe grondig het model nadenkt. Sonnet en Opus 5.5 en 5.6 kennen alle vijf niveaus;
+// zonder keuze geldt de standaard van de API (Sonnet 5.5: high; Sonnet 5.6, Opus 5.5 en Opus 5.6: medium).
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 // Nadenken telt mee in max_tokens; extra ruimte per niveau voorkomt een afgebroken antwoord. Je betaalt alleen wat
 // het model echt gebruikt, dus een hogere bovengrens kost niets extra.
@@ -52,7 +52,9 @@ export const PROVIDERS = {
     keyPattern: /^sk-ant-[A-Za-z0-9_-]{20,}$/,
     models: [
       { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 — aanbevolen (snel en sterk met foto\'s)', efforts: EFFORT_LEVELS, default_effort: 'high' },
+      { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6 — nieuwste Sonnet, zelfde tarief als 5.5', efforts: EFFORT_LEVELS, default_effort: 'medium' },
       { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 — krachtiger, hogere kosten', efforts: EFFORT_LEVELS, default_effort: 'medium' },
+      { id: 'claude-opus-5-6', label: 'Claude Opus 5.6 — nieuwste Opus, zelfde tarief als 5.5', efforts: EFFORT_LEVELS, default_effort: 'medium' },
     ],
   },
   openai: {
@@ -95,8 +97,9 @@ function anthropicEffortParams(cfg, maxTokens) {
   return { max_tokens: maxTokens + (level ? EFFORT_HEADROOM[level] : 0), ...(effort ? { output_config: { effort } } : {}) };
 }
 
+// Sonnet en Opus 5.5 en 5.6 weigeren een eigen temperature (fout 400).
 function anthropicSamplingParams(model, temperature) {
-  if (/^claude-(?:sonnet|opus)-5-5$/.test(model || '')) return {};
+  if (/^claude-(?:sonnet|opus)-5-[56]$/.test(model || '')) return {};
   return { temperature };
 }
 
@@ -105,7 +108,7 @@ function anthropicSamplingParams(model, temperature) {
 // base_url wordt genegeerd, zodat een (gestolen) beheersessie de sleutel niet naar een ander adres kan laten sturen.
 // AI_BASE_URL uit de Worker-configuratie (alleen te wijzigen via een publicatie) blijft voor de terugvalsleutel bruikbaar.
 // Eén AI-instelling voor iedereen: de hoofdbeheerder stelt de sleutel in (centraal opgeslagen). Gebruikers van een
-// eigen wijnkelder gebruiken die sleutel zonder hem ooit te zien, standaard met Sonnet 5.5 (Opus 5.5 per actie te kiezen).
+// eigen wijnkelder gebruiken die sleutel zonder hem ooit te zien, standaard met Sonnet 5.5 (de andere modellen per actie te kiezen).
 const central = (env) => ({ ...env, DB: gdb(env) });
 
 async function aiConfig(env) {

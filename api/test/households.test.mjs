@@ -264,7 +264,7 @@ test('AI: één sleutel van de hoofdbeheerder voor iedereen, onzichtbaar voor an
   assert.equal(s.json.active.model, 'claude-sonnet-5-5', 'genodigden standaard op Sonnet, ook als de hoofdbeheerder Opus koos');
   assert.equal(s.json.active.key_hint, null);
   assert.doesNotMatch(s.text, /sk-ant|KKKK/);
-  assert.deepEqual(s.json.models.map((m) => m.id), ['claude-sonnet-5-5', 'claude-opus-5-5']);
+  assert.deepEqual(s.json.models.map((m) => m.id), ['claude-sonnet-5-5', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-opus-5-6']);
   assert.deepEqual(s.json.quota.ai, { day: 0, day_limit: 60, week: 0, week_limit: 180 });
   assert.deepEqual(s.json.quota.chat, { day: 0, day_limit: 120, week: 0, week_limit: 300 });
 
