@@ -7,6 +7,7 @@ import { producerPanel } from './producers.js';
 import { WIJNNOTITIES_URL } from '../../config.js';
 import { reviewDialog } from '../aiReview.js';
 import { zoomable } from '../lightbox.js';
+import { shareDialog } from '../share.js';
 import { windowSourceText, windowYears } from '../drinkWindow.js';
 
 // Proefnotities maak je in Wijnnotities; deze link opent daar de wijn uit de kelder.
@@ -45,6 +46,7 @@ export async function render(main, { params, navigate }) {
       el('div', { class: 'row' },
         inCellar.length ? el('button', { class: 'btn open-top', type: 'button', text: '🍷 Fles openen', onClick: () => removeBottleDialog(w, inCellar[0], reload, inCellar) }) : null,
         el('button', { class: 'btn ghost sm', type: 'button', text: w.favorite ? '★ Favoriet' : '☆ Favoriet', onClick: async () => { await api.post(`/api/wines/${w.id}/favorite`, { favorite: !w.favorite }); reload(); } }),
+        el('button', { class: 'btn secondary sm', type: 'button', text: '↗ Delen', title: 'Deel deze wijn met iemand zonder toegang tot de app', onClick: () => shareDialog(w) }),
         el('button', { class: 'btn secondary sm', type: 'button', text: '🤖 AI-check', title: 'Laat de AI alle gegevens opnieuw controleren, met een model naar keuze', onClick: () => reviewDialog(w, { onApplied: reload }) }),
         el('a', { class: 'btn secondary sm', href: `#/wijn/${w.id}/bewerken`, text: '✎ Bewerken' }))));
 

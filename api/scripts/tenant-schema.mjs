@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 export const GLOBAL_TABLES = [
   'credentials', 'sessions', 'invites', 'challenges', 'rate_limits', 'app_link_codes', 'app_links',
-  'push_subscriptions', 'notification_prefs', 'households',
+  'push_subscriptions', 'notification_prefs', 'households', 'wine_shares',
 ];
 
 export function tenantStatements(schemaSql) {

@@ -30,12 +30,18 @@ Dit document beschrijft hoe de app is beveiligd en welke keuzes daarbij zijn gem
 
 ## API-toegang
 - **CORS** is beperkt tot het exacte adres van de webapp (`ORIGIN`). Verzoeken met een andere `Origin` worden geweigerd.
-- Elk endpoint (behalve inloggen/registreren en status) vereist een geldige sessie; beheer-endpoints vereisen daarnaast de rol `admin`.
+- Elk endpoint (behalve inloggen/registreren, status, ondertekende foto's en de openbare deelpagina hieronder) vereist een geldige sessie; beheer-endpoints vereisen daarnaast de rol `admin`.
 - **Rate limiting** op inloggen/registreren (per IP) en op AI-functies (per gebruiker) tegen misbruik en onverwachte kosten.
 - Bestandsgrootte-limieten op JSON-body's (max ~1 MB, 12 MB voor foto's) en toegestane afbeeldingstypes.
 
+## Openbare deelpagina's
+- Een lid kan één wijn openbaar maken met een link (`/s/<token>`, `api/src/share.js`). Standaard is niets gedeeld. Het token is willekeurig (128 bits) en is de enige toegang: **wie de link heeft of doorgestuurd krijgt, kan meekijken**.
+- De server vraagt voor deze pagina alleen de velden op die erop staan. Prijzen, voorraad, plek, aankoopgegevens, gevers, eigen notities en interne id's horen daar niet bij. Proefnotities (met naam) staan erop tenzij het lid ze uitzet; notities die in Wijnnotities privé zijn, komen nooit in de wijnkelder en dus ook niet op de pagina.
+- Uitzetten verwijdert het token; pagina en foto's werken dan meteen niet meer (`no-store`). Wat iemand al heeft opgeslagen of als voorbeeld in een chat ziet, is niet terug te halen.
+- De pagina is alleen-lezen, heeft geen scripts en een CSP zonder externe bronnen, en vraagt zoekmachines hem niet op te nemen (`noindex`). Alle tekst wordt ge-escaped.
+
 ## Foto's
-- Etiketfoto's staan in een **privé** R2-bucket, nooit publiek.
+- Etiketfoto's staan in een **privé** R2-bucket, nooit publiek. Alleen de foto's van een gedeelde wijn zijn via de deellink te zien.
 - Ze worden geserveerd via **ondertekende links** (HMAC-SHA256 met `SESSION_SECRET`) die na een uur verlopen. Zonder geldige handtekening is een foto niet op te vragen, ook niet als iemand de sleutel raadt.
 - Foto's worden in de browser verkleind vóór upload (max 1600 px), wat privacy-vriendelijker en goedkoper is.
 
