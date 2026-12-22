@@ -3,6 +3,7 @@
 import { HttpError, json, readJson, str, num, strArray, oneOf, rateLimit, WINE_TYPES, logActivity, nowIso, getSetting, setSetting, encryptSecret, decryptSecret, safeHttpsUrl, hasAiConfidence, getOwnPhoto, aiLimit, aiUsage } from './util.js';
 import { householdOf, gdb } from './tenant.js';
 import { isOwner } from './auth.js';
+import { drinkStatus, DRINK_STATUS_LABELS } from './drinkStatus.js';
 
 const WINE_SCHEMA_HINT = `{
   "name": "naam van de wijn zoals op het etiket (zonder producent als die apart staat)",
@@ -628,9 +629,9 @@ export async function pairFromCellar(req, env, { user }) {
      FROM wines w JOIN bottles b ON b.wine_id = w.id AND b.status = 'in_cellar' GROUP BY w.id LIMIT 400`
   ).all()).results;
   if (!wines.length) return json({ suggestions: [], summary: 'De kelder is leeg.' });
-  const compact = wines.map((w) => `${w.id}|${w.producer || ''} ${w.name}${w.vintage ? ' ' + w.vintage : ''}|${w.type}|${w.country || ''} ${w.region || ''}|${(JSON.parse(w.grapes || '[]')).join('/')}|${w.body || ''}|${w.sweetness || ''}|drink ${w.drink_from || '?'}-${w.drink_until || '?'}|${w.bottles} fles(sen)`).join('\n');
+  const compact = wines.map((w) => `${w.id}|${w.producer || ''} ${w.name}${w.vintage ? ' ' + w.vintage : ''}|${w.type}|${w.country || ''} ${w.region || ''}|${(JSON.parse(w.grapes || '[]')).join('/')}|${w.body || ''}|${w.sweetness || ''}|drink ${w.drink_from || '?'}-${w.drink_until || '?'} (${DRINK_STATUS_LABELS[drinkStatus(w)].toLowerCase()})|${w.bottles} fles(sen)`).join('\n');
   const result = await chat(env, [
-    { role: 'system', content: `Je bent een sommelier die uitsluitend wijnen uit de kelder van het huishouden aanbeveelt. Het is ${new Date().getFullYear()}. Antwoord uitsluitend met JSON: {"summary": "1-2 zinnen", "suggestions": [{"wine_id": "id uit de lijst", "score": 0-100, "reason": "waarom dit past, Nederlands, max 2 zinnen", "serving_tip": "korte serveertip"}]}. Geef maximaal 5 suggesties, beste eerst. Houd rekening met drinkvensters (liever wijnen die nu op dreef zijn).` },
+    { role: 'system', content: `Je bent een sommelier die uitsluitend wijnen uit de kelder van het huishouden aanbeveelt. Het is ${new Date().getFullYear()}. Antwoord uitsluitend met JSON: {"summary": "1-2 zinnen", "suggestions": [{"wine_id": "id uit de lijst", "score": 0-100, "reason": "waarom dit past, Nederlands, max 2 zinnen", "serving_tip": "korte serveertip"}]}. Geef maximaal 5 suggesties, beste eerst. Houd rekening met drinkvensters (liever wijnen die nu op z'n best zijn of snel gedronken moeten worden; geen wijnen die te jong zijn als er een goed alternatief is).` },
     { role: 'user', content: `Gerecht: ${dish}\n\nKelder (id|wijn|type|herkomst|druiven|body|zoetheid|drinkvenster|voorraad):\n${compact}` },
   ], { maxTokens: 900 });
   const ids = new Set(wines.map((w) => w.id));

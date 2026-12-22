@@ -8,6 +8,7 @@ import {
 } from './util.js';
 import { validateSlot } from './locations.js';
 import { attachTastingsToBottles, detachTastingsFromBottle, parseDetails, SOURCE as WIJNNOTITIES } from './tastingSync.js';
+import { drinkStatus, currentYear } from './drinkStatus.js';
 
 // Fotosleutel uit invoer: alleen exact formaat, en de foto moet echt bestaan in de opslag.
 async function photoKeyFromBody(env, v) {
@@ -541,16 +542,16 @@ export async function stats(req, env) {
   const byVintage = await q(`SELECT COALESCE(w.vintage, 0) AS label, COUNT(*) AS n FROM bottles b JOIN wines w ON w.id = b.wine_id WHERE b.status = 'in_cellar' GROUP BY w.vintage ORDER BY w.vintage`);
   const consumedPerMonth = await q(`SELECT substr(removed_at, 1, 7) AS label, COUNT(*) AS n FROM bottles WHERE status = 'consumed' AND removed_at IS NOT NULL GROUP BY label ORDER BY label DESC LIMIT 24`);
   const topRated = await q(`SELECT w.id, w.name, w.producer, w.vintage, w.type, AVG(t.rating) AS avg_rating, COUNT(t.id) AS n FROM tasting_notes t JOIN wines w ON w.id = t.wine_id WHERE t.rating IS NOT NULL GROUP BY w.id ORDER BY avg_rating DESC LIMIT 10`);
-  const year = new Date().getFullYear();
+  const year = currentYear();
   const windows = await q(`
     SELECT w.id, w.name, w.producer, w.vintage, w.type, w.drink_from, w.drink_until, w.peak_from, w.peak_until, COUNT(b.id) AS bottles
     FROM wines w JOIN bottles b ON b.wine_id = w.id AND b.status = 'in_cellar'
     GROUP BY w.id`);
-  const drinkNow = windows.filter((w) => (w.peak_from ?? w.drink_from ?? 0) <= year && (w.peak_until ?? w.drink_until ?? 9999) >= year);
-  const drinkSoon = windows.filter((w) => w.drink_until && w.drink_until <= year + 1 && w.drink_until >= year);
-  const pastPeak = windows.filter((w) => w.drink_until && w.drink_until < year);
-  const tooYoung = windows.filter((w) => w.drink_from && w.drink_from > year);
-  return json({ totals, byType, byCountry, byVintage, consumedPerMonth, topRated, drinkNow, drinkSoon, pastPeak, tooYoung, year });
+  // Elke wijn staat in precies één lijst.
+  const withStatus = (s) => windows.filter((w) => drinkStatus(w, year) === s);
+  const drinkNow = withStatus('op_zijn_best'), drinkSoon = withStatus('snel_drinken'), pastPeak = withStatus('over_hoogtepunt'), tooYoung = withStatus('te_jong');
+  const drinkable = withStatus('kan_nu'), noWindow = withStatus('onbekend');
+  return json({ totals, byType, byCountry, byVintage, consumedPerMonth, topRated, drinkNow, drinkSoon, pastPeak, tooYoung, drinkable, noWindow, year });
 }
 
 // ---- verlanglijst ----------------------------------------------------------

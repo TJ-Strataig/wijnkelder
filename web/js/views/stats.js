@@ -50,8 +50,10 @@ export async function render(main) {
   g2.append(
     wineList('Nu op z\'n best', s.drinkNow, 'ok'),
     wineList('Snel drinken', s.drinkSoon, 'warn', 'Het drinkvenster sluit dit of volgend jaar.'),
+    wineList('Kan nu gedronken worden', s.drinkable || [], '', 'Drinkbaar, maar niet (of niet zeker) op het hoogtepunt.'),
     wineList('Over het hoogtepunt', s.pastPeak, 'bad', 'Open deze binnenkort — of geniet van het avontuur.'),
     wineList('Nog te jong', s.tooYoung, '', 'Geduld: deze wijnen worden nog beter.'),
+    ...(s.noWindow?.length ? [wineList('Zonder drinkvenster', s.noWindow, '', 'Vul het drinkvenster aan met de AI-check op de wijnpagina.')] : []),
   );
   main.append(g2);
 }

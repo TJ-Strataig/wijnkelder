@@ -104,14 +104,14 @@ export function wineTitle(w) {
   return [w.producer, w.name].filter(Boolean).join(' · ') + (w.vintage ? ` ${w.vintage}` : '');
 }
 
-// Status van het drinkvenster ten opzichte van dit jaar.
+// Status van het drinkvenster ten opzichte van dit jaar. Zelfde regel als api/src/drinkStatus.js; een test houdt ze gelijk.
 export function drinkStatus(w, year = new Date().getFullYear()) {
-  const from = w.drink_from, until = w.drink_until, pf = w.peak_from, pu = w.peak_until;
-  if (!from && !until && !pf && !pu) return null;
+  const from = w.drink_from || w.peak_from, until = w.drink_until || w.peak_until;
+  if (!from && !until) return null;
   if (until && year > until) return { key: 'past', label: 'Over hoogtepunt', cls: 'bad' };
   if (from && year < from) return { key: 'young', label: `Te jong (vanaf ${from})`, cls: 'warn' };
-  if ((pf ?? from ?? 0) <= year && (pu ?? until ?? 9999) >= year) return { key: 'peak', label: 'Nu op z\'n best', cls: 'ok' };
   if (until && until - year <= 1) return { key: 'soon', label: `Snel drinken (tot ${until})`, cls: 'warn' };
+  if ((w.peak_from || w.peak_until) && (w.peak_from || from || 0) <= year && (w.peak_until || until || 9999) >= year) return { key: 'peak', label: 'Nu op z\'n best', cls: 'ok' };
   return { key: 'ok', label: 'Kan nu gedronken worden', cls: '' };
 }
 

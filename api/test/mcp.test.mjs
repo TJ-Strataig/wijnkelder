@@ -162,13 +162,17 @@ test('mcp: tools lezen de kelder; argumenten worden gecontroleerd; niets wordt g
   assert.deepEqual(res.structuredContent.wijnen.map((w) => w.naam), ['Oude Rioja', 'Barolo', 'Chablis'], 'standaard: wat het eerst op moet');
   assert.deepEqual(JSON.parse(res.content[0].text), res.structuredContent);
   res = await tool(env, key.token, 'zoek_wijnen', { druif: 'nebbiolo' });
-  assert.deepEqual(res.structuredContent.wijnen.map((w) => [w.naam, w.flessen_in_kelder, w.drinkstatus]), [['Barolo', 1, 'laatste_jaar']]);
+  assert.deepEqual(res.structuredContent.wijnen.map((w) => [w.naam, w.flessen_in_kelder, w.drinkstatus]), [['Barolo', 1, 'snel_drinken']]);
   res = await tool(env, key.token, 'zoek_wijnen', { tekst: 'speciale avond' });
   assert.deepEqual(res.structuredContent.wijnen.map((w) => w.naam), ['Barolo'], 'zoekt ook in eigen notities');
   res = await tool(env, key.token, 'zoek_wijnen', { land: 'frankrijk', type: 'wit' });
   assert.deepEqual(res.structuredContent.wijnen.map((w) => w.naam), ['Chablis']);
-  res = await tool(env, key.token, 'zoek_wijnen', { drinkstatus: 'over_datum' });
+  res = await tool(env, key.token, 'zoek_wijnen', { drinkstatus: 'over_hoogtepunt' });
   assert.deepEqual(res.structuredContent.wijnen.map((w) => w.naam), ['Oude Rioja']);
+  for (const [old, names] of [['over_datum', ['Oude Rioja']], ['laatste_jaar', ['Barolo']], ['op_dronk', ['Chablis']], ['nog_te_jong', []]]) {
+    res = await tool(env, key.token, 'zoek_wijnen', { drinkstatus: old });
+    assert.deepEqual(res.structuredContent.wijnen.map((w) => w.naam), names, `oude naam ${old} blijft werken`);
+  }
 
   res = await tool(env, key.token, 'wijn_details', { id: barolo.id });
   const d = res.structuredContent;
@@ -182,7 +186,7 @@ test('mcp: tools lezen de kelder; argumenten worden gecontroleerd; niets wordt g
   res = await tool(env, key.token, 'kelder_overzicht');
   assert.equal(res.structuredContent.wijnen, 3); assert.equal(res.structuredContent.flessen, 3);
   assert.deepEqual(res.structuredContent.dit_jaar_opdrinken.map((w) => w.naam), ['Barolo']);
-  assert.deepEqual(res.structuredContent.over_datum.map((w) => w.naam), ['Oude Rioja']);
+  assert.deepEqual(res.structuredContent.over_hoogtepunt.map((w) => w.naam), ['Oude Rioja']);
 
   res = await tool(env, key.token, 'historie', { reden: 'consumed' });
   assert.deepEqual(res.structuredContent.flessen.map((b) => [b.wijn.naam, b.door, b.score]), [['Barolo', 'Tije', 93]]);
