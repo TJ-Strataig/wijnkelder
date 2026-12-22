@@ -1,6 +1,6 @@
 // Service worker: maakt de app installeerbaar en laadt de schil offline. API-verzoeken worden nooit gecachet.
 const CACHE_PREFIX = 'wijnkelder-shell-';
-const CACHE = 'wijnkelder-shell-v48';
+const CACHE = 'wijnkelder-shell-v49';
 const SHELL = [
   './', './index.html', './config.js', './manifest.webmanifest', './css/app.css', './css/app.css?v=48', './icons/icon-192.png', './icons/logo-goud.svg', './icons/logo-bordeaux.svg', './icons/apple-touch-icon.png',
   './js/app.js', './js/frame-guard.js', './js/api.js', './js/auth.js', './js/util.js', './js/design.js', './js/tabs.js', './js/thumb.js', './js/pairings.js', './js/data.js',

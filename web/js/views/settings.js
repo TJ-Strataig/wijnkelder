@@ -151,7 +151,7 @@ async function personalView(main, { navigate }) {
       const model = pv?.models.find((m) => m.id === data.active.model);
       ai.append(el('p', {}, el('span', { class: 'badge ok', text: 'Actief' }), ` ${pv?.label || data.active.provider} · `, el('code', { text: data.active.model }), data.active.effort ? ` · effort ${effortName(data.active.effort)}` : '', model ? el('span', { class: 'muted small', text: ` — ${model.label.split(' — ')[1] || ''}` }) : null));
       if (data.quota) {
-        ai.append(el('p', { class: 'small muted', text: 'De AI wordt voor je verzorgd door de beheerder. Standaard gebruikt de app Sonnet 5.5; bij sommige acties kun je Opus 5.5 kiezen.' }));
+        ai.append(el('p', { class: 'small muted', text: 'De AI wordt voor je verzorgd door de beheerder. Standaard gebruikt de app Sonnet 5.5; bij sommige acties kun je Sonnet 5.6, Opus 5.5 of Opus 5.6 kiezen.' }));
         const row = (q, label) => `${label}: vandaag ${q.day} van ${q.day_limit}, deze week ${q.week} van ${q.week_limit}`;
         ai.append(el('p', { class: 'small', text: row(data.quota.ai, 'AI-acties') }), el('p', { class: 'small', text: row(data.quota.chat, 'Chatberichten met de Sommelier') }));
       } else {
@@ -238,12 +238,12 @@ async function personalView(main, { navigate }) {
       el('div', { class: 'form-grid', style: { marginTop: '0.8rem' } },
         field('Aanbieder', providerSel),
         field('Model', modelSel, { hint: 'Vision (foto-herkenning) vereist een model dat afbeeldingen begrijpt; alle bovenstaande modellen kunnen dat.' }),
-        field('Effort', effortSel, { hint: `${EFFORT_HINT} Wordt per model bewaard en geldt voor alle AI-functies; bij de AI-check kies je hem per keer. Haiku 4.5 heeft geen effort.` }),
+        field('Effort', effortSel, { hint: `${EFFORT_HINT} Wordt per model bewaard en geldt voor alle AI-functies; bij de AI-check kies je hem per keer.` }),
         el('div', { class: 'full' }, customModel),
         el('div', { class: 'full' }, el('label', { class: 'field' }, el('span', { text: 'API-sleutel' }), el('div', { class: 'row' }, el('div', { class: 'grow' }, keyInput), showKey), keyHelp))),
       el('div', { class: 'row' }, saveBtn, testBtn, removeBtn),
       status,
-      el('p', { class: 'small muted', style: { marginTop: '0.8rem' }, text: 'Tip: Claude Sonnet 5.5 is een goede balans tussen kwaliteit en kosten. Opus 5.5 is krachtiger en duurder. Haiku 4.5 blijft beschikbaar tot de aangekondigde retirement (niet vóór 15 oktober 2026). Alle leden gebruiken dezelfde sleutel; AI-gebruik is begrensd op 60 verzoeken per uur per persoon.' }));
+      el('p', { class: 'small muted', style: { marginTop: '0.8rem' }, text: 'Tip: Claude Sonnet 5.5 is een goede balans tussen kwaliteit en kosten. Opus is krachtiger en duurder. De 5.6-modellen kosten per token evenveel als 5.5. Alle leden gebruiken dezelfde sleutel; AI-gebruik is begrensd op 60 verzoeken per uur per persoon.' }));
   }
   loadAi();
 
