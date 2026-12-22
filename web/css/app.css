@@ -1070,3 +1070,18 @@ body.design-gallery .scan-answer { padding: 0.8rem 1rem; border-left: 0; border-
 @media (hover: none) {
   body.design-gallery .ov-sort { min-height: 44px; }
 }
+
+/* Rondleiding (js/tour.js): donkere laag met uitsparingen, een rand om het onderdeel en een kaart met uitleg */
+body.design-gallery .ico-rondleiding { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M15.5 8.5l-2 5-5 2 2-5z'/%3E%3C/svg%3E"); }
+.tour { position: fixed; inset: 0; z-index: 70; }
+.tour-shade { position: absolute; inset: 0; background: rgba(24, 6, 10, 0.68); }
+.tour-ring { position: absolute; border: 2px solid var(--gold); border-radius: 12px; pointer-events: none; }
+.tour-card { position: absolute; width: min(400px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 1rem 1.1rem 1.1rem; border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: var(--shadow); visibility: hidden; }
+.tour-card:focus { outline: none; }
+.tour.ready .tour-card { visibility: visible; }
+.tour-top { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.tour-card h2 { margin: 0.2rem 0 0.4rem; }
+.tour-card p { margin: 0; line-height: 1.5; }
+/* De welkomstmelding na de registratie zou over de uitgelichte onderdelen vallen. */
+body:has(> .tour) .toasts { display: none; }
+.tour-actions { display: flex; gap: 0.6rem; justify-content: flex-end; margin-top: 1rem; }

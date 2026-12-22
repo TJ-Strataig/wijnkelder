@@ -6,6 +6,7 @@ import { logout } from './auth.js';
 import { COPYRIGHT } from '../config.js';
 import { watchForUpdates } from './update.js';
 import { invalidateWines } from './data.js';
+import { startTour, takeTourPending } from './tour.js';
 import * as login from './views/login.js';
 import * as cellar from './views/cellar.js';
 import * as wine from './views/wine.js';
@@ -70,6 +71,7 @@ const ROUTES = [
   { pattern: /^\/herkomst$/, view: mapView },
   { pattern: /^\/wijnhuizen$/, view: producers },
   { pattern: /^\/koppelen$/, view: connect },
+  { pattern: /^\/rondleiding$/, view: null }, // stuurt door naar de kelder en start de rondleiding
   { pattern: /^\/meer$/, view: { render: renderMore } },
 ];
 
@@ -116,6 +118,7 @@ function renderMore(main) {
     ['/inzichten', '👅', 'Inzichten', 'Smaakprofielen, prijs-kwaliteit, jaaroverzicht en statistieken'],
     ['/voorraad', '🛒', 'Voorraad', 'Aankooplijst, inventarisatie, cadeaus, herkomst en wijnhuizen'],
     ['/rekken', '🗄️', 'Rekken & vakken', 'Locaties, rekken, vakken en bezetting'],
+    ['/rondleiding', '🧭', 'Rondleiding', 'In een paar stappen langs de belangrijkste onderdelen'],
     ['/instellingen', '⚙️', 'Instellingen', user?.role === 'admin' ? 'Passkeys, app, export en huishoudbeheer' : 'Passkeys, app en export'],
   ].filter(Boolean);
   main.append(el('h1', { text: 'Meer' }), el('div', { class: 'stack' }, links.map(([p, ico, t, d]) =>
@@ -151,6 +154,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 let currentView = null;
 let renderVersion = 0;
+let tourRequested = false;
 const mainTemplate = document.getElementById('main').cloneNode(false);
 // In een frame van een andere site niets tekenen of doen (zie js/frame-guard.js).
 const FRAMED = document.documentElement.classList.contains('framed');
@@ -171,6 +175,7 @@ async function render() {
   }
   if (route.public && loggedIn && path === '/login') return navigate('/kelder');
   if (route.admin && session.user?.role !== 'admin') { toast('Alleen voor beheerders', 'error'); return navigate('/kelder'); }
+  if (path === '/rondleiding') { tourRequested = true; return location.replace('#/kelder'); }
   if (path === '/spijs') return location.replace(`#/vanavond${query.size ? `?${query}` : ''}`);
   if (path === '/bulk') {
     const bulkTab = query.get('tab') === 'queue' ? 'queue' : 'upload';
@@ -212,6 +217,8 @@ async function render() {
     if (current && menu.scrollWidth > menu.clientWidth) menu.scrollLeft = current.offsetLeft - (menu.clientWidth - current.offsetWidth) / 2;
   }
   content.scrollTop = 0; window.scrollTo(0, 0);
+  // Na de registratie, of via #/rondleiding (Meer, lege kelder).
+  if (loggedIn && path === '/kelder' && (takeTourPending(session.user) || tourRequested)) { tourRequested = false; startTour({ user: session.user }); }
   const params = path.match(route.pattern).slice(1);
   try {
     const view = (await route.view.render(content, { params, query, mode: route.mode, navigate: (path) => {

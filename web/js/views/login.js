@@ -2,6 +2,7 @@
 import { el, field, input, toast } from '../util.js';
 import { api } from '../api.js';
 import { passkeysSupported, loginWithPasskey, registerPasskey } from '../auth.js';
+import { markTourPending } from '../tour.js';
 import { APP_NAME, COPYRIGHT } from '../../config.js';
 
 // Na inloggen: terug naar een openstaande koppelaanvraag (alleen #/koppelen), anders naar de kelder.
@@ -35,6 +36,7 @@ export async function render(main, { query, mode, navigate }) {
       btn.disabled = true;
       try {
         const user = await registerPasskey({ invite });
+        markTourPending(user);
         toast(user.household ? `Welkom in je eigen wijnkelder, ${user.name}! Proefnotities aanvragen of koppelen: Meer → Instellingen → Gekoppelde apps.` : `Welkom, ${user.name}!`, 'ok');
         navigate(afterLogin());
       } catch (e) {
@@ -60,6 +62,7 @@ export async function render(main, { query, mode, navigate }) {
       btn.disabled = true;
       try {
         const user = await registerPasskey({ bootstrap: secret.value, name: name.value.trim() });
+        markTourPending(user);
         toast(`Welkom, ${user.name}! Je bent beheerder.`, 'ok');
         navigate(afterLogin());
       } catch (e) { toast(e.message, 'error'); } finally { btn.disabled = false; }

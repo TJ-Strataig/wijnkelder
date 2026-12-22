@@ -56,7 +56,7 @@ test('late navigation renders are detached, disposed and cannot redirect the cur
   assert.deepEqual(mainLinks('sidenav'), expectedMainLinks);
   assert.deepEqual(mainLinks('bottomnav'), expectedMainLinks);
   const more = document.getElementById('main').querySelectorAll('a').map((a) => a.attrs.href);
-  for (const link of ['#/overzicht', '#/nieuws', '#/inzichten', '#/voorraad', '#/rekken', '#/instellingen']) assert.ok(more.includes(link), `${link} is niet bereikbaar via Meer`);
+  for (const link of ['#/overzicht', '#/nieuws', '#/inzichten', '#/voorraad', '#/rekken', '#/rondleiding', '#/instellingen']) assert.ok(more.includes(link), `${link} is niet bereikbaar via Meer`);
   location.hash = '#/sommelier';
   await listeners.hashchange();
   assert.equal(document.getElementById('sidenav').querySelector('.active').attrs.href, '#/sommelier');
