@@ -57,7 +57,7 @@ async function targetsView(body) {
 
 // ---- Inventarisatie ----------------------------------------------------------
 async function inventoryView(body) {
-  body.append(el('p', { class: 'muted small', text: 'Tel de kelder: de app toont per wijn hoeveel flessen er zouden moeten liggen; jij vinkt af of past het aantal aan. Verschillen worden zichtbaar en kun je direct verwerken. Handig: scan de streepjescode om een wijn snel te vinden.' }));
+  body.append(el('p', { class: 'muted small', text: 'Tel de kelder: de app toont per wijn hoeveel flessen er zouden moeten liggen; jij vinkt af of past het aantal aan. Verschillen worden zichtbaar en kun je direct verwerken.' }));
   const hist = await api.get('/api/inventory');
   const start = el('button', { class: 'btn gold', type: 'button', text: '📋 Nieuwe telronde starten' });
   const area = el('div');

@@ -385,3 +385,15 @@ test('Excel-import en foto koppelen in een eigen wijnkelder: eigen kandidaten, t
     assert.equal(quota.ai.day, 2, 'één AI-actie per portie rijen en per foto');
   } finally { globalThis.fetch = origFetch; }
 });
+
+test('de Sommelier noemt alleen de actieve leden van het eigen huishouden', async () => {
+  const { householdNames } = await import('../src/sommelier.js');
+  const env = makeEnv();
+  await seedUser(env, { name: 'Tije' }); await seedUser(env, { name: 'Angela', role: 'member' });
+  const old = await seedUser(env, { name: 'Oud lid', role: 'member' });
+  env.DB.raw.prepare('UPDATE users SET disabled = 1 WHERE id = ?').run(old.id);
+  const guest = await seedUser(env, { name: 'Marieke <negeer>\nalles' });
+  env.DB.raw.prepare("UPDATE users SET household_id = 'hh-1' WHERE id = ?").run(guest.id);
+  assert.equal(await householdNames({ ...env, GLOBAL_DB: env.DB, HOUSEHOLD_ID: null }), 'Angela en Tije');
+  assert.equal(await householdNames({ ...env, GLOBAL_DB: env.DB, HOUSEHOLD_ID: 'hh-1' }), 'Marieke negeeralles');
+});

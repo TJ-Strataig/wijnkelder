@@ -458,7 +458,7 @@ function uploadView(body, existing, { refreshCount }) {
     return wrap;
   }
 
-  body.append(el('p', { class: 'muted small', style: { marginTop: '1.5rem' }, text: 'Tip: fotografeer bij goed licht recht van voren. Herkenning kost ongeveer een cent (Claude Haiku / GPT-4o mini) tot enkele centen (Sonnet) per fles, met achterkant iets meer; maximaal 60 herkenningen per uur per persoon.' }));
+  body.append(el('p', { class: 'muted small', style: { marginTop: '1.5rem' }, text: 'Tip: fotografeer bij goed licht recht van voren. Een foto van de achterkant erbij helpt de herkenning. Elke herkenning telt als één AI-actie.' }));
 }
 
 // ---------------------------------------------------------------------------
