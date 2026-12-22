@@ -116,7 +116,10 @@ a { color: var(--bordeaux-light); }
   padding-top: max(0.6rem, env(safe-area-inset-top));
 }
 .brand { display: flex; align-items: center; gap: 0.5rem; color: #fff; text-decoration: none; font-size: 1.15rem; }
-.brand img { border-radius: 8px; }
+/* Logo zonder vlak: bordeaux op licht, goud op donker */
+.logo { display: block; flex: none; width: 48px; height: 39px; background: url("../icons/logo-bordeaux.svg") center / contain no-repeat; }
+[data-theme="dark"] .hero .logo, body:not(.design-modern) .topbar .logo, body.design-gallery .topbar .logo { background-image: url("../icons/logo-goud.svg"); }
+.hero .logo { width: 118px; height: 96px; margin: 0 auto 0.6rem; }
 .topbar-right { margin-left: auto; display: flex; gap: 0.6rem; align-items: center; }
 .user-chip { font-size: 0.85rem; opacity: 0.9; }
 .sidenav { display: none; gap: 0.2rem; }
@@ -161,6 +164,14 @@ body.chat-active .app { height: 100dvh; min-height: 0; overflow: hidden; }
   .topbar-right { margin-left: 0; }
   .bottomnav-wrap { display: none; }
   .main { padding: 1.5rem 2rem; }
+}
+/* Kleine iPad liggend en smalle vensters: menu compacter, zodat de knoppen rechts in beeld blijven */
+@media (min-width: 900px) and (max-width: 1119px) {
+  .topbar { gap: 0.5rem; }
+  .sidenav { gap: 0; }
+  .sidenav a { padding: 0.45rem 0.42rem; font-size: 0.86rem; }
+  .topbar-right { gap: 0.1rem; }
+  .topbar .user-chip { display: none; }
 }
 
 /* Knoppen en formulieren */
@@ -768,7 +779,6 @@ body.design-gallery .card { box-shadow: none; border-color: var(--line); }
 /* Bovenbalk loopt door in de kop van de kelder */
 body.design-gallery .topbar { background: var(--band); color: #fffdfb; border-bottom: 0; box-shadow: none; }
 body.design-gallery .brand, body.design-gallery .icon-btn { color: #fffdfb; }
-body.design-gallery .brand img { width: 34px; height: 34px; }
 html:not([data-theme="dark"]) body.design-gallery .stars { color: #a25c1f; }
 body.design-gallery .sidenav a { color: var(--band-text); }
 body.design-gallery .sidenav a.active { color: var(--band); background: var(--band-text); }

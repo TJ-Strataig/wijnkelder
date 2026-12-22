@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 20 1340 1090">
+  <!-- Voor donkere achtergronden -->
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="60" y1="60" x2="600" y2="1090"><stop stop-color="#fff0c4"/><stop offset="1" stop-color="#f0bf7c"/></linearGradient>
+    <linearGradient id="f" gradientUnits="userSpaceOnUse" x1="640" y1="0" x2="1345" y2="0"><stop stop-color="#fff0c4"/><stop offset=".6" stop-color="#f0bf7c"/><stop offset="1" stop-color="#f0bf7c" stop-opacity=".12"/></linearGradient>
+    <linearGradient id="w" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff5a62"/><stop offset="1" stop-color="#d3182f"/></linearGradient>
+  </defs>
+  <path fill="url(#w)" d="M100 358H566C570 505 470 612 333 612S92 505 100 358Z"/>
+  <path fill="none" stroke="url(#g)" stroke-width="36" stroke-linejoin="round" d="M142 54H518C560 185 588 285 588 385C588 530 480 645 330 645S70 530 70 385C70 285 98 185 142 54Z"/>
+  <path fill="url(#g)" d="M240 640H420C365 680 351 725 351 800V930C351 1010 385 1040 470 1060C520 1072 556 1080 556 1100H104C104 1080 140 1072 190 1060C275 1040 309 1010 309 930V800C309 725 295 680 240 640Z"/>
+  <g fill="none" stroke="url(#f)" stroke-width="32"><path d="M700 174H840C920 174 930 93 1030 93H1345"/><path d="M700 246H840C920 246 930 327 1030 327H1345"/><path d="M686 504H826C906 504 916 423 1016 423H1345"/><path d="M686 576H826C906 576 916 657 1016 657H1345"/><path d="M615 834H755C835 834 845 753 945 753H1345"/><path d="M615 906H755C835 906 845 987 945 987H1345"/></g>
+  <g fill="#fbe0ab"><rect x="649" y="156" width="58" height="108" rx="20"/><rect x="635" y="486" width="58" height="108" rx="20"/><rect x="564" y="816" width="58" height="108" rx="20"/></g>
+</svg>
