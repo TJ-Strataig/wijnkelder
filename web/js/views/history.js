@@ -16,7 +16,7 @@ const ACTION_LABELS = {
 };
 
 export async function render(main) {
-  main.append(el('h1', { text: 'Gedronken' }));
+  main.append(el('h1', { text: 'Historie' }));
   const tabs = el('div', { class: 'tabs' });
   const body = el('div');
   main.append(tabs, body);
