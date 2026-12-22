@@ -403,6 +403,25 @@ export async function testAi(req, env, { user }) {
   return json({ ok: !!result, provider: cfg.provider, model: cfg.model, ms: Date.now() - started, sample: str(result.wijn, { max: 80 }) });
 }
 
+// Drinkvensters: het lopende jaar mag het einde niet bepalen. Anders rekt de AI vensters van oude wijnen op tot "nu"
+// en lijken wijnen die allang op zijn nog op dronk.
+export const windowRules = (year) =>
+  'Drinkvenster (drink_from t/m drink_until) en hoogtepunt (peak_from t/m peak_until) zijn jaartallen. ' +
+  'Bepaal ze uit de wijn zelf: jaargang plus het aantal jaren dat een wijn van deze druif, herkomst, stijl en kwaliteit gewoonlijk goed blijft. ' +
+  `Het is nu ${year}, maar dat jaar speelt daarbij geen rol: rek het einde niet op tot ${year} of later omdat de fles nog in de kelder ligt. ` +
+  'Een venster dat al voorbij is, geef je gewoon zo terug. Is de jaargang onbekend, gebruik dan null voor alle vier. ' +
+  'Volgorde: drink_from <= peak_from <= peak_until <= drink_until. ';
+
+const WINDOW_FIELDS = ['drink_from', 'peak_from', 'peak_until', 'drink_until'];
+const windowOrdered = (values) => values.filter((v) => v !== null && v !== undefined).every((v, i, all) => !i || all[i - 1] <= v);
+
+// Onmogelijke AI-vensters niet overnemen: een omgekeerd venster vervalt helemaal, een hoogtepunt buiten het venster alleen zelf.
+export function cleanWindow(w) {
+  if (!windowOrdered([w.drink_from, w.drink_until])) return { ...w, drink_from: null, drink_until: null, peak_from: null, peak_until: null };
+  if (!windowOrdered([w.drink_from, w.peak_from, w.peak_until, w.drink_until])) return { ...w, peak_from: null, peak_until: null };
+  return w;
+}
+
 export function sanitizeRecognition(r) {
   const out = {
     name: str(r.name, { max: 200 }),
@@ -435,7 +454,7 @@ export function sanitizeRecognition(r) {
     estimated_price_max: safeNum(r.estimated_price_max_eur, 0, 1e6),
     confidence: safeNum(r.confidence, 0, 1),
   };
-  return out;
+  return cleanWindow(out);
 }
 
 function guessType(r) {
@@ -505,7 +524,7 @@ export async function recognize(req, env, { user }) {
       content:
         `Je bent een ervaren sommelier en wijnkenner. Je herkent wijnen op basis van een foto van het etiket en vult alle relevante gegevens aan uit je kennis. ` +
         `Antwoord uitsluitend met geldige JSON volgens dit schema (Nederlandse teksten; gebruik null voor onbekende waarden, verzin geen jaargang als die niet leesbaar is):\n${WINE_SCHEMA_HINT}\n` +
-        `Het is nu ${year}. Drinkvensters zijn jaartallen. "aging_wine" is true als de wijn baat heeft bij enkele jaren rijping. ` +
+        `${windowRules(year)}"aging_wine" is true als de wijn baat heeft bij enkele jaren rijping. ` +
         `Geef bij "estimated_price_eur" de gangbare Nederlandse/Europese winkelprijs per fles in euro's. "confidence" is 0-1 hoe zeker je bent van de herkenning.`,
     },
     {
@@ -531,7 +550,7 @@ export async function enrich(req, env, { user }) {
   const year = new Date().getFullYear();
   const known = JSON.stringify({ name, producer: body.producer, vintage: body.vintage, country: body.country, region: body.region, grapes: body.grapes, type: body.type }).slice(0, 2000);
   const result = await chat(env, [
-    { role: 'system', content: `Je bent een ervaren sommelier. Vul de ontbrekende gegevens van een wijn aan op basis van je kennis. Antwoord uitsluitend met JSON volgens dit schema (Nederlands, null bij onbekend):\n${WINE_SCHEMA_HINT}\nHet is nu ${year}.` },
+    { role: 'system', content: `Je bent een ervaren sommelier. Vul de ontbrekende gegevens van een wijn aan op basis van je kennis. Antwoord uitsluitend met JSON volgens dit schema (Nederlands, null bij onbekend):\n${WINE_SCHEMA_HINT}\n${windowRules(year)}` },
     { role: 'user', content: `Bekende gegevens: ${known}. Vul aan.` },
   ], { maxTokens: 1500 });
   return json({ wine: sanitizeRecognition({ ...result, ...stripEmpty(body) }) });
@@ -747,7 +766,7 @@ export async function reviewWine(req, env, { user }) {
         `Regels: controleer elk veld; corrigeer wat onjuist is en vul ontbrekende gegevens aan. Herhaal gegevens die kloppen ongewijzigd. ` +
         `Gebruik null alleen als je het echt niet weet; de bestaande waarde blijft dan staan. Verzin geen jaargang. ` +
         `Als er foto's zijn, zijn die leidend voor naam, producent, jaargang, appellatie, alcohol en inhoud. Schrijf de producent zoals die gangbaar wordt geschreven. ` +
-        `Het is nu ${year}: drinkvenster en hoogtepunt zijn jaartallen die passen bij de jaargang en de bewaarpotentie. "confidence" is 0-1 hoe zeker je bent van de identiteit van de wijn.`,
+        `${windowRules(year)}Beoordeel ook het bestaande drinkvenster opnieuw volgens deze regels; het kan te ruim zijn. Geef bij een ander venster alle vier de jaartallen. "confidence" is 0-1 hoe zeker je bent van de identiteit van de wijn.`,
     },
     {
       role: 'user',
@@ -759,6 +778,9 @@ export async function reviewWine(req, env, { user }) {
   ], { maxTokens: 2200, model: cfg.model, effort: cfg.effort || undefined });
 
   const proposal = reviewProposal(result);
+  // Past het voorstel niet bij de jaartallen die blijven staan, dan geen half venster voorstellen.
+  const merged = { ...current, ...proposal };
+  if (!windowOrdered(WINDOW_FIELDS.map((f) => merged[f]))) for (const f of WINDOW_FIELDS) delete proposal[f];
   const changes = REVIEW_FIELDS.filter((f) => Object.hasOwn(proposal, f) && !sameValue(current[f], proposal[f]))
     .map((field) => ({ field, from: current[field], to: proposal[field] }));
   const note = typeof result?.review_note === 'string' ? result.review_note.trim().slice(0, 1000) || null : null;
