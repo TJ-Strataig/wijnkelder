@@ -248,12 +248,14 @@ export async function getAiConfig(env) { return aiConfig(env); }
 // ---- Tool-calling (agent) voor Anthropic en OpenAI ---------------------------------------------
 // tools: [{ name, description, input_schema }]  messages: interne vorm (role user/assistant/tool)
 // Antwoord: { text, toolCalls: [{ id, name, input }], stop }
+// Langste gereedschapsresultaat dat het model te zien krijgt; langere tekst wordt afgekapt (zie zoek_kelder in agent.js).
+export const TOOL_RESULT_MAX = 40000;
 export async function chatWithTools(env, { system, messages, tools, maxTokens = 1200, temperature = 0.4 }) {
   const cfg = await aiConfig(env);
   const base = cfg.baseUrl.replace(/\/$/, '');
   if (cfg.provider === 'anthropic') {
     const msgs = messages.map((m) => {
-      if (m.role === 'tool') return { role: 'user', content: [{ type: 'tool_result', tool_use_id: m.tool_call_id, content: String(m.content).slice(0, 20000) }] };
+      if (m.role === 'tool') return { role: 'user', content: [{ type: 'tool_result', tool_use_id: m.tool_call_id, content: String(m.content).slice(0, TOOL_RESULT_MAX) }] };
       if (m.role === 'assistant' && m.tool_calls?.length) return { role: 'assistant', content: [...(m.content ? [{ type: 'text', text: m.content }] : []), ...m.tool_calls.map((t) => ({ type: 'tool_use', id: t.id, name: t.name, input: t.input }))] };
       if (typeof m.content === 'string') return { role: m.role, content: m.content };
       return { role: m.role, content: m.content.map((part) => part.type === 'image_url' ? (() => { const mm = part.image_url.url.match(/^data:(image\/[a-z]+);base64,(.+)$/); return { type: 'image', source: { type: 'base64', media_type: mm[1], data: mm[2] } }; })() : { type: 'text', text: part.text }) };
@@ -271,7 +273,7 @@ export async function chatWithTools(env, { system, messages, tools, maxTokens = 
   }
   // OpenAI-compatibel
   const msgs = [{ role: 'system', content: system }, ...messages.map((m) => {
-    if (m.role === 'tool') return { role: 'tool', tool_call_id: m.tool_call_id, content: String(m.content).slice(0, 20000) };
+    if (m.role === 'tool') return { role: 'tool', tool_call_id: m.tool_call_id, content: String(m.content).slice(0, TOOL_RESULT_MAX) };
     if (m.role === 'assistant' && m.tool_calls?.length) return { role: 'assistant', content: m.content || null, tool_calls: m.tool_calls.map((t) => ({ id: t.id, type: 'function', function: { name: t.name, arguments: JSON.stringify(t.input) } })) };
     return { role: m.role, content: m.content };
   })];
@@ -622,21 +624,41 @@ export async function priceEstimate(req, env, { user }) {
   return json({ estimated_price: price, estimated_price_min: min, estimated_price_max: max, source });
 }
 
+// Vaste vakregels voor spijs-wijn, gedeeld door "Bij een gerecht" en "Vanavond".
+export const PAIRING_RULES =
+  'Weeg bij een gerecht de structuur van de wijn mee, niet alleen het type en de druif: ' +
+  'veel tannine past bij vet en eiwitrijk rood vlees en harde kaas, maar wordt hard of metalig bij vis en scherper bij pittig eten; ' +
+  'zuur, vet of zout eten (tomaat, citroen, room, schaaldieren, gefrituurd) vraagt om hoge zuren; ' +
+  'pittig eten past bij weinig tannine, matig alcohol en liever iets restzoet; een dessert vraagt een wijn die minstens zo zoet is als het gerecht. ' +
+  'Past een wijn goed, dan geven hun eigen proefscores de doorslag: liever een wijn (of stijl) die ze hoog scoorden dan een die ze laag scoorden. ' +
+  'Ontbreekt een gegeven, ga dan uit van wat normaal is voor die wijn en verzin geen score. ';
+
+// Gemiddelde proefscore per persoon per wijn, bijv. "Tije 88, Angela 92".
+export async function scoresPerWine(env) {
+  const rows = (await env.DB.prepare('SELECT t.wine_id, u.name, ROUND(AVG(t.rating)) AS avg FROM tasting_notes t JOIN users u ON u.id = t.user_id WHERE t.rating IS NOT NULL GROUP BY t.wine_id, u.id ORDER BY u.name').all()).results;
+  const out = new Map();
+  for (const r of rows) out.set(r.wine_id, [...(out.get(r.wine_id) || []), `${r.name} ${r.avg}`]);
+  return { of: (id) => (out.get(id) || []).join(', ') || '-' };
+}
+export const TASTE_SQL = `SELECT u.name AS user_name, w.type, w.region, AVG(t.rating) AS avg, COUNT(*) AS n FROM tasting_notes t JOIN users u ON u.id = t.user_id JOIN wines w ON w.id = t.wine_id WHERE t.rating IS NOT NULL GROUP BY u.id, w.type, w.region ORDER BY n DESC LIMIT 40`;
+export const tasteText = (tastes) => tastes.map((t) => `${t.user_name}|${t.type}|${t.region || '-'}|${Math.round(t.avg)}|${t.n}`).join('; ') || 'nog geen scores';
+
 // POST /api/ai/pair  { dish }  -> beste wijnen uit de eigen kelder bij een gerecht
 export async function pairFromCellar(req, env, { user }) {
   await aiLimit(env, user);
   const body = await readJson(req, 10_000);
   const dish = str(body.dish, { max: 300, required: true, name: 'Gerecht' });
   const wines = (await env.DB.prepare(
-    `SELECT w.id, w.name, w.producer, w.country, w.region, w.type, w.vintage, w.grapes, w.body, w.sweetness, w.drink_from, w.drink_until, w.peak_from, w.peak_until, w.food_pairings,
+    `SELECT w.id, w.name, w.producer, w.country, w.region, w.type, w.vintage, w.grapes, w.alcohol, w.body, w.sweetness, w.tannin, w.acidity, w.drink_from, w.drink_until, w.peak_from, w.peak_until, w.food_pairings,
             COUNT(b.id) AS bottles
      FROM wines w JOIN bottles b ON b.wine_id = w.id AND b.status = 'in_cellar' GROUP BY w.id LIMIT 400`
   ).all()).results;
   if (!wines.length) return json({ suggestions: [], summary: 'De kelder is leeg.' });
-  const compact = wines.map((w) => `${w.id}|${w.producer || ''} ${w.name}${w.vintage ? ' ' + w.vintage : ''}|${w.type}|${w.country || ''} ${w.region || ''}|${(JSON.parse(w.grapes || '[]')).join('/')}|${w.body || ''}|${w.sweetness || ''}|drink ${w.drink_from || '?'}-${w.drink_until || '?'} (${DRINK_STATUS_LABELS[drinkStatus(w)].toLowerCase()})|${w.bottles} fles(sen)`).join('\n');
+  const [scores, tastes] = await Promise.all([scoresPerWine(env), env.DB.prepare(TASTE_SQL).all()]);
+  const compact = wines.map((w) => `${w.id}|${w.producer || ''} ${w.name}${w.vintage ? ' ' + w.vintage : ''}|${w.type}|${w.country || ''} ${w.region || ''}|${(JSON.parse(w.grapes || '[]')).join('/')}|${w.body || ''}|${w.sweetness || ''}|${w.tannin || '?'}|${w.acidity || '?'}|${w.alcohol ? `${w.alcohol}%` : '?'}|${scores.of(w.id)}|drink ${w.drink_from || '?'}-${w.drink_until || '?'} (${DRINK_STATUS_LABELS[drinkStatus(w)].toLowerCase()})|${w.bottles} fles(sen)`).join('\n');
   const result = await chat(env, [
-    { role: 'system', content: `Je bent een sommelier die uitsluitend wijnen uit de kelder van het huishouden aanbeveelt. Het is ${new Date().getFullYear()}. Antwoord uitsluitend met JSON: {"summary": "1-2 zinnen", "suggestions": [{"wine_id": "id uit de lijst", "score": 0-100, "reason": "waarom dit past, Nederlands, max 2 zinnen", "serving_tip": "korte serveertip"}]}. Geef maximaal 5 suggesties, beste eerst. Houd rekening met drinkvensters (liever wijnen die nu op z'n best zijn of snel gedronken moeten worden; geen wijnen die te jong zijn als er een goed alternatief is).` },
-    { role: 'user', content: `Gerecht: ${dish}\n\nKelder (id|wijn|type|herkomst|druiven|body|zoetheid|drinkvenster|voorraad):\n${compact}` },
+    { role: 'system', content: `Je bent een sommelier die uitsluitend wijnen uit de kelder van het huishouden aanbeveelt. Het is ${new Date().getFullYear()}. Antwoord uitsluitend met JSON: {"summary": "1-2 zinnen", "suggestions": [{"wine_id": "id uit de lijst", "score": 0-100, "reason": "waarom dit past, Nederlands, max 2 zinnen", "serving_tip": "korte serveertip"}]}. Geef maximaal 5 suggesties, beste eerst. ${PAIRING_RULES}Houd rekening met drinkvensters (liever wijnen die nu op z'n best zijn of snel gedronken moeten worden; geen wijnen die te jong zijn als er een goed alternatief is).` },
+    { role: 'user', content: `Gerecht: ${dish}\n\nSmaakprofiel (persoon|type|streek|gem. score|aantal): ${tasteText(tastes.results)}\n\nKelder (id|wijn|type|herkomst|druiven|body|zoetheid|tannine|zuren|alcohol|eigen scores|drinkvenster|voorraad):\n${compact}` },
   ], { maxTokens: 900 });
   const ids = new Set(wines.map((w) => w.id));
   const suggestions = (Array.isArray(result.suggestions) ? result.suggestions : [])

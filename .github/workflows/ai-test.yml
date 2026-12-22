@@ -1,0 +1,44 @@
+name: AI-testset
+
+# Stelt vaste vragen over een verzonnen testkelder aan de echte AI. Kost AI-tegoed, dus alleen op verzoek:
+# met de hand, of door een pull request het label "ai-test" te geven. Raakt de echte kelder niet.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model
+        type: choice
+        default: claude-sonnet-5-5
+        options: [claude-sonnet-5-5, claude-sonnet-5-6, claude-opus-5-5, claude-opus-5-6]
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-testset
+  cancel-in-progress: false
+
+jobs:
+  ai-test:
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ai-test' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: node --no-warnings evals/run.mjs
+        env:
+          AI_API_KEY: ${{ secrets.AI_TEST_KEY }}
+          AI_MODEL: ${{ inputs.model || 'claude-sonnet-5-5' }}
