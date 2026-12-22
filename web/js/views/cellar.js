@@ -181,8 +181,7 @@ function drinkNowSection(wines, reload) {
   return el('section', { class: 'drink-now', 'aria-label': 'Nu opdrinken' },
     el('div', { class: 'row between' }, el('h2', { text: 'Nu opdrinken' }),
       groups.length > 1 ? el('button', { class: 'btn ghost sm', type: 'button', text: 'Andere flessen', onClick: () => { at = (at + 1) % groups.length; draw(); } }) : null),
-    list,
-    el('a', { class: 'small now-plan', href: '#/drinkplan', text: 'Bekijk het drinkplan →' }));
+    list);
 }
 
 const wholeEuros = (v) => new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(v);
@@ -223,6 +222,9 @@ export async function render(main) {
 
   const now = drinkNowSection(wines, async () => { invalidateWines(); clear(main); await render(main); });
   if (now) main.append(now);
+  if (inCellar.length) main.append(el('div', { class: 'row cellar-plans' },
+    el('a', { class: 'btn secondary', href: '#/drinkplan', text: 'Drinkplan' }),
+    el('a', { class: 'btn secondary', href: '#/vanavond?tab=etentje', text: 'Etentje plannen' })));
 
   // Zoekbalk en filterknop
   const search = el('input', { type: 'search', placeholder: 'Zoek op naam, producent, druif, streek, gerecht…', value: f.q, 'aria-label': 'Zoeken' });

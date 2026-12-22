@@ -4,6 +4,7 @@ import { api } from './api.js';
 import { session } from './api.js';
 import { logout } from './auth.js';
 import { COPYRIGHT } from '../config.js';
+import { watchForUpdates } from './update.js';
 import { invalidateWines } from './data.js';
 import * as login from './views/login.js';
 import * as cellar from './views/cellar.js';
@@ -108,6 +109,8 @@ function initTopbarHeight() {
 function renderMore(main) {
   const user = session.user;
   const links = [
+    ['/drinkplan', '🗓️', 'Drinkplan', 'Welke flessen eerst op moeten, verdeeld over 3, 6 of 12 maanden'],
+    ['/vanavond?tab=etentje', '🍽️', 'Etentje', 'Per gang een wijn uit de kelder'],
     ['/overzicht', '📋', 'Wijnoverzicht', 'Alle wijnen in één tabel: bewerken, selecteren, verwijderen en AI-check (handig op een groot scherm)'],
     ['/nieuws', '📰', 'Wijnnieuws', 'Het laatste uit de wijnwereld, met bovenaan wat over jullie kelder gaat'],
     ['/inzichten', '👅', 'Inzichten', 'Smaakprofielen, prijs-kwaliteit, jaaroverzicht en statistieken'],
@@ -117,7 +120,7 @@ function renderMore(main) {
   ].filter(Boolean);
   main.append(el('h1', { text: 'Meer' }), el('div', { class: 'stack' }, links.map(([p, ico, t, d]) =>
     el('a', { href: `#${p}`, class: 'card row', style: { textDecoration: 'none', color: 'inherit' } },
-      el('span', { class: `more-ico ico-${p.slice(1)}`, style: { fontSize: '1.6rem' }, text: ico }),
+      el('span', { class: `more-ico ico-${p.split('=').at(-1).replace('/', '')}`, style: { fontSize: '1.6rem' }, text: ico }),
       el('div', {}, el('strong', { text: t }), el('div', { class: 'muted small', text: d }))))),
     el('button', { class: 'btn ghost block', type: 'button', onClick: async () => { await logout(); navigate('/login'); }, text: 'Uitloggen' }),
     el('p', { class: 'muted small copyright', text: COPYRIGHT }));
@@ -241,6 +244,4 @@ if (!FRAMED) {
   render();
 }
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-}
+if ('serviceWorker' in navigator && location.protocol === 'https:') watchForUpdates(navigator.serviceWorker);

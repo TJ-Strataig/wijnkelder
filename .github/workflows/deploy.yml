@@ -95,6 +95,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      # Elke publicatie krijgt een eigen cachenaam; daaraan ziet een geopende app dat er een nieuwe versie is.
+      - name: Versie in de service worker zetten
+        run: |
+          sed -i -E "s/(wijnkelder-shell-v[0-9]+)'/\1-${GITHUB_SHA::7}'/" web/sw.js
+          grep -q -- "-${GITHUB_SHA::7}'" web/sw.js
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
       # Eén pakket per poging: "Re-run failed jobs" levert anders twee pakketten met dezelfde naam op,
       # en deploy-pages weigert dan ("Multiple artifacts named github-pages").
