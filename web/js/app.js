@@ -25,6 +25,7 @@ import * as overview from './views/overview.js';
 import * as news from './views/news.js';
 import * as plan from './views/plan.js';
 import * as scan from './views/scan.js';
+import * as demo from './views/demo.js';
 
 // Vijf onderdelen, op de telefoon en op een groot scherm hetzelfde; de rest staat onder Meer.
 const NAV = [
@@ -47,6 +48,7 @@ const MENU_GROUPS = [
 const ROUTES = [
   { pattern: /^\/login$/, view: login, public: true },
   { pattern: /^\/registreren$/, view: login, public: true, mode: 'register' },
+  { pattern: /^\/demo$/, view: demo, public: true },
   { pattern: /^\/kelder$/, view: cellar },
   { pattern: /^\/overzicht$/, view: overview },
   { pattern: /^\/nieuws$/, view: news },
@@ -122,7 +124,7 @@ function renderMore(main) {
     el('a', { href: `#${p}`, class: 'card row', style: { textDecoration: 'none', color: 'inherit' } },
       el('span', { class: `more-ico ico-${p.split('=').at(-1).replace('/', '')}`, style: { fontSize: '1.6rem' }, text: ico }),
       el('div', {}, el('strong', { text: t }), el('div', { class: 'muted small', text: d }))))),
-    el('button', { class: 'btn ghost block', type: 'button', onClick: async () => { await logout(); navigate('/login'); }, text: 'Uitloggen' }),
+    el('button', { class: 'btn ghost block', type: 'button', onClick: async () => { if (session.demo) return demo.leave(); await logout(); navigate('/login'); }, text: session.demo ? 'Demo verlaten' : 'Uitloggen' }),
     el('p', { class: 'muted small copyright', text: COPYRIGHT }));
 }
 
@@ -169,7 +171,7 @@ async function render() {
     if (path === '/koppelen') { try { sessionStorage.setItem('wijnkelder.afterLogin', location.hash); } catch { /* privé-modus */ } }
     return navigate('/login');
   }
-  if (route.public && loggedIn && path === '/login') return navigate('/kelder');
+  if (route.public && loggedIn && (path === '/login' || (path === '/demo' && session.demo))) return navigate('/kelder');
   if (route.admin && session.user?.role !== 'admin') { toast('Alleen voor beheerders', 'error'); return navigate('/kelder'); }
   if (path === '/spijs') return location.replace(`#/vanavond${query.size ? `?${query}` : ''}`);
   if (path === '/bulk') {
@@ -182,10 +184,12 @@ async function render() {
     return location.replace(`#/${path === '/beheer' ? 'instellingen' : 'inzichten'}?${query}`);
   }
 
-  document.getElementById('topbar').hidden = !loggedIn;
-  document.getElementById('bottomnav').hidden = !loggedIn;
+  const showNav = loggedIn && path !== '/demo'; // ook wie al is ingelogd, ziet bij de demo alleen het pincodescherm
+  document.getElementById('topbar').hidden = !showNav;
+  document.getElementById('bottomnav').hidden = !showNav;
   const navWrap = document.getElementById('bottomnav-wrap');
-  if (navWrap) navWrap.hidden = !loggedIn;
+  if (navWrap) navWrap.hidden = !showNav;
+  demo.showBanner();
   const group = MENU_GROUPS.find((item) => item.links.some(([link]) => link === path));
   if (loggedIn) {
     const groupPath = group && NAV.some((item) => item.path === group.path) ? group.path : null;
@@ -237,7 +241,8 @@ function initTheme() {
 }
 
 window.addEventListener('hashchange', render);
-window.addEventListener('wk:logout', () => { invalidateWines(); navigate('/login'); });
+window.addEventListener('wk:readonly', (e) => toast(e.detail));
+window.addEventListener('wk:logout', (e) => { if (e.detail?.demo) return demo.restart('/demo'); invalidateWines(); navigate('/login'); });
 if (!FRAMED) {
   initTheme();
   initTopbarHeight();

@@ -19,7 +19,7 @@ export async function render(main, context) {
 
 async function personalView(main, { navigate }) {
   const user = session.user;
-  const who = el('p', { class: 'muted', text: `Ingelogd als ${user?.name} (${user?.role === 'admin' ? 'beheerder' : 'lid'})` });
+  const who = el('p', { class: 'muted', text: `Ingelogd als ${user?.name} (${session.demo ? 'bezoeker, alleen kijken' : user?.role === 'admin' ? 'beheerder' : 'lid'})` });
   main.append(who);
   api.get('/api/auth/me').then(({ user: me }) => { if (me?.household) who.textContent += ` · ${me.household}`; }).catch(() => {});
 

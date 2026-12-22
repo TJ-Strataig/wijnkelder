@@ -1070,3 +1070,9 @@ body.design-gallery .scan-answer { padding: 0.8rem 1rem; border-left: 0; border-
 @media (hover: none) {
   body.design-gallery .ov-sort { min-height: 44px; }
 }
+
+/* Demo (js/views/demo.js): strook bovenaan en het pincodescherm */
+.demo-banner { display: flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 0.3rem 0.9rem; padding: 0.35rem 1rem; background: var(--gold-soft); color: var(--ink); font-size: 0.85rem; line-height: 1.35; }
+.demo-banner button { flex: 0 0 auto; min-height: 32px; padding: 0.2rem 0.8rem; border: 1px solid currentColor; border-radius: 999px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.pin-input { max-width: 13rem; margin: 0 auto; font-size: 1.8rem !important; letter-spacing: 0.5em; text-indent: 0.5em; text-align: center; font-variant-numeric: tabular-nums; }
+.app:has(> .demo-banner) { grid-template-rows: auto auto 1fr auto; }

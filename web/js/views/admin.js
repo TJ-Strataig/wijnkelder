@@ -1,6 +1,7 @@
 // Beheer (alleen admin): huishoudleden uitnodigen, rollen, uitschakelen; eigen wijnkelders (alleen hoofdbeheerder).
 import { el, clear, field, input, select, modal, confirmDialog, toast, fmtDate, fmtDateTime } from '../util.js';
 import { api, session } from '../api.js';
+import { demoCard } from './demoAdmin.js';
 
 export async function render(main) {
   const intro = el('p', { class: 'muted' });
@@ -49,7 +50,7 @@ export async function render(main) {
         el('button', { class: 'btn ghost sm', type: 'button', text: 'Intrekken', onClick: async () => { await api.del(`/api/admin/invites/${inv.id}`); load(); } })));
     }
     root.append(iCard);
-    root.append(householdsCard(households || [], load));
+    root.append(householdsCard(households || [], load), demoCard());
   }
   await load();
 }
