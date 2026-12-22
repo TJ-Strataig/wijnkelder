@@ -54,6 +54,7 @@ export class Element {
     node.parent = parent;
     this.parent = null;
   }
+  get isConnected() { let node = this; while (node.parent) node = node.parent; return !!globalThis.document?.body && node === globalThis.document.body; }
   get textContent() { return this.children.map((n) => n instanceof Element ? n.textContent : String(n)).join(' '); }
   set textContent(value) { clear(this); this.children = [value]; }
   get childElementCount() { return this.children.filter((n) => n instanceof Element).length; }

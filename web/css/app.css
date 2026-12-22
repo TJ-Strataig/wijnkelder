@@ -873,8 +873,9 @@ body.design-gallery .stack > a.card.row { flex-wrap: nowrap; }
   body.design-gallery .label-img.no-photo { height: 300px; }
   body.design-gallery .wine-photos .label-img { height: 34svh; object-fit: cover; }
   body.design-gallery .detail-hero h1 { font-size: 1.9rem; }
-  /* Echt vast, net als het menu: een meeplakkende (sticky) balk trilt op de iPhone bij het scrollen. Loopt door achter het menu, dus er kan geen kier ontstaan. */
-  .open-bar { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding: 0.7rem max(0.8rem, env(safe-area-inset-right)) calc(65px + 0.7rem + env(safe-area-inset-bottom)) max(0.8rem, env(safe-area-inset-left)); transform: translateZ(0); -webkit-transform: translateZ(0); }
+  /* Op de telefoon staat de balk in het vaste menu zelf, zodat ze samen één laag zijn en niet los van elkaar kunnen bewegen. */
+  .open-bar.in-page { display: none; }
+  .open-bar.in-nav { position: static; margin: 0; border-top: 0; border-bottom: 1px solid var(--line); padding: 0.7rem max(0.8rem, env(safe-area-inset-right)) 0.7rem max(0.8rem, env(safe-area-inset-left)); }
   body.design-gallery .main:has(> .open-bar, > * > .open-bar) { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
 }
 @media (min-width: 900px) {
