@@ -24,7 +24,7 @@ async function personalView(main, { navigate }) {
   api.get('/api/auth/me').then(({ user: me }) => { if (me?.household) who.textContent += ` · ${me.household}`; }).catch(() => {});
 
   // Passkeys
-  const pk = el('div', { class: 'card' });
+  const pk = el('div', { class: 'card', id: 'passkeys-card' });
   main.append(pk);
   async function loadPasskeys() {
     clear(pk);
@@ -48,7 +48,7 @@ async function personalView(main, { navigate }) {
   loadPasskeys();
 
   // Gekoppelde apps (Wijnnotities)
-  const lk = el('div', { class: 'card' });
+  const lk = el('div', { class: 'card', id: 'links-card' });
   main.append(lk);
   async function loadLinks() {
     clear(lk);

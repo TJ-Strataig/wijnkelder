@@ -347,7 +347,8 @@ export async function render(main) {
     summary.textContent = `${list.length} wijnen · ${bottles} flessen`;
     summary.hidden = list.length === inCellar.length && bottles === totalBottles; // staat dan al in de kop
     if (!list.length) {
-      grid.append(el('div', { class: 'empty', style: { gridColumn: '1 / -1' } }, el('div', { class: 'big', text: '🍇' }), el('p', { text: wines.length ? 'Geen wijnen gevonden met deze filters.' : 'De kelder is nog leeg. Voeg je eerste wijn toe!' })));
+      grid.append(el('div', { class: 'empty', style: { gridColumn: '1 / -1' } }, el('div', { class: 'big', text: '🍇' }), el('p', { text: wines.length ? 'Geen wijnen gevonden met deze filters.' : 'De kelder is nog leeg. Voeg je eerste wijn toe!' }),
+        wines.length ? null : el('a', { class: 'btn secondary', href: '#/rondleiding', text: 'Bekijk de rondleiding' })));
       syncSelection(list);
       return;
     }
