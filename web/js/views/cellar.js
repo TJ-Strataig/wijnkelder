@@ -1,12 +1,11 @@
 // Overzicht van de kelder met zoeken, filters en sorteren. Met "Selecteren" kies je tegels om ze in één keer te
 // verwijderen of door de AI te laten controleren (dezelfde acties als in het Wijnoverzicht).
-import { el, clear, select, checkbox, typeLabel, TYPE_LABELS, TYPE_ICONS, stars, drinkStatus, uniqSorted, debounce, toast } from '../util.js';
+import { el, clear, select, checkbox, typeLabel, TYPE_LABELS, TYPE_ICONS, stars, drinkStatus, uniqSorted, debounce } from '../util.js';
 import { photoUrl } from '../api.js';
 import { loadWines, invalidateWines } from '../data.js';
 import { bulkActions, MAX_AI_BATCH } from '../bulkActions.js';
-import { drinkNowGroups, drinkReason } from '../drinkNow.js';
-import { bottleThumb } from '../thumb.js';
-import { openBottle } from './wine.js';
+import { drinkNowGroups } from '../drinkNow.js';
+import { drinkRow } from '../drinkRow.js';
 import { CONFIDENCE_FILTERS, CONFIDENCE_TITLE, confidencePct, confidenceClass, confidenceMatches, compareConfidence } from '../confidence.js';
 
 const FILTER_KEY = 'wijnkelder.filters';
@@ -176,27 +175,14 @@ function drinkNowSection(wines, reload) {
   const list = el('div', { class: 'now-list' });
   const draw = () => {
     clear(list);
-    for (const w of groups[at]) {
-      const href = `#/wijn/${w.id}`;
-      const name = w.name + (w.vintage ? ` ${w.vintage}` : '');
-      const open = el('button', { class: 'btn sm', type: 'button', text: 'Openen', 'aria-label': `${name} openen`, onClick: async () => {
-        open.disabled = true;
-        try { await openBottle(w.id, reload); } catch (e) { toast(e.message, 'error'); } finally { open.disabled = false; }
-      } });
-      list.append(el('div', { class: 'now-item' },
-        el('a', { href, 'aria-hidden': 'true', tabindex: '-1' }, bottleThumb(w)),
-        el('div', { class: 'now-text' },
-          el('a', { class: 'now-name', href, text: name }),
-          el('div', { class: 'small muted', text: [w.producer, typeLabel(w.type), `${w.bottles_in_cellar} ×`].filter(Boolean).join(' · ') }),
-          el('div', { class: 'small now-reason', text: drinkReason(w) })),
-        open));
-    }
+    for (const w of groups[at]) list.append(drinkRow(w, { open: reload }));
   };
   draw();
   return el('section', { class: 'drink-now', 'aria-label': 'Nu opdrinken' },
     el('div', { class: 'row between' }, el('h2', { text: 'Nu opdrinken' }),
       groups.length > 1 ? el('button', { class: 'btn ghost sm', type: 'button', text: 'Andere flessen', onClick: () => { at = (at + 1) % groups.length; draw(); } }) : null),
-    list);
+    list,
+    el('a', { class: 'small now-plan', href: '#/drinkplan', text: 'Bekijk het drinkplan →' }));
 }
 
 const wholeEuros = (v) => new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(v);

@@ -9,7 +9,7 @@ import { runAll, verdict, report } from '../evals/run.mjs';
 const realFetch = globalThis.fetch;
 test.afterEach(() => { globalThis.fetch = realFetch; });
 
-const example = (q) => (q.soort === 'spijs' ? [WINES.find((w) => w.producer === q.voorbeeld)]
+const example = (q) => (q.soort === 'etentje' ? q.voorbeeld.map((p) => WINES.find((w) => w.producer === p)) : q.soort === 'spijs' ? [WINES.find((w) => w.producer === q.voorbeeld)]
   : q.soort === 'chat' ? { proposals: [], changed: false, ...(typeof q.voorbeeld === 'string' ? { reply: q.voorbeeld } : q.voorbeeld) } : q.voorbeeld);
 
 test('elke vraag keurt het voorbeeldantwoord goed en een leeg of fout antwoord af', () => {
@@ -17,7 +17,7 @@ test('elke vraag keurt het voorbeeldantwoord goed en een leeg of fout antwoord a
   assert.ok(QUESTIONS.length >= 30, String(QUESTIONS.length));
   for (const q of QUESTIONS) {
     assert.equal(q.controle(example(q)), null, q.id);
-    const wrong = q.soort === 'spijs' ? [[], WINES.filter((w) => !q.eerste(w)).slice(0, 1)]
+    const wrong = q.soort === 'etentje' ? [[], example(q).map(() => null), example(q).reverse().map((w) => (w.type === 'wit' ? WINES[0] : w))] : q.soort === 'spijs' ? [[], WINES.filter((w) => !q.eerste(w)).slice(0, 1)]
       : q.soort === 'chat' ? [{ reply: 'Dat weet ik zeker.', proposals: [], changed: false }]
         : [{ drink_until: q.controle({ drink_until: 1990 }) ? 1990 : 2199, window_ai: { confidence: 'hoog' } }];
     for (const w of wrong) assert.ok(q.controle(w), `${q.id} moet dit afkeuren: ${JSON.stringify(w).slice(0, 80)}`);

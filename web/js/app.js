@@ -22,6 +22,7 @@ import * as locations from './views/locations.js';
 import * as connect from './views/connect.js';
 import * as overview from './views/overview.js';
 import * as news from './views/news.js';
+import * as plan from './views/plan.js';
 import * as scan from './views/scan.js';
 
 // Vijf onderdelen, op de telefoon en op een groot scherm hetzelfde; de rest staat onder Meer.
@@ -38,7 +39,7 @@ const MENU_GROUPS = [
     ['/voorraad', 'Voorraad & beheer'], ['/herkomst', 'Herkomst'], ['/wijnhuizen', 'Wijnhuizen'],
   ] },
   { path: '/sommelier', label: 'Sommelier', links: [
-    ['/sommelier', 'Chat'], ['/winkel', 'In de winkel'], ['/vanavond', 'Vanavond'], ['/verlanglijst', 'Verlanglijst'],
+    ['/sommelier', 'Chat'], ['/winkel', 'In de winkel'], ['/vanavond', 'Vanavond'], ['/drinkplan', 'Drinkplan'], ['/verlanglijst', 'Verlanglijst'],
   ] },
 ];
 
@@ -53,6 +54,7 @@ const ROUTES = [
   { pattern: /^\/toevoegen$/, view: add },
   { pattern: /^\/bulk$/, view: add },
   { pattern: /^\/vanavond$/, view: tonight },
+  { pattern: /^\/drinkplan$/, view: plan },
   { pattern: /^\/sommelier$/, view: chat },
   { pattern: /^\/inzichten$/, view: insights },
   { pattern: /^\/voorraad$/, view: manage },

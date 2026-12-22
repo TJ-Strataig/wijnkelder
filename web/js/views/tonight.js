@@ -3,6 +3,7 @@ import { el, clear, field, input, toast, typeLabel, TYPE_ICONS, wineTitle, money
 import { api } from '../api.js';
 import { loadWines } from '../data.js';
 import { DISHES, DISH_GROUPS } from '../pairings.js';
+import { dinnerView } from './dinner.js';
 import { bottleThumb } from '../thumb.js';
 import { renderDishMatches, renderPairingAdvice, renderByWine } from './pairing.js';
 
@@ -14,9 +15,9 @@ export async function render(main, { query = new URLSearchParams() } = {}) {
   const tabs = el('div', { class: 'tabs' });
   const body = el('div');
   main.append(tabs, body);
-  let mode = ['wijn', 'restaurant'].includes(query.get('tab')) ? query.get('tab') : 'home';
+  let mode = ['etentje', 'wijn', 'restaurant'].includes(query.get('tab')) ? query.get('tab') : 'home';
   const panels = new Map();
-  for (const [key, label] of [['home', 'Gerecht & avondadvies'], ['wijn', 'Wat eten we bij deze wijn?'], ['restaurant', 'Restaurant: wijnkaart lezen']]) {
+  for (const [key, label] of [['home', 'Gerecht & avondadvies'], ['etentje', 'Etentje'], ['wijn', 'Wat eten we bij deze wijn?'], ['restaurant', 'Restaurant: wijnkaart lezen']]) {
     const b = el('button', { type: 'button', class: key === mode ? 'active' : '', text: label });
     b.setAttribute('aria-pressed', String(key === mode));
     b.addEventListener('click', () => {
@@ -34,6 +35,7 @@ export async function render(main, { query = new URLSearchParams() } = {}) {
     panels.set(mode, panel);
     body.append(panel);
     if (mode === 'home') homeView(panel);
+    else if (mode === 'etentje') dinnerView(panel);
     else if (mode === 'restaurant') restaurantView(panel);
     else wineView(panel);
   }

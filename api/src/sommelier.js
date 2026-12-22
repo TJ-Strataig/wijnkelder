@@ -53,6 +53,42 @@ export async function tonight(req, env, { user }) {
   return json({ summary: str(result.summary, { max: 300 }), picks, day: DAYS[now.getDay()], season: season(now) });
 }
 
+// Een fles van 750 ml schenkt zes glazen van 125 ml: één glas per gast bij elke gang.
+export const GLASSES_PER_BOTTLE = 6;
+
+// POST /api/sommelier/dinner { guests, occasion?, courses: [{ name?, dish }] } — per gang een wijn uit de kelder.
+export async function dinner(req, env, { user }) {
+  const body = await readJson(req, 10_000);
+  const guests = num(body.guests, { min: 1, max: 50, int: true });
+  if (!guests) throw new HttpError(400, 'Vul in met hoeveel personen jullie zijn (1 tot en met 50).');
+  const occasion = str(body.occasion, { max: 200 });
+  const courses = (Array.isArray(body.courses) ? body.courses : []).slice(0, 7).map((c, i) => ({ name: str(c?.name, { max: 60 }) || `Gang ${i + 1}`, dish: str(c?.dish, { max: 200 }) })).filter((c) => c.dish);
+  if (!courses.length) throw new HttpError(400, 'Vul bij minstens één gang in wat jullie eten.');
+  if (courses.length > 6) throw new HttpError(400, 'Een etentje heeft hooguit zes gangen.');
+  await aiLimit(env, user);
+  const ctx = await cellarContext(env);
+  const bottles = Math.ceil(guests / GLASSES_PER_BOTTLE);
+  if (!ctx.wines.length) return json({ summary: 'De kelder is leeg.', guests, bottles, courses: courses.map((c) => ({ ...c, wine: null })) });
+  const result = await chatJson(env, [
+    { role: 'system', content: `Je bent de huissommelier van ${await householdNames(env)}. Stel het wijnmenu voor een etentje samen, uitsluitend met wijnen uit HUN kelder. ${PAIRING_RULES}Let ook op de opbouw over de gangen: licht vóór vol, droog vóór zoet, jong vóór rijp, tenzij een gerecht iets anders vraagt. Kies per gang een andere wijn. Per gang zijn ${bottles} fles(sen) nodig (één glas per persoon); kies liever een wijn waarvan er genoeg ligt. Kies liever wijnen die nu op z'n best zijn of snel gedronken moeten worden, en geen wijnen die te jong zijn als er een goed alternatief is. Past er bij een gang niets, geef dan wine_id null en zeg in reason welke stijl erbij zou passen; dwing geen slechte combinatie af. Laat de gelegenheid meewegen: open topflessen alleen als die ernaar is. Antwoord uitsluitend met JSON: {"summary": "1-2 zinnen over de opbouw", "courses": [{"course": 1, "wine_id": "id uit lijst of null", "reason": "max 2 zinnen, Nederlands", "serve": "korte serveertip"}]}. Gebruik alleen id's uit de lijst en geef elke gang precies één keer, in volgorde.` },
+    { role: 'user', content: `Aantal personen: ${guests}\nGelegenheid: ${occasion || 'niet opgegeven'}\nGangen:\n${courses.map((c, i) => `${i + 1}. ${c.name}: ${c.dish}`).join('\n')}\n\nSmaakprofiel (persoon|type|streek|gem. score|aantal): ${tasteText(ctx.tastes)}\n\nKelder (id|wijn|type|herkomst|druiven|body|zoetheid|tannine|zuren|status|prijs|score|voorraad):\n${ctx.lines.join('\n')}` },
+  ], { maxTokens: 2000, temperature: 0.4 });
+  // De voorraad bewaakt de server, niet de AI: elke wijn moet in de kelder liggen en flessen tellen over alle gangen mee.
+  const ids = new Map(ctx.wines.map((w) => [w.id, w]));
+  const left = new Map(ctx.wines.map((w) => [w.id, w.bottles]));
+  const answers = Array.isArray(result.courses) ? result.courses : [];
+  const menu = courses.map((c, i) => {
+    const a = answers.find((x) => Number(x?.course) === i + 1) || {};
+    const wine = ids.get(a.wine_id);
+    const available = wine ? left.get(wine.id) : 0;
+    if (!available) return { ...c, wine: null, reason: a.wine_id ? 'De sommelier noemde een wijn die hiervoor niet op voorraad is. Vraag opnieuw advies.' : str(a.reason, { max: 400 }) };
+    const planned = Math.min(bottles, available);
+    left.set(wine.id, available - planned);
+    return { ...c, wine, bottles: planned, short: bottles - planned, reason: str(a.reason, { max: 400 }), serve: str(a.serve, { max: 200 }) };
+  });
+  return json({ summary: str(result.summary, { max: 500 }), guests, bottles, courses: menu });
+}
+
 // POST /api/sommelier/restaurant { image: dataURL, dish?, budget? } — leest een wijnkaart en adviseert.
 export async function restaurant(req, env, { user }) {
   await aiLimit(env, user);
@@ -198,7 +234,7 @@ export async function runScheduledNotifications(env, now = new Date()) {
     if (entering.length || leaving.length) {
       const fmt = (w) => `${w.producer ? w.producer + ' ' : ''}${w.name}${w.vintage ? ' ' + w.vintage : ''} (${w.n}×)`;
       const body = [entering.length ? `Dit jaar aan de beurt: ${entering.map(fmt).join(', ')}.` : null, leaving.length ? `Snel drinken: ${leaving.map(fmt).join(', ')}.` : null].filter(Boolean).join(' ');
-      await broadcast(env, { title: '⏳ Drinkvensters deze week', body, link: '#/kelder' }, { kind: 'drink_window', onlyUsersWith: new Set(dueWindow.map((p) => p.user_id)) });
+      await broadcast(env, { title: '⏳ Drinkvensters deze week', body, link: '#/drinkplan' }, { kind: 'drink_window', onlyUsersWith: new Set(dueWindow.map((p) => p.user_id)) });
       await setSetting(env, 'drink_window_notified', { year, entering: [...told.entering, ...entering.map((w) => w.id)], leaving: [...told.leaving, ...leaving.map((w) => w.id)] }, null);
       results.window = entering.length + leaving.length;
     }

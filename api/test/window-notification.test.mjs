@@ -21,7 +21,7 @@ test('drinkmelding: elke week andere wijnen, stil als alles genoemd is, en volge
   assert.equal(more.length, 0);
   assert.match(first.body, /aan de beurt: Nieuw 2018/);
   assert.match(first.body, /Snel drinken: Vijf 2018/, 'het venster dat het eerst sluit staat voorop');
-  assert.equal(first.link, '#/kelder');
+  assert.equal(first.link, '#/drinkplan');
   const [second] = await monday('2026-09-21T07:00:00Z');
   const names = (b) => ['Een', 'Twee', 'Drie', 'Vier', 'Vijf', 'Nieuw'].filter((n) => b.includes(`${n} `));
   assert.equal(names(second.body).filter((n) => names(first.body).includes(n)).length, 0, 'geen herhaling');
