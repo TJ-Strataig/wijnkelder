@@ -4,6 +4,7 @@ import { HttpError, json, readJson, str, num, strArray, oneOf, rateLimit, WINE_T
 import { householdOf, gdb } from './tenant.js';
 import { isOwner } from './auth.js';
 import { drinkStatus, DRINK_STATUS_LABELS } from './drinkStatus.js';
+import { WINDOW_FIELDS, windowAi, hasWindowMeta } from './drinkWindow.js';
 
 const WINE_SCHEMA_HINT = `{
   "name": "naam van de wijn zoals op het etiket (zonder producent als die apart staat)",
@@ -25,6 +26,7 @@ const WINE_SCHEMA_HINT = `{
   "drink_until": 2035,
   "peak_from": 2027,
   "peak_until": 2032,
+  "window_confidence": "laag | middel | hoog",
   "development": "korte uitleg hoe deze wijn zich naar verwachting ontwikkelt (jong: ..., op hoogtepunt: ..., ouder: ...)",
   "serving_temp": "16-18 °C",
   "decant_minutes": 60,
@@ -414,9 +416,10 @@ export const windowRules = (year) =>
   'Bepaal ze uit de wijn zelf: jaargang plus het aantal jaren dat een wijn van deze druif, herkomst, stijl en kwaliteit gewoonlijk goed blijft. ' +
   `Het is nu ${year}, maar dat jaar speelt daarbij geen rol: rek het einde niet op tot ${year} of later omdat de fles nog in de kelder ligt. ` +
   'Een venster dat al voorbij is, geef je gewoon zo terug. Is de jaargang onbekend, gebruik dan null voor alle vier. ' +
-  'Volgorde: drink_from <= peak_from <= peak_until <= drink_until. ';
+  'Volgorde: drink_from <= peak_from <= peak_until <= drink_until. ' +
+  '"window_confidence" zegt hoe zeker je van dit drinkvenster bent: "hoog" alleen als je deze wijn en deze jaargang echt kent, ' +
+  '"middel" als je het afleidt uit vergelijkbare wijnen, "laag" als je vooral op type en streek afgaat. ';
 
-const WINDOW_FIELDS = ['drink_from', 'peak_from', 'peak_until', 'drink_until'];
 const windowOrdered = (values) => values.filter((v) => v !== null && v !== undefined).every((v, i, all) => !i || all[i - 1] <= v);
 
 // Onmogelijke AI-vensters niet overnemen: een omgekeerd venster vervalt helemaal, een hoogtepunt buiten het venster alleen zelf.
@@ -458,7 +461,8 @@ export function sanitizeRecognition(r) {
     estimated_price_max: safeNum(r.estimated_price_max_eur, 0, 1e6),
     confidence: safeNum(r.confidence, 0, 1),
   };
-  return cleanWindow(out);
+  const clean = cleanWindow(out);
+  return { ...clean, window_ai: windowAi(clean, r.window_confidence) };
 }
 
 function guessType(r) {
@@ -787,11 +791,19 @@ export async function reviewWine(req, env, { user }) {
   if (!windowOrdered(WINDOW_FIELDS.map((f) => merged[f]))) for (const f of WINDOW_FIELDS) delete proposal[f];
   const changes = REVIEW_FIELDS.filter((f) => Object.hasOwn(proposal, f) && !sameValue(current[f], proposal[f]))
     .map((field) => ({ field, from: current[field], to: proposal[field] }));
+  // Bevestigd venster: de app vinkt een afwijkend voorstel niet vooraf aan. Komt de AI op hetzelfde venster uit, dan
+  // bewaren we alleen haar zekerheid; de bron blijft wat die was.
+  const ai = windowAi(merged, result?.window_confidence);
+  const windowChanged = changes.some((c) => WINDOW_FIELDS.includes(c.field));
+  const aiGaveWindow = WINDOW_FIELDS.some((f) => Object.hasOwn(proposal, f));
+  if (aiGaveWindow && !windowChanged && ai?.confidence && !['manual', 'producer'].includes(w.window_source) && await hasWindowMeta(env)) {
+    await env.DB.prepare('UPDATE wines SET window_confidence = ? WHERE id = ?').bind(ai.confidence, w.id).run();
+  }
   const note = typeof result?.review_note === 'string' ? result.review_note.trim().slice(0, 1000) || null : null;
   // De zekerheid is een oordeel over de identiteit van de wijn, geen wijngegeven: die wordt altijd bijgewerkt (ook als je
   // het voorstel niet overneemt), zodat de kelder het meest recente AI-oordeel toont. "Gewijzigd" blijft ongemoeid.
   const confidence = safeNum(result?.confidence, 0, 1);
   if (confidence !== null && await hasAiConfidence(env)) await env.DB.prepare('UPDATE wines SET ai_confidence = ? WHERE id = ?').bind(confidence, w.id).run();
   await logActivity(env, user.id, 'ai.review', 'wine', w.id, { name: w.name, model: cfg.model, effort, photos: photos.length, changes: changes.map((c) => c.field) });
-  return json({ wine_id: w.id, model: cfg.model, effort, photos: photos.length, confidence, note, changes });
+  return json({ wine_id: w.id, model: cfg.model, effort, photos: photos.length, confidence, note, changes, window_confidence: ai?.confidence ?? null, window_confirmed: !!w.window_confirmed_at });
 }

@@ -115,6 +115,11 @@ CREATE TABLE IF NOT EXISTS wines (
   favorite           INTEGER NOT NULL DEFAULT 0,
   needs_check        INTEGER NOT NULL DEFAULT 0, -- 1 = snel toegevoegd, nog te controleren (migratie 0012)
   ai_confidence      REAL,                       -- 0-1: hoe zeker de AI is van de identiteit (migratie 0013)
+  window_source      TEXT,                   -- bron van het drinkvenster: ai | manual | producer; NULL = onbekend (migratie 0017)
+  window_confidence  TEXT,                   -- laag | middel | hoog: oordeel van de AI over het drinkvenster
+  window_at          TEXT,                   -- sinds wanneer dit drinkvenster geldt
+  window_confirmed_at TEXT,                  -- bevestigd met "Klopt" of zelf ingevuld
+  window_confirmed_by TEXT,                  -- users.id
   notes              TEXT,
   barcode            TEXT,                   -- EAN/UPC
   latitude           REAL,                   -- herkomst (kaart)

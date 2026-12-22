@@ -133,7 +133,7 @@ export function bulkActions({ selected, getWines, onDeleted, onUpdated, redraw }
       if (!chosen.length) { job.status = 'overgeslagen'; drawJob(job); update(); return true; }
       job.status = 'opslaan'; drawJob(job);
       try {
-        const r = await applyChanges(job.wine.id, chosen);
+        const r = await applyChanges(job.wine.id, chosen, job.result);
         onUpdated(r.wine);
         job.saved = chosen.length; job.status = 'opgeslagen';
         return true;
@@ -155,7 +155,7 @@ export function bulkActions({ selected, getWines, onDeleted, onUpdated, redraw }
       const badge = { wachten: ['', 'Wachten'], bezig: ['warn', 'AI controleert…'], klaar: ['gold', `${job.result?.changes.length} wijziging${job.result?.changes.length === 1 ? '' : 'en'}`], geen: ['ok', 'Geen wijzigingen'], opslaan: ['warn', 'Opslaan…'], opgeslagen: ['ok', `✓ Opgeslagen (${job.saved} veld${job.saved === 1 ? '' : 'en'})`], overgeslagen: ['', 'Overgeslagen'], fout: ['bad', 'Mislukt'] }[job.status];
       n.append(el('div', { class: 'row between' }, el('a', { href: `#/wijn/${job.wine.id}`, text: wineTitle(job.wine) }), el('span', { class: `badge ${badge[0]}`, text: badge[1] })));
       if (job.status === 'klaar') {
-        job.picker = changesList(job.result.changes);
+        job.picker = changesList(job.result.changes, { windowConfirmed: job.result.window_confirmed });
         n.append(reviewSummary(job.result), job.picker.node, el('div', { class: 'row', style: { marginTop: '0.5rem' } },
           el('button', { class: 'btn gold sm', type: 'button', text: 'Opslaan', onClick: () => saveJob(job) }),
           el('button', { class: 'btn ghost sm', type: 'button', text: 'Overslaan', onClick: () => { job.status = 'overgeslagen'; drawJob(job); update(); } })));

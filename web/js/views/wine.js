@@ -8,6 +8,7 @@ import { WIJNNOTITIES_URL } from '../../config.js';
 import { reviewDialog } from '../aiReview.js';
 import { zoomable } from '../lightbox.js';
 import { isGallery } from '../design.js';
+import { windowSourceText, windowYears } from '../drinkWindow.js';
 
 // Proefnotities maak je in Wijnnotities; deze link opent daar de wijn uit de kelder.
 export function wijnnotitiesUrl(wineId) {
@@ -112,7 +113,8 @@ export async function render(main, { params, navigate }) {
       info.append(el('div', {},
         el('div', { class: 'small muted', text: `Drinkvenster ${w.drink_from || '?'} – ${w.drink_until || '?'}${w.peak_from ? ` · hoogtepunt ${w.peak_from} – ${w.peak_until || '?'}` : ''}` }),
         tl,
-        el('div', { class: 'row small muted' }, el('span', { text: `${from}` }), el('span', { class: 'grow' }), el('span', { text: `${from + n - 1}` }))));
+        el('div', { class: 'row small muted' }, el('span', { text: `${from}` }), el('span', { class: 'grow' }), el('span', { text: `${from + n - 1}` })),
+        windowSource(w)));
     }
 
     hero.append(img, info);
@@ -247,6 +249,21 @@ export async function render(main, { params, navigate }) {
       const wrap = document.getElementById('bottomnav-wrap');
       if (wrap && root.isConnected) wrap.prepend(navBar = openBar('in-nav'));
     }
+  }
+
+  // Bron en zekerheid van het venster, met de knop "Klopt". Zonder databasemigratie 0017 is er niets te tonen.
+  function windowSource(w) {
+    const text = windowSourceText(w);
+    if (!text) return null;
+    const confirmed = !!w.window_confirmed_at;
+    const btn = el('button', { class: `btn ${confirmed ? 'ghost' : 'secondary'} sm`, type: 'button', text: confirmed ? 'Bevestiging intrekken' : '✓ Klopt',
+      title: confirmed ? 'De AI-check mag het venster daarna weer vooraf aanvinken' : 'Bevestig dit drinkvenster; de AI vervangt het dan niet zonder jouw keuze',
+      onClick: async () => {
+        btn.disabled = true;
+        try { await api.post(`/api/wines/${w.id}/window`, { confirmed: !confirmed, years: windowYears(w) }); toast(confirmed ? 'Bevestiging ingetrokken' : 'Drinkvenster bevestigd', 'ok'); await reload(); }
+        catch (e) { toast(e.message, 'error'); btn.disabled = false; }
+      } });
+    return el('div', { class: 'row between', style: { marginTop: '0.4rem' } }, el('span', { class: 'small', text }), btn);
   }
 
   draw();

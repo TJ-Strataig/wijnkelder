@@ -9,6 +9,7 @@
 //    POST /api/wines/:id/photos.
 import { HttpError, json, readJson, strArray, WINE_TYPES, aiLimit, logActivity, nowIso, isValidPhotoKey, getOwnPhoto } from './util.js';
 import { chatJson, cleanWindow, windowRules } from './ai.js';
+import { windowAi } from './drinkWindow.js';
 
 export const MAX_IMPORT_ROWS = 25; // rijen per AI-actie
 const MAX_CELLS = 40;
@@ -34,6 +35,7 @@ const ROW_SCHEMA = `{
     "aging_wine": true,
     "drink_from": 2024,
     "drink_until": 2032,
+    "window_confidence": "laag | middel | hoog",
     "quantity": 6,
     "price": 18.5,
     "purchase_date": "2024-03-01",
@@ -101,7 +103,7 @@ export function sanitizeImportRow(r, cells) {
   const date = typeof r.purchase_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.purchase_date) && !Number.isNaN(Date.parse(r.purchase_date)) ? r.purchase_date : null;
   const name = txt(r.name, 200);
   const skip = r.skip === true || !name;
-  return cleanWindow({
+  const row = cleanWindow({
     skip,
     skip_reason: skip ? (r.skip === true ? txt(r.skip_reason, 200) || 'Geen wijn' : 'Geen wijnnaam gevonden') : null,
     name,
@@ -125,6 +127,7 @@ export function sanitizeImportRow(r, cells) {
     notes: txt(r.notes, 1000),
     confidence: safeNum(r.confidence, 0, 1),
   });
+  return { ...row, window_ai: windowAi(row, r.window_confidence) };
 }
 
 // POST /api/import/recognize { columns: [...], rows: [{ row, cells: [...] }] } → { rows: [...] }

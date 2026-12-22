@@ -21,6 +21,7 @@ import { WINE_LIST_SQL, updateWine, removeBottle, restoreBottle, createWinesBulk
 import { nameKey } from './origin.js';
 import { drinkStatus, currentYear, DRINK_STATUSES } from './drinkStatus.js';
 import { searchCellar, parse, plain, SORTS } from './cellarSearch.js';
+import { WINDOW_FIELDS, windowAi } from './drinkWindow.js';
 
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_VERSION = '2025-06-18';
@@ -131,6 +132,11 @@ const EDIT_FIELDS = {
   hoogtepunt_van: 'peak_from', hoogtepunt_tot: 'peak_until', ontwikkeling: 'development', serveertemperatuur: 'serving_temp',
   decanteren_minuten: 'decant_minutes', past_bij: 'food_pairings', beschrijving: 'description', eigen_notities: 'notes', favoriet: 'favorite',
 };
+// Bron van het drinkvenster: toolwaarde → wat createWine/updateWine verwachten.
+const WINDOW_SOURCES = ['ai', 'zelf', 'wijnhuis'];
+const WINDOW_SOURCE_NAMES = { ai: 'ai', manual: 'zelf', producer: 'wijnhuis' };
+const windowSourceField = { type: 'string', enum: WINDOW_SOURCES, description: 'Waar het drinkvenster vandaan komt: ai = jouw eigen inschatting (standaard), zelf = de gebruiker noemde deze jaren of ze staan in zijn lijst, wijnhuis = opgave van het wijnhuis.' };
+const windowInput = (w, source = 'ai') => ({ window_ai: source === 'ai' ? windowAi(w) : null, ...(source === 'wijnhuis' ? { window_from_producer: true } : {}) });
 const CHANGE = { readOnlyHint: false, openWorldHint: false };
 const yearField = (description) => ({ type: 'integer', minimum: 1800, maximum: 2200, nullable: true, description });
 
@@ -181,6 +187,8 @@ const WRITE_TOOLS = [
         drinken_tot: yearField('Drinkvenster: tot en met jaar.'),
         hoogtepunt_van: yearField('Hoogtepunt: vanaf jaar.'),
         hoogtepunt_tot: yearField('Hoogtepunt: tot en met jaar.'),
+        venster_bron: windowSourceField,
+        bevestigd_venster_vervangen: { type: 'boolean', description: 'Alleen true als de gebruiker er uitdrukkelijk mee instemt dat een bevestigd drinkvenster verandert.' },
         ontwikkeling: { type: 'string', maxLength: 2000, nullable: true },
         serveertemperatuur: { type: 'string', maxLength: 40, nullable: true, description: 'Bijv. "16-18 °C".' },
         decanteren_minuten: { type: 'integer', minimum: 0, maximum: 600, nullable: true },
@@ -221,6 +229,7 @@ const WRITE_TOOLS = [
               bewaarwijn: { type: 'boolean' },
               drinken_van: yearField('Drinkvenster: vanaf jaar.'),
               drinken_tot: yearField('Drinkvenster: tot en met jaar.'),
+              venster_bron: windowSourceField,
               aantal: { type: 'integer', minimum: 0, maximum: 500, description: 'Aantal flessen; standaard 1. 0 = wijn zonder flessen.' },
               prijs: { type: 'number', minimum: 0, maximum: 1000000, nullable: true, description: 'Prijs per fles in euro.' },
               aankoopdatum: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', nullable: true, description: 'JJJJ-MM-DD.' },
@@ -420,7 +429,11 @@ async function wineDetails(env, a) {
   return {
     ...summary(w),
     alcohol: w.alcohol, inhoud_ml: w.volume_ml, zoetheid: w.sweetness, body: w.body, tannine: w.tannin, zuurgraad: w.acidity,
-    bewaarwijn: !!w.aging_wine, hoogtepunt: { van: w.peak_from, tot: w.peak_until }, ontwikkeling: w.development,
+    bewaarwijn: !!w.aging_wine, hoogtepunt: { van: w.peak_from, tot: w.peak_until },
+    drinkvenster_bron: {
+      bron: WINDOW_SOURCE_NAMES[w.window_source] || 'onbekend', zekerheid: w.window_confidence ?? null, sinds: w.window_at ?? null, bevestigd: !!w.window_confirmed_at,
+    },
+    ontwikkeling: w.development,
     serveertemperatuur: w.serving_temp, decanteren_minuten: w.decant_minutes, past_bij: parse(w.food_pairings, []),
     beschrijving: w.description, smaakprofiel: parse(w.tasting_profile, null), eigen_notities: w.notes,
     prijsindicatie: w.estimated_price ? { per_fles: w.estimated_price, min: w.estimated_price_min, max: w.estimated_price_max } : null,
@@ -564,7 +577,7 @@ const KEEP_FIELDS = ['name', 'producer', 'country', 'region', 'appellation', 'ty
   'estimated_price_max', 'estimated_price_source'];
 
 async function writeEditWine(env, a, user) {
-  const { wijn_id: id, ...changes } = a;
+  const { wijn_id: id, venster_bron: source, bevestigd_venster_vervangen: overwrite, ...changes } = a;
   if (!Object.keys(changes).length) throw new ArgError('Geef minstens één veld om te wijzigen.');
   for (const k of ['naam', 'type']) if (Object.hasOwn(changes, k) && changes[k] === null) throw new ArgError(`${k} kan niet leeg zijn.`);
   const row = await env.DB.prepare('SELECT * FROM wines WHERE id = ?').bind(id).first();
@@ -575,6 +588,11 @@ async function writeEditWine(env, a, user) {
   for (const [from, until, label] of [['drink_from', 'drink_until', 'drinkvenster'], ['peak_from', 'peak_until', 'hoogtepunt']]) {
     if (body[from] && body[until] && body[from] > body[until]) throw new ArgError(`Het ${label} begint na het einde.`);
   }
+  const windowChanged = WINDOW_FIELDS.some((f) => (body[f] ?? null) !== (row[f] ?? null));
+  if (windowChanged && row.window_confirmed_at && overwrite !== true) {
+    throw new ArgError('Dit drinkvenster is bevestigd door de gebruiker. Vraag eerst of het mag veranderen en geef dan bevestigd_venster_vervangen = true mee.');
+  }
+  if (windowChanged) Object.assign(body, windowInput(body, source), { window_overwrite: true });
   await updateWine(jsonRequest(body), env, { user, params: { id }, via: VIA });
   const w = await env.DB.prepare(`${WINE_LIST_SQL} WHERE w.id = ?`).bind(id).first();
   return { ok: true, gewijzigd: Object.keys(changes), wijn: summary(w) };
@@ -589,6 +607,7 @@ async function writeAddWines(env, a, user) {
     name: w.naam, producer: w.producent ?? null, vintage: w.jaargang ?? null, type: w.type || 'rood', country: w.land ?? null,
     region: w.streek ?? null, appellation: w.appellatie ?? null, grapes: w.druiven || [], alcohol: w.alcohol ?? null,
     volume_ml: w.inhoud_ml ?? 750, aging_wine: w.bewaarwijn === true, drink_from: w.drinken_van ?? null, drink_until: w.drinken_tot ?? null,
+    ...windowInput({ drink_from: w.drinken_van, drink_until: w.drinken_tot }, w.venster_bron),
     notes: w.notities ?? null, ai_confidence: w.zekerheid ?? null, quantity: w.aantal ?? 1, needs_check: true,
     bottle: {
       price: w.prijs ?? null, size_ml: w.inhoud_ml ?? 750, currency: 'EUR', purchase_date: w.aankoopdatum ?? null, purchase_place: w.winkel ?? null,

@@ -35,7 +35,7 @@ const SCHEMA = `{
     "appellation": "appellatie/classificatie", "type": "rood | wit | rose | mousserend | port | dessert | versterkt | oranje | overig",
     "vintage": 2021, "grapes": ["druiven"], "alcohol": 13.5, "volume_ml": 750,
     "sweetness": "droog | halfdroog | halfzoet | zoet", "body": "licht | medium | vol", "tannin": "laag | medium | hoog | n.v.t.", "acidity": "laag | medium | hoog",
-    "drink_from": 2024, "drink_until": 2030, "peak_from": 2025, "peak_until": 2028,
+    "drink_from": 2024, "drink_until": 2030, "peak_from": 2025, "peak_until": 2028, "window_confidence": "laag | middel | hoog",
     "serving_temp": "16-18 °C", "decant_minutes": 0, "food_pairings": ["gerechten"],
     "description": "2-3 zinnen stijl en karakter",
     "estimated_price_eur": 12.5, "estimated_price_min_eur": 10, "estimated_price_max_eur": 15,

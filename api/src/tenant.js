@@ -11,9 +11,10 @@
 import { TENANT_SCHEMA } from './tenantSchema.js';
 
 // Verhoog bij een schemawijziging en voeg de ALTER-opdrachten toe aan TENANT_MIGRATIONS (per versie).
-export const TENANT_SCHEMA_VERSION = 1;
+export const TENANT_SCHEMA_VERSION = 2;
 export const TENANT_MIGRATIONS = {
-  // 2: ['ALTER TABLE wines ADD COLUMN …'],
+  // Bron en zekerheid van het drinkvenster (zelfde kolommen als D1-migratie 0017).
+  2: ['window_source', 'window_confidence', 'window_at', 'window_confirmed_at', 'window_confirmed_by'].map((c) => `ALTER TABLE wines ADD COLUMN ${c} TEXT`),
 };
 
 const HOUSEHOLD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

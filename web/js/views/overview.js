@@ -6,6 +6,7 @@ import { photoUrl } from '../api.js';
 import { loadWines } from '../data.js';
 import { CONFIDENCE_FILTERS, CONFIDENCE_TITLE, confidencePct, confidenceClass, confidenceMatches, compareConfidence } from '../confidence.js';
 import { saveWineFields } from '../aiReview.js';
+import { windowSourceShort } from '../drinkWindow.js';
 import { bulkActions } from '../bulkActions.js';
 
 
@@ -130,7 +131,7 @@ export async function render(main) {
       el('td', { text: typeLabel(w.type) }),
       el('td', { text: [w.region, w.country].filter(Boolean).join(', ') || '—' }),
       el('td', { class: 'ov-grapes', text: (w.grapes || []).join(', ') || '—' }),
-      el('td', { text: drinkWindow(w) }),
+      el('td', {}, drinkWindow(w), windowSourceShort(w) ? el('div', { class: 'small muted', text: windowSourceShort(w) }) : null),
       el('td', { class: 'num', text: String(w.bottles_in_cellar ?? 0) }),
       el('td', { class: 'muted small', text: fmtDate(w.created_at) }),
       el('td', { class: 'muted small', text: fmtDate(w.updated_at) }),
