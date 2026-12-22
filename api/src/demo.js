@@ -210,6 +210,7 @@ const ANSWERS = {
   'GET /api/auth/me': () => json({ user: visitor() }),
   'GET /api/auth/passkeys': () => json({ passkeys: [] }),
   'GET /api/links': () => json({ links: [] }),
+  'GET /api/links/notes-request': () => json({ status: 'none' }), // toont het aanvraagblok; aanvragen zelf wordt geweigerd
   'GET /api/wines/:id/share': () => json({ share: null, tasting_count: 0 }),
   'GET /api/notifications/prefs': () => json({ prefs: { weekly_day: 5, weekly_hour: 17, drink_window: 1, low_stock: 1 }, subscriptions: [], vapid_public_key: null, push_available: false }),
   'POST /api/notifications/read': () => json({ ok: true }), // de bel openen is kijken; er wordt niets opgeslagen
