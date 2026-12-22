@@ -23,7 +23,7 @@ test('service worker isolates caches, retains good responses, and only uses HTML
     },
   };
   let network = async () => new Response('good');
-  runInNewContext(code, { URL, Response, console, caches, fetch: (...args) => network(...args), self: {
+  runInNewContext(code, { URL, Response, console, Request: function (url) { this.url = new URL(url, scope).href; }, caches, fetch: (...args) => network(...args), self: {
     location: new URL(scope), registration: { scope },
     clients: { claim: async () => {} }, skipWaiting: async () => {},
     addEventListener: (name, listener) => { listeners[name] = listener; },

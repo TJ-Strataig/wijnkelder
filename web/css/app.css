@@ -829,7 +829,11 @@ body.design-gallery .cellar-list .count-badge { font-size: 0.8rem; top: 0.3rem; 
 .now-name { font-family: var(--font-serif); font-size: 1.08rem; font-weight: 600; line-height: 1.25; color: inherit; text-decoration: none; }
 .now-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .now-reason { margin-top: 0.15rem; color: var(--warn); }
-.now-plan { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
+.cellar-plans { margin: 0 0 1.2rem; }
+.cellar-plans .btn { flex: 1 1 0; justify-content: center; text-align: center; }
+@media (min-width: 900px) { .cellar-plans .btn { flex: none; } }
+.update-bar { position: fixed; z-index: 55; left: 50%; transform: translateX(-50%); bottom: calc(76px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 0.8rem; width: max-content; max-width: calc(100% - 1.6rem); padding: 0.5rem 0.6rem 0.5rem 1rem; border-radius: 14px; background: var(--card); color: var(--ink); border: 1px solid var(--gold); box-shadow: var(--shadow); }
+@media (min-width: 900px) { .update-bar { bottom: 1.5rem; } }
 .plan-pace { margin: 0.9rem 0; align-items: center; }
 .course-row { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) auto; gap: 0.6rem; margin-top: 0.6rem; }
 @media (max-width: 600px) {
@@ -1027,6 +1031,8 @@ body.design-gallery .scan-hist { padding: 0.7rem 0; border: 0; border-top: 1px s
   body.design-gallery .main > :is(.row, .news-head):has(> h1, > div > h1):not(.cellar-head),
   body.design-gallery .main > h1 + .tabs { padding-bottom: 1.4rem; border-bottom-left-radius: 18px; border-bottom-right-radius: 18px; }
 }
+body.design-gallery .ico-drinkplan { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='5' width='16' height='15' rx='2'/%3E%3Cpath d='M4 10h16M8 3v4M16 3v4M8.5 15l2.5 2.5 4.5-4.5'/%3E%3C/svg%3E"); }
+body.design-gallery .ico-etentje { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.5 1-4 4-4 8h4'/%3E%3C/svg%3E"); }
 body.design-gallery .ico-overzicht { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v14H4zM4 10h16M10 10v9'/%3E%3C/svg%3E"); }
 body.design-gallery .ico-nieuws { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h14v16H5zM8 8h8M8 12h8M8 16h5'/%3E%3C/svg%3E"); }
 body.design-gallery .ico-sommelier { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H11l-5 4v-4H4z'/%3E%3C/svg%3E"); }

@@ -88,9 +88,9 @@ test('late navigation renders are detached, disposed and cannot redirect the cur
   await listeners.hashchange();
   const moreLinks = mainLinks('main');
   for (const path of ['/toevoegen', '/herkomst', '/wijnhuizen', '/vanavond', '/verlanglijst']) {
-    assert.ok(!moreLinks.some((link) => link.startsWith(`#${path}`)));
+    assert.ok(!moreLinks.includes(`#${path}`));
   }
-  assert.ok(moreLinks.includes('#/voorraad'));
+  for (const link of ['#/voorraad', '#/drinkplan', '#/vanavond?tab=etentje']) assert.ok(moreLinks.includes(link), link);
   assert.ok(mainLinks('sidenav').includes('#/meer'));
   assert.equal(mainLinks('sidenav').at(-1), '#/meer', 'Meer staat als laatste rechts in het desktopmenu');
 });
