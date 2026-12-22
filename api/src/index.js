@@ -39,6 +39,7 @@ route('POST', '/api/auth/login/verify', auth.loginVerify, { auth: false });
 route('GET',  '/api/photos/:key+', wines.getPhoto, { auth: false }); // beveiligd met ondertekende, verlopende link
 route('GET',  '/api/news/image', news.newsImage, { auth: false }); // idem: alleen foto's uit de nieuwsfeeds, ondertekend
 route('POST', '/api/links/token', links.token, { auth: false }); // server-naar-server: eenmalige code + PKCE
+route('POST', '/api/links/notes-request/claim', links.claimNotesRequest, { auth: false }); // idem: eenmalige aanvraagcode
 
 // --- openbare deelpagina van één wijn; het token in de link is de toegang (zie share.js) ---
 route('GET',  '/s/:token', share.sharePage, { auth: false });
@@ -57,6 +58,7 @@ route('POST', '/api/link/tastings/sync', tastingSync.linkSyncTastings, { auth: '
 route('POST', '/api/link/revoke', links.linkRevokeSelf, { auth: 'link' });
 route('POST', '/api/link/admin/invites', links.linkCreateInvite, { auth: 'link' }); // alleen hoofdbeheerder (in de handler)
 route('GET',  '/api/link/admin/invites', links.linkInviteStatus, { auth: 'link' });
+route('POST', '/api/link/admin/notes-requests', links.linkDecideNotesRequest, { auth: 'link' }); // alleen hoofdbeheerder
 
 // --- ingelogd ---
 route('GET',    '/api/auth/me', auth.me);
@@ -64,6 +66,8 @@ route('POST',   '/api/auth/logout', auth.logout);
 route('POST',   '/api/auth/logout-everywhere', auth.logoutEverywhere);
 route('GET',    '/api/links', links.listLinks);
 route('POST',   '/api/links/authorize', links.authorize);
+route('GET',    '/api/links/notes-request', links.notesRequestStatus);
+route('POST',   '/api/links/notes-request', links.createNotesRequest);
 route('POST',   '/api/links/claude', links.createClaudeLink);
 route('POST',   '/api/links/:id/claude-write', links.setClaudeWrite);
 route('DELETE', '/api/links/:id', links.revokeLink);

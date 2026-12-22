@@ -5,6 +5,7 @@ import { addPasskey, logout, deviceLabel } from '../auth.js';
 import { renderTabs } from '../tabs.js';
 import { render as renderAdmin } from './admin.js';
 import { fillEffortSelect, EFFORT_HINT, effortName, resetAiSettings } from '../aiReview.js';
+import { WIJNNOTITIES_URL } from '../../config.js';
 
 export async function render(main, context) {
   if (context.query.get('tab') === 'admin' && session.user?.role !== 'admin') {
@@ -54,6 +55,7 @@ async function personalView(main, { navigate }) {
     clear(lk);
     lk.append(el('h2', { style: { marginTop: 0 }, text: 'Gekoppelde apps' }),
       el('p', { class: 'small muted', text: 'Wijnnotities kan met jouw toestemming de kelderlijst en etiketfoto\'s lezen, je eigen oude proefnotities overzetten en na het proeven flessen naar de historie verplaatsen. Koppelen start je in Wijnnotities via Profiel → Koppel met wijnkelder.' }));
+    lk.append(notesRequestBlock());
     let links = [];
     try { ({ links } = await api.get('/api/links')); } catch (e) { lk.append(el('p', { class: 'small muted', text: e.message })); return; }
     if (!links.length) lk.append(el('p', { class: 'small', text: 'Geen gekoppelde apps.' }));
@@ -74,6 +76,35 @@ async function personalView(main, { navigate }) {
         el('button', { class: 'btn secondary sm', type: 'button', text: '✏️ Koppel met Claude (lezen en wijzigen)', onClick: () => createClaudeKey(true) })));
   }
   loadLinks();
+
+  // Eigen wijnkelder zonder proefnotitie-account: aanvragen, wachten op goedkeuring, of nog koppelen.
+  function notesRequestBlock() {
+    const box = el('div', { id: 'notes-request', class: 'stack', style: { marginBottom: '0.8rem' } });
+    const request = (label, cls) => el('button', { class: cls, type: 'button', text: label, onClick: async (e) => {
+      const btn = e.currentTarget;
+      if (!(await confirmDialog('Proefnotitieomgeving aanvragen',
+        'Je gaat naar Wijnproefnotities en maakt daar een account aan. De beheerder beoordeelt je aanvraag; bij goedkeuring krijg je een mail. Wijnproefnotities krijgt nu alleen je naam in de wijnkelder te zien, niet je wijnen.',
+        { okLabel: 'Naar Wijnproefnotities' }))) return;
+      btn.disabled = true;
+      try { location.href = (await api.post('/api/links/notes-request')).url; } catch (err) { toast(err.message, 'error'); }
+      btn.disabled = false;
+    } });
+    api.get('/api/links/notes-request').then(({ status }) => {
+      if (status === 'none') {
+        box.append(el('p', { class: 'small', text: 'Nog geen toegang tot Wijnproefnotities? Vraag een eigen proefnotitieomgeving aan, gekoppeld aan jouw wijnkelder.' }),
+          el('div', {}, request('Proefnotitieomgeving aanvragen', 'btn gold sm')));
+      } else if (status === 'pending') {
+        box.append(el('p', { class: 'small' }, el('span', { class: 'badge warn', text: 'Aangevraagd' }), ' Bevestig je e-mailadres en stel de extra inlogstap (2FA) in als je dat nog niet deed. Daarna beoordeelt de beheerder je aanvraag; bij goedkeuring krijg je een mail.'),
+          el('div', {}, request('Opnieuw aanvragen', 'btn ghost sm')));
+      } else if (status === 'approved') {
+        box.append(el('p', { class: 'small' }, el('span', { class: 'badge ok', text: 'Account gereed' }), ' Log in bij Wijnproefnotities en kies Profiel → Koppel met wijnkelder.'),
+          el('div', { class: 'row', style: { gap: '0.4rem', flexWrap: 'wrap' } },
+            el('a', { class: 'btn gold sm', href: `${WIJNNOTITIES_URL}#/profiel`, target: '_blank', rel: 'noopener', text: 'Wijnproefnotities openen ↗' }),
+            request('Account verwijderd? Opnieuw aanvragen', 'btn ghost sm')));
+      }
+    }).catch(() => {}); // zonder status geen blok; de rest van de kaart werkt gewoon
+    return box;
+  }
 
   // Bestaande Claude-sleutel: wijzigen toestaan of terug naar alleen lezen. De sleutel in Claude blijft dezelfde.
   function claudeWriteButton(l) {

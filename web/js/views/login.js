@@ -37,7 +37,7 @@ export async function render(main, { query, mode, navigate }) {
       try {
         const user = await registerPasskey({ invite });
         markTourPending(user);
-        toast(user.household ? `Welkom in je eigen wijnkelder, ${user.name}! Koppel hem in Wijnproefnotities via Profiel → Koppel met wijnkelder.` : `Welkom, ${user.name}!`, 'ok');
+        toast(user.household ? `Welkom in je eigen wijnkelder, ${user.name}! Proefnotities aanvragen of koppelen: Meer → Instellingen → Gekoppelde apps.` : `Welkom, ${user.name}!`, 'ok');
         navigate(afterLogin());
       } catch (e) {
         toast(e.message, 'error');
