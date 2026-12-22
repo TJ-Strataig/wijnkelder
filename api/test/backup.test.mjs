@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { assertTrialName, backup, backupContext, cloudflare, SOURCE } from '../scripts/backup.mjs';
+import { assertTrialName, backup, backupContext, checkExport, cloudflare, reason, restoreScript, SOURCE } from '../scripts/backup.mjs';
 
 const ENV = {
   GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'TJ-Strataig/wijnkelder', GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch',
@@ -11,10 +11,14 @@ const ENV = {
 const SQL = `PRAGMA defer_foreign_keys=TRUE;
 CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT);
 CREATE TABLE wines (id TEXT PRIMARY KEY, name TEXT, label_image_key TEXT);
-CREATE TABLE bottles (id TEXT PRIMARY KEY, wine_id TEXT REFERENCES wines(id), price REAL);
 INSERT INTO users VALUES ('u', 'Privénaam');
 INSERT INTO wines VALUES ('w', 'Geheime wijn', 'labels/é 1.jpg');
-INSERT INTO bottles VALUES ('b', 'w', 12.5);`;
+CREATE TABLE bottles (id TEXT PRIMARY KEY, wine_id TEXT REFERENCES wines(id), price REAL, slot_id TEXT REFERENCES slots(id));
+INSERT INTO bottles VALUES ('b', 'w', 12.5, 's');
+CREATE TABLE slots (id TEXT PRIMARY KEY, name TEXT);
+INSERT INTO slots VALUES ('s', 'Vak; "1"
+rij ''2''');
+CREATE INDEX idx_bottles_wine ON bottles(wine_id);`;
 
 // Nep-Cloudflare met echte SQLite; 7z en wrangler zijn vervangen door kopieeracties.
 function world({ corrupt } = {}) {
@@ -80,4 +84,18 @@ test('back-up: alleen handmatig vanaf main, met wachtwoord; verwijderen alleen b
     assert.throws(() => cloudflare(backupContext(ENV)).deleteBucket(name));
     assert.throws(() => cloudflare(backupContext(ENV)).deleteObject(name, 'x'));
   }
+});
+
+test('back-up: herstelscript werkt waar de ruwe export van D1 faalt, met dezelfde inhoud en indexen', () => {
+  assert.throws(() => new DatabaseSync(':memory:').exec(SQL), /no such table: main.slots/);
+  const { db, tables } = checkExport(SQL, new Set(['labels/é 1.jpg']));
+  const target = new DatabaseSync(':memory:');
+  target.exec(restoreScript(db, tables));
+  for (const t of tables) assert.deepEqual(target.prepare(`SELECT * FROM ${t}`).all(), db.prepare(`SELECT * FROM ${t}`).all());
+  assert.equal(target.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'idx_bottles_wine'").get().n, 1);
+});
+
+test('back-up: foutoorzaak zonder de melding zelf', () => {
+  assert.equal(reason('no such table: main.slots https://geheim'), 'tabel ontbreekt');
+  assert.equal(reason('iets met Privénaam'), 'onbekende oorzaak');
 });
