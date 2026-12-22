@@ -24,6 +24,7 @@ export async function render(main, { params, navigate }) {
   let data = await api.get(`/api/wines/${id}`);
   const root = el('div', { class: 'wine-detail-page' });
   main.append(root);
+  let navBar = null; // balk "Fles openen" in het vaste menu (telefoon)
 
   async function reload() {
     data = await api.get(`/api/wines/${id}`);
@@ -33,6 +34,8 @@ export async function render(main, { params, navigate }) {
 
   function draw() {
     clear(root);
+    navBar?.remove();
+    navBar = null;
     const { wine: w, bottles, tastings } = data;
     const inCellar = bottles.filter((b) => b.status === 'in_cellar');
     const status = drinkStatus(w, year);
@@ -236,13 +239,18 @@ export async function render(main, { params, navigate }) {
 
     // Galerij: vaste balk om direct een fles te openen, zonder eerst naar de flessentabel te scrollen.
     if (isGallery() && inCellar.length) {
-      root.append(el('div', { class: 'open-bar' },
+      const openBar = (cls) => el('div', { class: `open-bar ${cls}` },
         el('div', {}, el('strong', { text: String(inCellar.length) }), ` ${inCellar.length === 1 ? 'fles' : 'flessen'} op voorraad`),
-        el('button', { class: 'btn', type: 'button', text: 'Fles openen', onClick: () => removeBottleDialog(w, inCellar[0], reload, inCellar) })));
+        el('button', { class: 'btn', type: 'button', text: 'Fles openen', onClick: () => removeBottleDialog(w, inCellar[0], reload, inCellar) }));
+      root.append(openBar('in-page')); // desktop, zonder onderbalk
+      // Telefoon: in het vaste menu zelf. Een balk in de scrollende pagina trilt op de iPhone bij het scrollen.
+      const wrap = document.getElementById('bottomnav-wrap');
+      if (wrap && root.isConnected) wrap.prepend(navBar = openBar('in-nav'));
     }
   }
 
   draw();
+  return { destroy() { navBar?.remove(); } };
 }
 
 export function tastingNote(t, reload) {
