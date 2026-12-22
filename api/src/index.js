@@ -19,6 +19,7 @@ import * as mcp from './mcp.js';
 import * as news from './news.js';
 import * as scan from './scan.js';
 import * as importer from './importer.js';
+import * as demo from './demo.js';
 import { tenantEnv, HouseholdDB } from './tenant.js';
 
 export { HouseholdDB };
@@ -26,7 +27,7 @@ export { HouseholdDB };
 const routes = [];
 // auth: true = sessie (passkey-login), 'link' = koppelsleutel van een gekoppelde app, false = publiek.
 function route(method, pattern, handler, { auth: needsAuth = true, admin = false } = {}) {
-  routes.push({ method, pattern: new URLPattern({ pathname: pattern }), handler, needsAuth, admin });
+  routes.push({ method, path: pattern, pattern: new URLPattern({ pathname: pattern }), handler, needsAuth, admin });
 }
 
 // --- publiek (alleen voor inloggen/registreren) ---
@@ -44,6 +45,10 @@ route('POST', '/api/links/notes-request/claim', links.claimNotesRequest, { auth:
 // --- openbare deelpagina van één wijn; het token in de link is de toegang (zie share.js) ---
 route('GET',  '/s/:token', share.sharePage, { auth: false });
 route('GET',  '/s/:token/:side(voor|achter)', share.sharePhoto, { auth: false });
+
+// --- openbare demo: verzonnen kelder achter een pincode, alleen-lezen (zie demo.js) ---
+route('GET',  '/api/demo/status', demo.demoStatus, { auth: false });
+route('POST', '/api/demo/login', demo.demoLogin, { auth: false });
 
 // --- gekoppelde app (Wijnnotities), alleen met een koppelsleutel ---
 route('GET',  '/api/link/me', links.linkMe, { auth: 'link' });
@@ -190,6 +195,9 @@ route('PATCH',  '/api/admin/users/:id', auth.updateUser, { admin: true });
 route('DELETE', '/api/admin/users/:id', auth.deleteUser, { admin: true });
 route('GET',    '/api/admin/households', auth.listHouseholds, { admin: true }); // alleen hoofdbeheerder (in de handler)
 route('PATCH',  '/api/admin/households/:id', auth.updateHousehold, { admin: true });
+route('GET',    '/api/admin/demo', demo.getDemo, { admin: true }); // alleen hoofdbeheerder (in de handler)
+route('POST',   '/api/admin/demo', demo.openDemo, { admin: true });
+route('DELETE', '/api/admin/demo', demo.closeDemo, { admin: true });
 route('PUT',    '/api/ai/settings', ai.saveAiSettings, { admin: true });
 route('DELETE', '/api/ai/settings', ai.deleteAiSettings, { admin: true });
 route('POST',   '/api/ai/test', ai.testAi, { admin: true });
@@ -225,6 +233,14 @@ export default {
         break;
       }
       if (!match) throw new HttpError(methodMismatch ? 405 : 404, methodMismatch ? 'Methode niet toegestaan.' : 'Niet gevonden.');
+
+      // Een demobezoeker komt nooit bij de gewone afhandeling: demo.js kent alleen de demokelder en weigert elke wijziging.
+      if (match.r.needsAuth === true && demo.isDemoRequest(req)) {
+        const res = await demo.handleDemo(req, env, match);
+        const headers = new Headers(res.headers);
+        for (const [k, v] of Object.entries(cors)) headers.set(k, v);
+        return new Response(res.body, { status: res.status, headers });
+      }
 
       let user = null;
       if (match.r.needsAuth === 'link') {

@@ -119,6 +119,7 @@ export function drinkStatus(w, year = new Date().getFullYear()) {
 
 export function toast(message, kind = '') {
   const root = document.getElementById('toasts');
+  if ([...(root.children || [])].some((x) => x.textContent === message)) return; // staat er al
   const t = el('div', { class: `toast ${kind}`, text: message });
   root.append(t);
   setTimeout(() => t.remove(), kind === 'error' ? 6000 : 3200);

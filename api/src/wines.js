@@ -10,6 +10,7 @@ import {
 import { validateSlot } from './locations.js';
 import { attachTastingsToBottles, detachTastingsFromBottle, parseDetails, SOURCE as WIJNNOTITIES } from './tastingSync.js';
 import { drinkStatus, currentYear } from './drinkStatus.js';
+import { demoLabelSvg } from './demoLabel.js';
 import { hasWindowMeta, windowMeta, overwritesConfirmed, sameWindow, WINDOW_CONFIRMED } from './drinkWindow.js';
 
 // Fotosleutel uit invoer: alleen exact formaat, en de foto moet echt bestaan in de opslag.
@@ -659,7 +660,8 @@ export async function getPhoto(req, env, { params }) {
   if (!key.startsWith('labels/') || key.includes('..')) throw new HttpError(400, 'Ongeldige sleutel.');
   const ok = await verifyPhotoSig(env, key, url.searchParams.get('exp'), url.searchParams.get('sig'));
   if (!ok) throw new HttpError(403, 'Link verlopen.');
-  const obj = await env.FOTOS.get(key);
+  const demoSvg = demoLabelSvg(key); // de verzonnen flessen van de demo staan niet in de opslag
+  const obj = demoSvg ? { body: demoSvg, httpMetadata: { contentType: 'image/svg+xml' } } : await env.FOTOS.get(key);
   if (!obj) throw new HttpError(404, 'Foto niet gevonden.');
   return new Response(obj.body, {
     headers: {

@@ -1,9 +1,9 @@
 // Sommelier "In de winkel": foto van een fles → wat is het, wat mag je verwachten, kwaliteit en prijs/kwaliteit.
 import { el, clear, toast, money, field, TYPE_ICONS, typeLabel, shrinkImage } from '../util.js';
-import { api } from '../api.js';
+import { api, session } from '../api.js';
 import { labelPhotoPicker } from '../photos.js';
 
-const HISTORY_KEY = 'wijnkelder.scans';
+const HISTORY_KEY = session.demo ? 'wijnkelder.scans.demo' : 'wijnkelder.scans'; // eigen scans horen niet in de demo
 const ADVICE = { kopen: ['✅', 'Kopen', 'good'], overwegen: ['🤔', 'Overwegen', 'mid'], 'laten staan': ['✋', 'Laten staan', 'bad'] };
 const VALUE_TONE = { koopje: 'good', 'goede koop': 'good', 'eerlijke prijs': 'mid', 'aan de dure kant': 'bad', 'te duur': 'bad', onbekend: '' };
 

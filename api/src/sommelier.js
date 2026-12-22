@@ -17,7 +17,7 @@ export async function householdNames(env) {
 }
 
 // Compacte kelderlijst + smaakprofiel voor de AI.
-async function cellarContext(env) {
+export async function cellarContext(env) {
   const year = currentYear();
   const wines = (await env.DB.prepare(
     `SELECT w.id, w.name, w.producer, w.country, w.region, w.type, w.vintage, w.grapes, w.body, w.sweetness, w.tannin, w.acidity, w.drink_from, w.drink_until, w.peak_from, w.peak_until, w.food_pairings, w.estimated_price,
