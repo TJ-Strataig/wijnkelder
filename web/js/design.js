@@ -18,6 +18,9 @@ export function getDesign() {
 
 export const isGallery = () => getDesign() === 'gallery';
 
+// Galerij toont koppen en tabbladen zonder emoji ervoor; de andere ontwerpen houden ze.
+export const heading = (text) => (isGallery() && typeof text === 'string' ? text.replace(/^\p{Extended_Pictographic}\uFE0F?\s+/u, '') : text);
+
 export function applyDesign(design = getDesign()) {
   const mode = normalize(design);
   document.documentElement.dataset.design = mode;

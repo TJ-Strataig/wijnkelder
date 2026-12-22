@@ -189,7 +189,7 @@ export async function render(main, { params, navigate }) {
     bCard.append(el('div', { class: 'row between' }, el('h2', { style: { margin: 0 }, text: `Flessen (${inCellar.length} in de kelder)` }),
       el('button', { class: 'btn gold sm', type: 'button', text: '＋ Flessen toevoegen', onClick: () => addBottlesDialog(w, reload) })));
     if (bottles.length) {
-      const tbl = el('table', { class: 'table' });
+      const tbl = el('table', { class: 'table bottles-table' });
       tbl.append(el('thead', {}, el('tr', {}, ['Status', 'Locatie', 'Prijs', 'Gekocht', 'Toegevoegd door', ''].map((h) => el('th', { text: h })))));
       const tb = el('tbody');
       for (const b of bottles) {
@@ -204,9 +204,9 @@ export async function render(main, { params, navigate }) {
         }
         tb.append(el('tr', {},
           el('td', {}, st, b.removed_note ? el('div', { class: 'small muted', text: b.removed_note }) : null),
-          el('td', { class: 'bottle-location', text: b.location || '—' }),
+          el('td', { class: `bottle-location${b.location ? '' : ' is-empty'}`, text: b.location || '—' }),
           el('td', {}, b.gifted ? `🎁 gekregen${b.gifted_from ? ` van ${b.gifted_from}` : ''}` : money(b.price, b.currency), b.size_ml && b.size_ml !== 750 ? el('div', { class: 'small muted', text: `${b.size_ml} ml` }) : null),
-          el('td', { text: [fmtDate(b.purchase_date), b.purchase_place].filter((x) => x && x !== '—').join(' · ') || '—' }),
+          el('td', { class: b.purchase_date || b.purchase_place ? '' : 'is-empty', text: [fmtDate(b.purchase_date), b.purchase_place].filter((x) => x && x !== '—').join(' · ') || '—' }),
           el('td', { text: b.added_by_name || '—' }),
           el('td', {}, actions)));
       }
@@ -246,6 +246,7 @@ export async function render(main, { params, navigate }) {
 }
 
 export function tastingNote(t, reload) {
+  if (isGallery()) return galleryNote(t, reload);
   const n = el('div', { class: 'note' });
   const fromNotes = t.source === 'wijnnotities';
   n.append(el('div', { class: 'row between' },
@@ -258,11 +259,31 @@ export function tastingNote(t, reload) {
   if (t.would_buy_again !== null && t.would_buy_again !== undefined) n.append(el('div', { class: 'small muted', text: t.would_buy_again ? '👍 Opnieuw kopen' : '👎 Niet opnieuw kopen' }));
   if (fromNotes) {
     if (reload) n.append(el('div', { class: 'small', style: { marginTop: '0.4rem' } }, wijnnotitiesLink(t.wine_id, 'Wijzigen in Wijnnotities ↗', '')));
-  } else if (reload) n.append(el('button', { class: 'btn ghost sm', type: 'button', style: { marginTop: '0.4rem' }, text: 'Verwijderen', onClick: async () => {
+  } else if (reload) n.append(deleteNoteButton(t, reload));
+  return n;
+}
+
+// Galerij: score groot, de notitie als lopende tekst en de waarnemingen eronder. Zelfde gegevens en acties.
+function galleryNote(t, reload) {
+  const fromNotes = t.source === 'wijnnotities';
+  const facts = [['Kleur', t.appearance], ['Neus', t.nose], ['Smaak', t.palate], ['Afdronk', t.finish], ['Gegeten met', t.paired_with], ['Samen met', t.details?.together?.join(', ')]].filter(([, v]) => v);
+  const buy = t.would_buy_again === null || t.would_buy_again === undefined ? null : t.would_buy_again ? 'Opnieuw kopen' : 'Niet opnieuw kopen';
+  return el('div', { class: 'note g-note' },
+    el('div', { class: 'g-note-head' },
+      el('div', {}, el('strong', { text: t.user_name }), el('span', { class: 'muted small', text: `${fmtDate(t.tasted_at)}${t.occasion ? `, ${t.occasion}` : ''}` })),
+      t.rating ? el('span', { class: 'history-score', title: `${t.rating}/100`, text: String(Math.round(t.rating)) }) : null),
+    t.notes ? el('p', { class: 'note-text', text: t.notes }) : null,
+    facts.length ? el('dl', { class: 'g-facts' }, facts.map(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])) : null,
+    el('div', { class: 'small muted', text: [buy, fromNotes ? 'Wijnnotities' : 'Gemaakt in de wijnkelder'].filter(Boolean).join(' · ') }),
+    reload && fromNotes ? el('div', { class: 'small' }, wijnnotitiesLink(t.wine_id, 'Wijzigen in Wijnnotities ↗', '')) : null,
+    reload && !fromNotes ? deleteNoteButton(t, reload) : null);
+}
+
+function deleteNoteButton(t, reload) {
+  return el('button', { class: 'btn ghost sm', type: 'button', style: { marginTop: '0.4rem' }, text: 'Verwijderen', onClick: async () => {
     if (!(await confirmDialog('Proefnotitie verwijderen', 'Weet je het zeker?', { okLabel: 'Verwijderen', danger: true }))) return;
     try { await api.del(`/api/wines/${t.wine_id}/tastings/${t.id}`); reload(); } catch (e) { toast(e.message, 'error'); }
-  } }));
-  return n;
+  } });
 }
 
 // ---- dialogen ---------------------------------------------------------------

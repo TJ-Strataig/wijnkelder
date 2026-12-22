@@ -6,6 +6,8 @@ import { tastingNote, wijnnotitiesLink } from './wine.js';
 import { WIJNNOTITIES_URL } from '../../config.js';
 import { zoomable } from '../lightbox.js';
 import { isGallery } from '../design.js';
+import { loadWines } from '../data.js';
+import { bottleThumb } from '../thumb.js';
 
 const ACTION_LABELS = {
   'wine.created': 'voegde een wijn toe', 'wine.updated': 'bewerkte een wijn', 'wine.checked': 'controleerde een wijn', 'wine.needs_check': 'markeerde een wijn als te controleren', 'wine.deleted': 'verwijderde een wijn', 'bottles.added': 'voegde flessen toe',
@@ -56,6 +58,7 @@ async function renderBottles(body, hist) {
     const spent = rows.reduce((s, b) => s + (b.price || 0), 0);
     summary.textContent = `${rows.length} flessen · ${rows.filter((b) => b.status === 'consumed').length} gedronken${spent ? ` · aankoopwaarde ${money(spent)}` : ''}`;
     for (const b of rows) {
+      if (isGallery()) { list.append(galleryBottle(b)); continue; }
       list.append(el('div', { class: 'history-item' },
         b.label_image_url ? zoomable(el('img', { src: photoUrl(b.label_image_url), alt: `Etiket van ${b.name}` })) : el('div', { class: `ph type-${b.type}`, text: TYPE_ICONS[b.type] || '🍇' }),
         el('div', {},
@@ -63,15 +66,32 @@ async function renderBottles(body, hist) {
           el('div', { class: 'small muted', text: [typeLabel(b.type), b.region || b.country, b.gifted ? '🎁 gekregen' : money(b.price)].filter(Boolean).join(' · ') }),
           el('div', { class: 'small', text: `${REMOVE_REASONS[b.status] || b.status} op ${fmtDate(b.removed_at)}${b.removed_by_name ? ` door ${b.removed_by_name}` : ''}${b.removed_note ? ` — ${b.removed_note}` : ''}` }),
           !b.tastings?.length && b.status === 'consumed' ? el('div', { class: 'small' }, wijnnotitiesLink(b.wine_id, '📝 Proefnotitie maken in Wijnnotities ↗', '')) : null),
-        !b.rating ? el('span')
-          : isGallery() ? el('span', { class: 'history-score', title: `${b.rating}/100`, text: String(Math.round(b.rating)) })
-            : el('span', { class: 'stars', title: `${b.rating}/100`, text: stars(b.rating) }),
+        b.rating ? el('span', { class: 'stars', title: `${b.rating}/100`, text: stars(b.rating) }) : el('span'),
         b.tastings?.length ? bottleNotes(b.tastings) : null));
     }
     if (!rows.length) list.append(el('p', { class: 'muted center', text: 'Niets gevonden.' }));
   }
   for (const c of [search, reason, yearSel]) c.addEventListener('input', update);
   update();
+}
+
+const score = (rating) => el('span', { class: 'history-score', title: `${rating}/100`, text: String(Math.round(rating)) });
+
+// Galerij: foto, naam en score voorop; de notities als gewone tekst eronder.
+function galleryBottle(b) {
+  return el('article', { class: 'g-item' },
+    bottleThumb(b, { zoom: true }),
+    el('div', { class: 'g-body' },
+      el('div', { class: 'g-head' },
+        el('div', {},
+          el('h3', {}, el('a', { href: `#/wijn/${b.wine_id}`, text: `${b.name}${b.vintage ? ` ${b.vintage}` : ''}` })),
+          b.producer ? el('div', { class: 'muted', text: b.producer }) : null),
+        b.rating ? score(b.rating) : null),
+      el('div', { class: 'small', text: `${REMOVE_REASONS[b.status] || b.status} op ${fmtDate(b.removed_at)}${b.removed_by_name ? ` door ${b.removed_by_name}` : ''}` }),
+      el('div', { class: 'small muted', text: [typeLabel(b.type), b.region || b.country, b.gifted ? 'gekregen' : money(b.price)].filter(Boolean).join(' · ') }),
+      b.removed_note ? el('p', { class: 'note-text', text: b.removed_note }) : null,
+      b.tastings?.length ? bottleNotes(b.tastings) : null,
+      !b.tastings?.length && b.status === 'consumed' ? el('div', { class: 'small' }, wijnnotitiesLink(b.wine_id, 'Proefnotitie maken in Wijnnotities ↗', '')) : null));
 }
 
 // Per gedronken fles: de notities in het kort; tik om de hele notitie te zien.
@@ -85,9 +105,9 @@ function bottleNotes(tastings) {
       full.hidden = !full.hidden;
       toggle.setAttribute('aria-expanded', String(!full.hidden));
     } },
-    el('span', { text: `📝 ${t.user_name}` }),
-    t.rating ? el('span', { class: 'stars', title: `${t.rating}/100`, text: ` ${stars(t.rating)}` }) : null,
-    summary ? el('span', { class: 'muted', text: ` — ${summary.length > 110 ? `${summary.slice(0, 110).trim()}…` : summary}` }) : null);
+    isGallery() ? el('strong', { text: `${t.user_name}${t.rating ? ` ${Math.round(t.rating)}` : ''}` }) : el('span', { text: `📝 ${t.user_name}` }),
+    t.rating && !isGallery() ? el('span', { class: 'stars', title: `${t.rating}/100`, text: ` ${stars(t.rating)}` }) : null,
+    summary ? el('span', { class: 'muted bottle-note-text', text: `${isGallery() ? ' ' : ' — '}${summary.length > 110 ? `${summary.slice(0, 110).trim()}…` : summary}` }) : null);
     box.append(toggle, full);
   }
   return box;
@@ -95,6 +115,7 @@ function bottleNotes(tastings) {
 
 async function renderTastings(body) {
   const { tastings } = await api.get('/api/tastings');
+  if (isGallery()) return renderGalleryTastings(body, tastings);
   body.append(el('div', { class: 'card' },
     el('p', { style: { marginTop: 0 }, text: 'Proefnotities maak je in Wijnnotities. Notities bij wijnen uit de kelder komen vanzelf hier binnen (en bij de gedronken fles onder Flessen). Wijzigen of verwijderen doe je in Wijnnotities. Oudere notities die nog in de wijnkelder zijn gemaakt staan er ook tussen.' }),
     el('a', { class: 'btn secondary sm', href: WIJNNOTITIES_URL, target: '_blank', rel: 'noopener', text: 'Wijnnotities openen ↗' })));
@@ -108,14 +129,61 @@ async function renderTastings(body) {
   body.append(card);
 }
 
+// Galerij: per proefmoment één foto met de notities van iedereen die meeproefde.
+async function renderGalleryTastings(body, tastings) {
+  const photos = new Map((await loadWines().catch(() => [])).map((w) => [w.id, w]));
+  const list = el('div', { class: 'card' });
+  const groups = new Map();
+  for (const t of tastings) {
+    const key = `${t.wine_id}|${String(t.tasted_at).slice(0, 10)}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(t);
+  }
+  for (const group of groups.values()) {
+    const [t] = group;
+    list.append(el('article', { class: 'g-item' },
+      bottleThumb({ type: t.type, name: t.wine_name, label_image_url: photos.get(t.wine_id)?.label_image_url }, { zoom: true }),
+      el('div', { class: 'g-body' },
+        el('h3', {}, el('a', { href: `#/wijn/${t.wine_id}`, text: `${t.wine_name}${t.vintage ? ` ${t.vintage}` : ''}` })),
+        t.producer ? el('div', { class: 'muted', text: t.producer }) : null,
+        group.map((note) => tastingNote(note, null)))));
+  }
+  if (tastings.length) body.append(list);
+  else body.append(el('div', { class: 'empty' }, el('p', { text: 'Nog geen proefnotities.' })));
+  body.append(el('div', { class: 'card' },
+    el('p', { class: 'small muted', text: 'Proefnotities maak je in Wijnnotities. Notities bij wijnen uit de kelder komen vanzelf hier binnen (en bij de gedronken fles onder Flessen). Wijzigen of verwijderen doe je in Wijnnotities. Oudere notities die nog in de wijnkelder zijn gemaakt staan er ook tussen.' }),
+    el('a', { class: 'btn secondary sm', href: WIJNNOTITIES_URL, target: '_blank', rel: 'noopener', text: 'Wijnnotities openen ↗' })));
+}
+
+const activityExtra = (d) => [d.name, d.app, d.via ? `via ${d.via}` : null, d.quantity ? `${d.quantity} fles(sen)` : null, d.reason ? REMOVE_REASONS[d.reason] : null, d.rating ? `${d.rating}/100` : null, d.price ? money(d.price) : null].filter(Boolean).join(' · ');
+
+// Galerij: het logboek per dag in plaats van als tabel.
+function galleryActivity(body, activity) {
+  let day = null;
+  let list = null;
+  for (const a of activity) {
+    const date = fmtDate(a.at);
+    if (date !== day) {
+      day = date;
+      list = el('div', { class: 'g-log' });
+      body.append(el('section', { class: 'card' }, el('h2', { text: date }), list));
+    }
+    const extra = activityExtra(a.details || {});
+    const at = fmtDateTime(a.at);
+    list.append(el('div', { class: 'g-log-row' },
+      el('div', {}, el('strong', { text: a.user_name || 'Systeem' }), ` ${ACTION_LABELS[a.action] || a.action}`, extra ? el('div', { class: 'small muted', text: extra }) : null),
+      el('time', { class: 'small muted', text: at.startsWith(date) ? at.slice(date.length).replace(/^[, ]+/, '') : at })));
+  }
+}
+
 async function renderActivity(body, hist) {
+  if (isGallery()) return galleryActivity(body, hist.activity);
   const card = el('div', { class: 'card' });
   const tbl = el('table', { class: 'table' });
   tbl.append(el('thead', {}, el('tr', {}, ['Wanneer', 'Wie', 'Wat'].map((h) => el('th', { text: h })))));
   const tb = el('tbody');
   for (const a of hist.activity) {
-    const d = a.details || {};
-    const extra = [d.name, d.app, d.via ? `via ${d.via}` : null, d.quantity ? `${d.quantity} fles(sen)` : null, d.reason ? REMOVE_REASONS[d.reason] : null, d.rating ? `${d.rating}/100` : null, d.price ? money(d.price) : null].filter(Boolean).join(' · ');
+    const extra = activityExtra(a.details || {});
     tb.append(el('tr', {}, el('td', { class: 'small muted', text: fmtDateTime(a.at) }), el('td', { text: a.user_name || 'Systeem' }),
       el('td', {}, ACTION_LABELS[a.action] || a.action, extra ? el('div', { class: 'small muted', text: extra }) : null)));
   }
