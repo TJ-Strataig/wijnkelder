@@ -748,16 +748,19 @@ p, h1, h2, h3, li, .small, .muted { overflow-wrap: break-word; }
 /* ===== Ontwerp Galerij: flesfoto's voorop ================================== */
 /* Bouwt voort op Modern (body krijgt beide klassen) en verandert alleen opmaak; functies blijven gelijk. */
 body.design-gallery {
-  --band: #35152d; --band-text: #f5d8cb; --wall: #e9e1da; --edge: rgba(53, 21, 45, 0.35);
+  /* Kleuren uit het logo: bordeaux van de kelder, zandsteen van de boog, rood van de wijn */
+  --bordeaux: #6a0d1d; --bordeaux-deep: #4a0612; --bordeaux-light: #96202f; --gold: #e6b684; --gold-soft: #f7e0c2;
+  --cream: #fbf6ef; --paper: #fffdfa; --line: #ebdfd1; --shadow: 0 4px 18px rgba(74, 6, 18, 0.08);
+  --band: #4a0612; --band-text: #f1cca1; --wall: #efe5d8; --edge: rgba(74, 6, 18, 0.35);
   --muted: #705a5f; --ok: #2f6b40; --warn: #96500f;
 }
 [data-theme="dark"] body.design-gallery {
-  --bordeaux: #a8587f; --bordeaux-deep: #35152d; --bordeaux-light: #e0a3bd; --gold: #e89172; --gold-soft: #5b3a35;
-  --cream: #1a0f13; --paper: #22141a; --card: #2b1a21; --line: #45303a; --muted: #b9a2a9; --ok: #8cc79b; --warn: #e5a869; --bad: #f09a94;
-  --shadow: 0 6px 24px rgba(0, 0, 0, 0.35); --wall: #3a2830; --edge: rgba(245, 216, 203, 0.4);
+  --bordeaux: #a33a48; --bordeaux-deep: #4a0612; --bordeaux-light: #eab98c; --gold: #e6b684; --gold-soft: #5a3a2a;
+  --cream: #180b0d; --paper: #201012; --card: #2a1619; --line: #46292c; --muted: #bfa79f; --ok: #8cc79b; --warn: #e5a869; --bad: #f09a94;
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.35); --wall: #3a2224; --edge: rgba(241, 204, 161, 0.4);
 }
-[data-theme="dark"] body.design-gallery .btn:not(.ghost):not(.secondary):not(.gold):not(.danger) { background: #8b4770; color: #fff; }
-[data-theme="dark"] body.design-gallery .badge.gold { color: #f5d8cb; }
+[data-theme="dark"] body.design-gallery .btn:not(.ghost):not(.secondary):not(.gold):not(.danger) { background: #8e2636; color: #fff; }
+[data-theme="dark"] body.design-gallery .badge.gold { color: #f1cca1; }
 body.design-gallery h1, body.design-gallery h2, body.design-gallery h3, body.design-gallery .brand span { font-family: var(--font-serif); letter-spacing: 0; }
 body.design-gallery h1 { font-size: clamp(2rem, 8vw, 2.5rem); line-height: 1.05; }
 body.design-gallery .card { box-shadow: none; border-color: var(--line); }
@@ -765,6 +768,8 @@ body.design-gallery .card { box-shadow: none; border-color: var(--line); }
 /* Bovenbalk loopt door in de kop van de kelder */
 body.design-gallery .topbar { background: var(--band); color: #fffdfb; border-bottom: 0; box-shadow: none; }
 body.design-gallery .brand, body.design-gallery .icon-btn { color: #fffdfb; }
+body.design-gallery .brand img { width: 34px; height: 34px; }
+html:not([data-theme="dark"]) body.design-gallery .stars { color: #a25c1f; }
 body.design-gallery .sidenav a { color: var(--band-text); }
 body.design-gallery .sidenav a.active { color: var(--band); background: var(--band-text); }
 
@@ -785,7 +790,7 @@ body.design-gallery .cellar-head .muted { color: var(--band-text); font-size: 0.
 body.design-gallery .cellar-head .btn.ghost, body.design-gallery .cellar-head .btn.secondary { color: #fffdfb; border-color: rgba(245, 216, 203, 0.45); background: transparent; }
 body.design-gallery .cellar-head .btn.gold { background: var(--gold); color: var(--band); }
 body.design-gallery .modern-cellar-toolbar { background: transparent; padding: 0; border-radius: 0; }
-body.design-gallery .view-toggle { gap: 0; margin: 0; padding: 3px; border-radius: 13px; background: #523049; }
+body.design-gallery .view-toggle { gap: 0; margin: 0; padding: 3px; border-radius: 13px; background: #6d1a28; }
 body.design-gallery .view-toggle .btn, [data-theme="dark"] body.design-gallery .view-toggle .btn { min-height: 44px; border: 0; border-radius: 10px; padding: 0.35rem 0.7rem; background: transparent; color: var(--band-text); font-weight: 600; justify-content: center; }
 body.design-gallery .view-toggle .btn[aria-pressed="true"], [data-theme="dark"] body.design-gallery .view-toggle .btn[aria-pressed="true"] { background: #fffdfb; color: var(--band); }
 body.design-gallery .chip { font-size: 0.9rem; padding: 0.3rem 0.85rem; }
@@ -797,7 +802,7 @@ body.design-gallery .wine-card .thumb { aspect-ratio: 4 / 5; border-radius: 14px
 body.design-gallery .wine-card .thumb img, body.design-gallery .wine-row .thumb img { width: 100%; height: 100%; object-fit: cover; }
 body.design-gallery .wine-card .body { padding: 0.6rem 0.1rem 0; gap: 0.12rem; }
 body.design-gallery .wine-card h3 { font-size: 1.08rem; }
-body.design-gallery .count-badge { background: #fffdfb; color: #35152d; font-size: 0.95rem; box-shadow: none; }
+body.design-gallery .count-badge { background: #fffdfb; color: #4a0612; font-size: 0.95rem; box-shadow: none; }
 body.design-gallery .badges .badge.status { order: -1; flex-basis: 100%; padding: 0; border: 0; background: none; font-size: 0.85rem; white-space: normal; }
 body.design-gallery .detail-hero .badges .badge.status { flex-basis: auto; }
 /* Zonder foto: een fles in de kleur van de wijn in plaats van een emoji */
@@ -903,14 +908,14 @@ body.design-gallery .main > .section-menu.tabs { border-radius: 0; gap: 0.2rem; 
 body.design-gallery .section-menu a { color: var(--band-text); }
 body.design-gallery .section-menu a.active, [data-theme="dark"] body.design-gallery .section-menu a.active { color: #fffdfb; border-bottom-color: var(--gold); }
 body.design-gallery .main > h1 + .tabs { gap: 0.25rem; border-radius: 0; scrollbar-width: none; }
-body.design-gallery .main > h1 + .tabs button, [data-theme="dark"] body.design-gallery .main > h1 + .tabs button { flex: none; border: 0; border-radius: 10px; background: #523049; color: var(--band-text); font-weight: 600; padding: 0.35rem 0.8rem; }
+body.design-gallery .main > h1 + .tabs button, [data-theme="dark"] body.design-gallery .main > h1 + .tabs button { flex: none; border: 0; border-radius: 10px; background: #6d1a28; color: var(--band-text); font-weight: 600; padding: 0.35rem 0.8rem; }
 body.design-gallery .main > h1 + .tabs button.active, [data-theme="dark"] body.design-gallery .main > h1 + .tabs button.active { background: #fffdfb; color: var(--band); }
 /* Tabbladen binnen een pagina (Vanavond, Excel-import) */
 body.design-gallery .main .tabs:not(.section-menu) { border-bottom: 0; }
 body.design-gallery .main > :not(h1) + .tabs, body.design-gallery .main > div .tabs { gap: 0.25rem; padding: 0; background: none; border-radius: 0; scrollbar-width: none; }
 body.design-gallery .main > :not(h1) + .tabs button, body.design-gallery .main > div .tabs button { flex: none; border: 0; border-radius: 10px; background: var(--wall); color: var(--ink); font-weight: 600; padding: 0.35rem 0.8rem; }
 body.design-gallery .main > :not(h1) + .tabs button.active, body.design-gallery .main > div .tabs button.active { background: var(--bordeaux); color: #fff; }
-[data-theme="dark"] body.design-gallery .main > :not(h1) + .tabs button.active, [data-theme="dark"] body.design-gallery .main > div .tabs button.active { background: #8b4770; color: #fff; }
+[data-theme="dark"] body.design-gallery .main > :not(h1) + .tabs button.active, [data-theme="dark"] body.design-gallery .main > div .tabs button.active { background: #8e2636; color: #fff; }
 body.design-gallery .main > .row.between + .kpis, body.design-gallery .main .row.between + div > .kpis:first-child, body.design-gallery .main .row.between + .stack { margin-top: 0.9rem; }
 body.design-gallery .main .card.form-grid { row-gap: 0.7rem; }
 body.design-gallery .main .card.form-grid > .btn { justify-content: center; }
