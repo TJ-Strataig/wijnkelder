@@ -1030,3 +1030,33 @@ body.design-gallery .ico-inzichten { --icon: url("data:image/svg+xml,%3Csvg xmln
 body.design-gallery .ico-voorraad { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8'/%3E%3C/svg%3E"); }
 body.design-gallery .ico-rekken { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4h16v16H4zM4 12h16M12 4v16'/%3E%3C/svg%3E"); }
 body.design-gallery .ico-instellingen { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4'/%3E%3C/svg%3E"); }
+
+/* Formulieren en laatste vlakken: zelfde doorlopende stijl als de rest */
+body.design-gallery .main fieldset { min-width: 0; padding: 0.9rem 0 0 !important; margin: 0.6rem 0 1rem; background: transparent !important; border: 0 !important; border-top: 1px solid var(--line) !important; border-radius: 0 !important; }
+body.design-gallery .main legend { padding: 0 0.7rem 0 0; font-size: 1.1rem; color: var(--ink); }
+body.design-gallery .main .card [style*="background: var(--paper)"]:not(fieldset) { padding: 0 !important; background: transparent !important; }
+body.design-gallery .scan-tile:not(.good):not(.mid):not(.bad), body.design-gallery .multi-group { background: var(--wall); }
+body.design-gallery .overview-bulk { padding: 0.7rem 0.9rem; border: 0; border-radius: 14px; background: var(--wall); box-shadow: none; }
+body.design-gallery .dropzone { margin-top: 0.9rem; border: 2px dashed var(--edge); border-radius: 14px; background: var(--wall); }
+[data-theme="dark"] body.design-gallery .btn.danger { background: #a83a3a; border-color: #a83a3a; color: #fff; }
+body.design-gallery .import-table select { min-width: 6.8rem; }
+body.design-gallery .bar { grid-template-columns: minmax(6.6rem, 30%) minmax(0, 1fr) 2.6rem; }
+body.design-gallery .scan-answer { padding: 0.8rem 1rem; border-left: 0; border-radius: 14px; background: var(--wall); }
+@media (min-width: 600px) {
+  body.design-gallery .main .form-grid { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+}
+/* iPad staand: foto's in vier kolommen en de wijnfoto in zijn eigen verhouding */
+@media (min-width: 600px) and (max-width: 899px) {
+  body.design-gallery .grid:has(.wine-card):not(.cellar-list):not(.cellar-timeline) { grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); }
+}
+@media (min-width: 700px) and (max-width: 899px) {
+  body.design-gallery .modal-backdrop { place-items: center; padding: 2rem; }
+  body.design-gallery .modal { width: 100%; max-width: 640px; border-radius: 18px; }
+}
+@media (min-width: 720px) and (max-width: 899px) {
+  body.design-gallery .detail-hero { grid-template-columns: minmax(280px, 38%) minmax(0, 1fr); gap: 1.6rem; }
+  body.design-gallery .label-img:not(.no-photo) { height: auto; aspect-ratio: 3 / 4; }
+}
+@media (hover: none) {
+  body.design-gallery .ov-sort { min-height: 44px; }
+}

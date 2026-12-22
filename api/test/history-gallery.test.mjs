@@ -19,6 +19,7 @@ await mock.module('../../web/js/data.js', { namedExports: { loadWines: () => win
 await mock.module('../../web/js/lightbox.js', { namedExports: { zoomable: (img) => img } });
 const { render } = await import('../../web/js/views/history.js');
 const { heading } = await import('../../web/js/design.js');
+const { renderTabs } = await import('../../web/js/tabs.js');
 const flush = async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve)); };
 const design = (name) => { globalThis.localStorage = { getItem: (key) => (key === 'wijnkelder.design' ? name : null) }; };
 async function open(name, tab) {
@@ -71,4 +72,15 @@ test('koppen zonder emoji alleen in Galerij; een element als label blijft ongemo
   assert.equal(heading(label), label);
   design('modern');
   assert.equal(heading('❤️ Favorieten'), '❤️ Favorieten');
+});
+
+test('tabblad met teller: Galerij haalt alleen de emoji weg, de teller blijft', async () => {
+  const label = async (name) => {
+    design(name);
+    const main = el('main');
+    await renderTabs(main, { path: '/x', query: new URLSearchParams(), tabs: [{ key: 'a', label: ['🗂️ Beoordelen', el('span', { class: 'badge', text: '3' })], render() {} }] });
+    return main.querySelector('button').textContent;
+  };
+  assert.match(await label('gallery'), /^Beoordelen\s+3$/);
+  assert.match(await label('modern'), /^🗂️ Beoordelen\s+3$/);
 });
