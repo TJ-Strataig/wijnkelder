@@ -97,6 +97,34 @@ export function checkExport(sql, keys) {
   return { db, tables, missing };
 }
 
+// De export van D1 zet rijen soms vóór de tabel waarnaar ze verwijzen (bottles vóór slots); D1 weigert hem dan bij het terugzetten.
+// Dit script heeft dezelfde inhoud in een volgorde die wel werkt: alle tabellen, dan de rijen (ouders eerst), dan indexen en de rest.
+export function restoreScript(db, tables) {
+  const objects = db.prepare("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'").all();
+  const parents = new Map(tables.map((t) => [t, db.prepare(`PRAGMA foreign_key_list(${quote(t)})`).all().map((k) => k.table).filter((p) => p !== t && tables.includes(p))]));
+  const order = [], seen = new Set();
+  const visit = (table) => { if (seen.has(table)) return; seen.add(table); parents.get(table).forEach(visit); order.push(table); };
+  tables.forEach(visit);
+  const lines = ['PRAGMA defer_foreign_keys=TRUE;', ...objects.filter((o) => o.type === 'table').map((o) => `${o.sql};`)];
+  for (const table of order) {
+    const columns = db.prepare(`PRAGMA table_info(${quote(table)})`).all().map((c) => quote(c.name));
+    const rows = db.prepare(`SELECT ${columns.map((c) => `quote(${c})`).join(" || ',' || ")} AS v FROM ${quote(table)} ORDER BY rowid`).all();
+    for (const { v } of rows) {
+      const line = `INSERT INTO ${quote(table)} (${columns.join(',')}) VALUES(${v});`;
+      if (Buffer.byteLength(line) > 100_000) throw new Error('Een rij is te groot om met een SQL-bestand in D1 terug te zetten (grens 100 kB).');
+      lines.push(line);
+    }
+  }
+  return [...lines, ...objects.filter((o) => o.type !== 'table').map((o) => `${o.sql};`)].join('\n') + '\n';
+}
+
+// Oorzaak van een Wrangler-fout, zonder de melding zelf te tonen (die kan gegevens bevatten).
+export function reason(output) {
+  const known = [[/no such table/i, 'tabel ontbreekt'], [/FOREIGN KEY/i, 'verbroken relatie'], [/UNIQUE constraint/i, 'dubbele waarde'], [/TOOBIG|too long|too large/i, 'te grote opdracht'], [/syntax error|incomplete input/i, 'SQL-syntaxis'],
+    [/authenti|authoriz|permission|\b10000\b/i, 'rechten van het token'], [/couldn't find|not found/i, 'niet gevonden'], [/timed? ?out|network|fetch failed/i, 'netwerk']];
+  return known.find(([re]) => re.test(output))?.[1] || 'onbekende oorzaak';
+}
+
 const PAGE = 200;
 // Vergelijkt elke rij van elke tabel van de herstelde D1-database met de export.
 export async function compareDatabase(db, tables, query) {
@@ -112,7 +140,7 @@ export async function compareDatabase(db, tables, query) {
 
 function run(step, command, args, options = {}) {
   try { return execFileSync(command, args, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, ...options }); }
-  catch (e) { throw new Error(`${step} mislukt (code ${e.status ?? e.code}).`); } // nooit de uitvoer tonen, zie boven
+  catch (e) { throw new Error(`${step} mislukt (code ${e.status ?? e.code}, ${reason(`${e.stderr || ''}${e.stdout || ''}`)}).`); } // nooit de uitvoer tonen, zie boven
 }
 
 async function inParallel(items, worker, size = 6) {
@@ -141,6 +169,7 @@ export async function backup(context, { api = cloudflare(context), exec = run, n
     });
     writeFileSync(join(content, 'manifest.json'), JSON.stringify(manifest, null, 2));
     const { db, tables, missing } = checkExport(sql, new Set(objects.map((o) => o.key)));
+    writeFileSync(join(content, 'herstel.sql'), restoreScript(db, tables));
     log('✓ Foto\'s opgehaald; export is intact en de relaties kloppen');
 
     const name = `wijnkelder-${now.toISOString().slice(0, 16).replace(/[T:]/g, '-')}.7z`;
@@ -172,7 +201,7 @@ async function restoreTrial({ trial }, { api, exec, db, tables, restored, saved 
   const uploaded = [];
   try {
     database = await api.createDatabase(trial);
-    exec('Database terugzetten', 'npx', ['--no-install', 'wrangler', 'd1', 'execute', trial, '--remote', '--yes', '--file', join(restored, 'd1.sql')]);
+    exec('Database terugzetten', 'npx', ['--no-install', 'wrangler', 'd1', 'execute', trial, '--remote', '--yes', '--file', join(restored, 'herstel.sql')]);
     await compareDatabase(db, tables, (sql) => api.query(database, sql));
     await api.createBucket(trial);
     bucket = true;
