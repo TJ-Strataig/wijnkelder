@@ -11,6 +11,16 @@ CREATE TABLE IF NOT EXISTS households (
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Openbare deellinks per wijn (migratie 0018, zie src/share.js). Centraal, ook voor eigen wijnkelders.
+CREATE TABLE IF NOT EXISTS wine_shares (
+  token          TEXT PRIMARY KEY,           -- willekeurig (128 bits), staat in de link /s/<token>
+  household_id   TEXT,                       -- NULL = oorspronkelijk huishouden
+  wine_id        TEXT NOT NULL UNIQUE,
+  include_notes  INTEGER NOT NULL DEFAULT 1, -- proefnotities tonen op de deelpagina
+  created_by     TEXT,
+  created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS users (
   id          TEXT PRIMARY KEY,
   name        TEXT NOT NULL,

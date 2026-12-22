@@ -13,6 +13,7 @@ import * as producers from './producers.js';
 import * as locations from './locations.js';
 import * as exportData from './export.js';
 import * as links from './links.js';
+import * as share from './share.js';
 import * as tastingSync from './tastingSync.js';
 import * as mcp from './mcp.js';
 import * as news from './news.js';
@@ -38,6 +39,10 @@ route('POST', '/api/auth/login/verify', auth.loginVerify, { auth: false });
 route('GET',  '/api/photos/:key+', wines.getPhoto, { auth: false }); // beveiligd met ondertekende, verlopende link
 route('GET',  '/api/news/image', news.newsImage, { auth: false }); // idem: alleen foto's uit de nieuwsfeeds, ondertekend
 route('POST', '/api/links/token', links.token, { auth: false }); // server-naar-server: eenmalige code + PKCE
+
+// --- openbare deelpagina van één wijn; het token in de link is de toegang (zie share.js) ---
+route('GET',  '/s/:token', share.sharePage, { auth: false });
+route('GET',  '/s/:token/:side(voor|achter)', share.sharePhoto, { auth: false });
 
 // --- gekoppelde app (Wijnnotities), alleen met een koppelsleutel ---
 route('GET',  '/api/link/me', links.linkMe, { auth: 'link' });
@@ -92,6 +97,9 @@ route('DELETE', '/api/wines/:id', wines.deleteWine);
 route('POST',   '/api/wines/:id/favorite', wines.toggleFavorite);
 route('POST',   '/api/wines/:id/check', wines.setChecked);
 route('POST',   '/api/wines/:id/window', wines.confirmWindow);
+route('GET',    '/api/wines/:id/share', share.getShare);
+route('POST',   '/api/wines/:id/share', share.setShare);
+route('DELETE', '/api/wines/:id/share', share.deleteShare);
 route('POST',   '/api/wines/:id/photos', importer.setWinePhotos);
 route('POST',   '/api/wines/:id/bottles', wines.addBottles);
 route('PUT',    '/api/wines/:id/bottles/:bottleId', wines.updateBottle);

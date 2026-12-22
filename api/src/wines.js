@@ -2,6 +2,7 @@
 import { maybeLastBottle } from './sommelier.js';
 import { mutation } from './mutation.js';
 import { gdb } from './tenant.js';
+import { removeShare } from './share.js';
 import {
   HttpError, json, noContent, readJson, uuid, nowIso, str, num, bool, strArray, oneOf, isoDate, quantity,
   WINE_TYPES, BOTTLE_REMOVE_REASONS, signPhotoUrl, verifyPhotoSig, isValidPhotoKey, photoMeta, getOwnPhoto, safeHttpsUrl, logActivity, SECURITY_HEADERS, hasAiConfidence,
@@ -373,6 +374,7 @@ export async function deleteWine(req, env, { user, params }) {
   }
   for (const key of [w.label_image_key, w.back_image_key]) if (key) await env.FOTOS.delete(key).catch(() => {});
   await env.DB.prepare('DELETE FROM wines WHERE id = ?').bind(params.id).run();
+  await removeShare(env, params.id);
   await logActivity(env, user.id, 'wine.deleted', 'wine', params.id, { name: w.name });
   return json({ ok: true });
 }
