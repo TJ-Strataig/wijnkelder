@@ -86,6 +86,73 @@ export async function token(req, env) {
   return json({ access_token: accessToken, token_type: 'Bearer', expires_at: expiresAt, user: { id: u.id, name: u.name, external_ref: u.external_ref || null } });
 }
 
+// ---- proefnotitieomgeving aanvragen (alleen eigen wijnkelders) ----------------------------------------------
+// Wie een eigen wijnkelder heeft maar nog geen account in Wijnproefnotities, vraagt dat hier aan:
+// 1. Het ingelogde lid krijgt een eenmalige aanvraagcode in een link naar de registratiepagina van Wijnproefnotities.
+// 2. Bij het registreren wisselt de Wijnproefnotities-server de code in; die weet dan bij welke wijnkelder het nieuwe
+//    account hoort (alleen id en naam). De code geeft geen toegang tot de wijnkelder.
+// 3. De hoofdbeheerder keurt goed in Wijnproefnotities; pas dan wordt het account hier vastgelegd (external_ref, zie
+//    linkDecideNotesRequest). Koppelen doet het lid daarna zelf, met de eigen passkey, zoals altijd.
+// De aanvraag staat in app_link_codes; `client` geeft de stap aan. De hoofdbeheerder kan alleen een account
+// vastleggen bij een wijnkelder waarvan het lid dat zelf heeft aangevraagd.
+const REQUEST_OPEN = 'wijnnotities-aanvraag'; // link gemaakt, nog niet geregistreerd
+const REQUEST_SENT = 'wijnnotities-aangemeld'; // geregistreerd, wacht op goedkeuring
+const REQUEST_OPEN_TTL_MS = 60 * 60 * 1000;
+const REQUEST_SENT_TTL_MS = 90 * 24 * 3600 * 1000;
+
+const hasActiveLink = (env, userId) => gdb(env).prepare(
+  "SELECT 1 FROM app_links WHERE user_id = ? AND client = 'wijnnotities' AND revoked_at IS NULL AND expires_at > ? LIMIT 1"
+).bind(userId, nowIso()).first();
+
+export async function notesRequestStatus(req, env, { user }) {
+  if (!user.household_id) return json({ status: 'unavailable' }); // Angela en Tije hebben al een vast account
+  if (await hasActiveLink(env, user.id)) return json({ status: 'linked' });
+  const sent = await gdb(env).prepare('SELECT 1 FROM app_link_codes WHERE user_id = ? AND client = ? AND expires_at > ? LIMIT 1')
+    .bind(user.id, REQUEST_SENT, nowIso()).first();
+  if (sent) return json({ status: 'pending' });
+  const u = await gdb(env).prepare('SELECT external_ref FROM users WHERE id = ?').bind(user.id).first();
+  return json({ status: u?.external_ref ? 'approved' : 'none' });
+}
+
+export async function createNotesRequest(req, env, { user }) {
+  if (!user.household_id) throw new HttpError(403, 'Aanvragen kan alleen vanuit een eigen wijnkelder.');
+  const c = client(env, 'wijnnotities');
+  if (await hasActiveLink(env, user.id)) throw new HttpError(409, 'Je wijnkelder is al gekoppeld met Wijnproefnotities.');
+  await rateLimit(env, `notes-request:${user.id}`, 10, 86400);
+  const code = randomToken(32);
+  await gdb(env).batch([
+    gdb(env).prepare('DELETE FROM app_link_codes WHERE user_id = ? AND client = ?').bind(user.id, REQUEST_OPEN),
+    gdb(env).prepare(
+      "INSERT INTO app_link_codes (code_hash, user_id, client, redirect_uri, code_challenge, expires_at) VALUES (?, ?, ?, ?, '', ?)"
+    ).bind(await sha256Hex(code), user.id, REQUEST_OPEN, c.redirect, plusIso(REQUEST_OPEN_TTL_MS)),
+  ]);
+  await logActivity(env, user.id, 'notes.requested', 'user', user.id);
+  // De code staat achter de #: hij komt niet in serverlogboeken of een Referer-header terecht.
+  return json({ url: `${new URL(c.redirect).origin}/#/registreren/${code}` }, 201);
+}
+
+// Server-naar-server, zonder sessie: Wijnproefnotities wisselt de code in bij het registreren. Eenmalig.
+export async function claimNotesRequest(req, env) {
+  await rateLimit(env, `notes-claim:${clientIp(req)}`, 30, 600);
+  const body = await readJson(req, 1000);
+  const invalid = () => new HttpError(400, 'Deze aanvraag is verlopen of al gebruikt.');
+  if (typeof body.code !== 'string' || !B64URL(43, 43).test(body.code)) throw invalid();
+  const hash = await sha256Hex(body.code);
+  const row = await gdb(env).prepare(
+    'UPDATE app_link_codes SET client = ?, expires_at = ? WHERE code_hash = ? AND client = ? AND expires_at > ? RETURNING user_id'
+  ).bind(REQUEST_SENT, plusIso(REQUEST_SENT_TTL_MS), hash, REQUEST_OPEN, nowIso()).first();
+  if (!row) throw invalid();
+  const u = await requestUser(env, row.user_id);
+  if (!u) throw invalid();
+  await gdb(env).prepare('DELETE FROM app_link_codes WHERE user_id = ? AND client = ? AND code_hash <> ?').bind(u.id, REQUEST_SENT, hash).run();
+  return json({ user: { id: u.id, name: u.name } });
+}
+
+// Actief lid van een ingeschakelde eigen wijnkelder, of null.
+const requestUser = (env, id) => gdb(env).prepare(
+  'SELECT u.id, u.name, u.external_ref FROM users u JOIN households h ON h.id = u.household_id WHERE u.id = ? AND u.disabled = 0 AND h.disabled = 0'
+).bind(id).first();
+
 // ---- beheer door het lid zelf ------------------------------------------------------------------------------
 
 export async function listLinks(req, env, { user }) {
@@ -342,6 +409,33 @@ export async function linkCreateInvite(req, env, { user }) {
   await gdb(env).prepare('DELETE FROM invites WHERE external_ref = ? AND used_at IS NULL').bind(body.ref).run();
   const inv = await makeInvite(env, user, { name, role: 'admin', ownCellar: true, externalRef: body.ref });
   return json({ id: inv.id, token: inv.token, expires_in_hours: inv.expiresInHours }, 201);
+}
+
+// Besluit van de hoofdbeheerder (in Wijnproefnotities) over een aanvraag vanuit een eigen wijnkelder. Goedkeuren legt
+// het account vast; het geeft niemand toegang tot de wijnkelder, koppelen doet het lid zelf.
+export async function linkDecideNotesRequest(req, env, { user }) {
+  if (!isOwner(user)) throw new HttpError(403, 'Alleen de hoofdbeheerder kan aanvragen beoordelen.');
+  const body = await readJson(req, 2000);
+  if (typeof body.approve !== 'boolean') throw new HttpError(400, 'approve moet true of false zijn.');
+  if (typeof body.user_id !== 'string' || !REF_RE.test(body.user_id)) throw new HttpError(400, 'Ongeldig wijnkelderaccount.');
+  const clear = () => gdb(env).prepare('DELETE FROM app_link_codes WHERE user_id = ? AND client IN (?, ?)').bind(body.user_id, REQUEST_OPEN, REQUEST_SENT);
+  if (!body.approve) {
+    await clear().run();
+    return json({ ok: true });
+  }
+  if (typeof body.ref !== 'string' || !REF_RE.test(body.ref)) throw new HttpError(400, 'Ongeldig account.');
+  const target = await requestUser(env, body.user_id);
+  if (!target) throw new HttpError(404, 'Deze wijnkelder bestaat niet meer of is uitgeschakeld.');
+  if (target.external_ref === body.ref) return json({ ok: true }); // eerdere poging lukte hier al
+  const sent = await gdb(env).prepare('SELECT 1 FROM app_link_codes WHERE user_id = ? AND client = ? AND expires_at > ? LIMIT 1')
+    .bind(target.id, REQUEST_SENT, nowIso()).first();
+  if (!sent) throw new HttpError(409, 'Er is geen geldige aanvraag van deze wijnkelder.');
+  if (await hasActiveLink(env, target.id)) throw new HttpError(409, 'Deze wijnkelder is al gekoppeld aan een ander account.');
+  const other = await gdb(env).prepare('SELECT 1 FROM users WHERE external_ref = ? AND disabled = 0 AND id <> ?').bind(body.ref, target.id).first();
+  if (other) throw new HttpError(409, 'Dit account heeft al een andere wijnkelder.');
+  await gdb(env).batch([gdb(env).prepare('UPDATE users SET external_ref = ? WHERE id = ?').bind(body.ref, target.id), clear()]);
+  await logActivity(env, user.id, 'notes.approved', 'user', target.id, { name: target.name });
+  return json({ ok: true });
 }
 
 // Status per Wijnnotities-account: heeft het een eigen wijnkelder of een open uitnodiging?

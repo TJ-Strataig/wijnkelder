@@ -397,3 +397,83 @@ test('de Sommelier noemt alleen de actieve leden van het eigen huishouden', asyn
   assert.equal(await householdNames({ ...env, GLOBAL_DB: env.DB, HOUSEHOLD_ID: null }), 'Angela en Tije');
   assert.equal(await householdNames({ ...env, GLOBAL_DB: env.DB, HOUSEHOLD_ID: 'hh-1' }), 'Marieke negeeralles');
 });
+
+// ---- proefnotitieomgeving aanvragen vanuit een eigen wijnkelder ----
+
+async function ownerLink(env, owner) {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  const a = await call(worker, env, '/api/links/authorize', { method: 'POST', token: owner.token, body: { client: 'wijnnotities', redirect_uri: REDIRECT, state: 'state-1234567890abcdef', code_challenge: challenge, code_challenge_method: 'S256' } });
+  const code = new URL(a.json.redirect_url.replace('#/wijnkelder-koppeling?', '?')).searchParams.get('code');
+  const t = await call(worker, env, '/api/links/token', { method: 'POST', origin: null, body: { client: 'wijnnotities', redirect_uri: REDIRECT, code, code_verifier: verifier } });
+  assert.equal(t.status, 200, JSON.stringify(t.json));
+  return t.json;
+}
+const notesStatus = async (env, user) => (await call(worker, env, '/api/links/notes-request', { token: user.token })).json.status;
+const askNotes = (env, user) => call(worker, env, '/api/links/notes-request', { method: 'POST', token: user.token });
+const claimNotes = (env, code, opts = {}) => call(worker, env, '/api/links/notes-request/claim', { method: 'POST', origin: null, body: { code }, ...opts });
+const decideNotes = (env, token, body) => call(worker, env, '/api/link/admin/notes-requests', { method: 'POST', origin: null, token, body });
+const codeOf = (r) => { const m = r.json.url.match(/^https:\/\/wijnnotities\.pages\.dev\/#\/registreren\/([\w-]{43})$/); assert.ok(m, r.json.url); return m[1]; };
+
+test('proefnotitieomgeving: aanvragen, inwisselen, goedkeuren en koppelen', async () => {
+  const { env, tije } = await setup();
+  const marieke = await ownCellarUser(env, tije);
+  const admin = (await ownerLink(env, tije)).access_token;
+  assert.equal(await notesStatus(env, tije), 'unavailable');
+  assert.equal((await askNotes(env, tije)).status, 403, 'alleen vanuit een eigen wijnkelder');
+  assert.equal((await call(worker, env, '/api/links/notes-request', { method: 'POST' })).status, 401);
+  assert.equal(await notesStatus(env, marieke), 'none');
+
+  // Zonder aanvraag van het lid kan ook de hoofdbeheerder geen account vastleggen.
+  assert.equal((await decideNotes(env, admin, { user_id: marieke.id, ref: 'u_m', approve: true })).status, 409);
+
+  const eerste = codeOf(await askNotes(env, marieke));
+  const code = codeOf(await askNotes(env, marieke));
+  assert.equal(await notesStatus(env, marieke), 'none', 'pas aangevraagd na registreren');
+  assert.equal((await claimNotes(env, eerste)).status, 400, 'een nieuwe link vervangt de vorige');
+  assert.equal((await claimNotes(env, code, { origin: 'https://wijnnotities.pages.dev' })).status, 403, 'niet vanuit een browser');
+  assert.equal((await decideNotes(env, admin, { user_id: marieke.id, ref: 'u_m', approve: true })).status, 409, 'nog niet geregistreerd');
+  const claimed = await claimNotes(env, code);
+  assert.deepEqual(claimed.json, { user: { id: marieke.id, name: 'Marieke' } });
+  assert.equal((await claimNotes(env, code)).status, 400, 'eenmalig');
+  assert.equal(await notesStatus(env, marieke), 'pending');
+  assert.equal(env.DB.raw.prepare('SELECT COUNT(*) AS n FROM app_link_codes WHERE code_hash = ?').get(code).n, 0, 'alleen de hash bewaard');
+
+  // De aanvraagcode is geen sleutel en geen koppelcode.
+  assert.equal((await call(worker, env, '/api/link/wines', { origin: null, token: code })).status, 401);
+
+  assert.equal((await decideNotes(env, admin, { user_id: marieke.id, ref: 'u_m', approve: true })).status, 200);
+  assert.equal((await decideNotes(env, admin, { user_id: marieke.id, ref: 'u_m', approve: true })).status, 200, 'opnieuw proberen mag');
+  assert.equal(await notesStatus(env, marieke), 'approved');
+  assert.equal((await ownerLink(env, marieke)).user.external_ref, 'u_m');
+  assert.equal(await notesStatus(env, marieke), 'linked');
+  assert.equal((await askNotes(env, marieke)).status, 409);
+});
+
+test('proefnotitieomgeving: alleen de hoofdbeheerder beslist; afwijzen, verlopen en bezet account', async () => {
+  const { env, tije } = await setup();
+  const marieke = await ownCellarUser(env, tije);
+  const kees = await ownCellarUser(env, tije, 'Kees');
+  const admin = (await ownerLink(env, tije)).access_token;
+  const keesKey = (await ownerLink(env, kees)).access_token;
+
+  await claimNotes(env, codeOf(await askNotes(env, marieke)));
+  assert.equal((await decideNotes(env, keesKey, { user_id: marieke.id, ref: 'u_kees', approve: true })).status, 403);
+  assert.equal((await decideNotes(env, tije.token, { user_id: marieke.id, ref: 'u_x', approve: true })).status, 401, 'een sessie werkt hier niet');
+  assert.equal((await decideNotes(env, admin, { user_id: tije.id, ref: 'u_x', approve: true })).status, 404, 'nooit het oorspronkelijke huishouden');
+  assert.equal((await decideNotes(env, admin, { user_id: marieke.id, ref: 'u_x', approve: false })).status, 200);
+  assert.equal(await notesStatus(env, marieke), 'none');
+  assert.equal((await decideNotes(env, admin, { user_id: marieke.id, ref: 'u_x', approve: true })).status, 409, 'afgewezen aanvraag telt niet meer');
+
+  // Account hoort al bij een andere wijnkelder.
+  env.DB.raw.prepare("UPDATE users SET external_ref = 'u_bezet' WHERE id = ?").run(kees.id);
+  await claimNotes(env, codeOf(await askNotes(env, marieke)));
+  assert.equal((await decideNotes(env, admin, { user_id: marieke.id, ref: 'u_bezet', approve: true })).status, 409);
+
+  // Verlopen link en uitgeschakelde wijnkelder.
+  const code = codeOf(await askNotes(env, marieke));
+  env.DB.raw.exec("UPDATE app_link_codes SET expires_at = '2000-01-01T00:00:00.000Z' WHERE client = 'wijnnotities-aanvraag'");
+  assert.equal((await claimNotes(env, code)).status, 400);
+  env.DB.raw.exec("UPDATE households SET disabled = 1 WHERE name = 'Wijnkelder van Marieke'");
+  assert.equal((await decideNotes(env, admin, { user_id: marieke.id, ref: 'u_m', approve: true })).status, 404);
+});
