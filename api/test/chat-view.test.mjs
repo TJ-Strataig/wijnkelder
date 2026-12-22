@@ -12,7 +12,6 @@ await mock.module('../../web/js/api.js', { namedExports: { session: { user: { na
 await mock.module('../../web/js/data.js', { namedExports: { invalidateWines: () => { invalidated++; } } });
 await mock.module('../../web/js/photos.js', { namedExports: { labelPhotoPicker: () => ({}) } });
 await mock.module('../../web/js/lightbox.js', { namedExports: { zoomable: (n) => n } });
-await mock.module('../../web/js/design.js', { namedExports: { heading: (t) => t } });
 globalThis.window = { matchMedia: () => ({ matches: false }), SpeechRecognition: class { constructor() { rec = this; } start() {} } };
 globalThis.requestAnimationFrame = () => {};
 globalThis.document = { body: el('body') };

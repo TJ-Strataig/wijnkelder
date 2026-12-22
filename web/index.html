@@ -18,9 +18,9 @@
   <meta name="apple-mobile-web-app-title" content="Wijnkelder" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="format-detection" content="telephone=no" />
-  <link rel="stylesheet" href="css/app.css?v=50" />
+  <link rel="stylesheet" href="css/app.css?v=51" />
 </head>
-<body>
+<body class="design-gallery">
   <a class="skip" href="#main">Naar inhoud</a>
   <div id="app" class="app">
     <header class="topbar" id="topbar" hidden>
@@ -31,7 +31,6 @@
       <nav class="sidenav" id="sidenav" aria-label="Hoofdmenu"></nav>
       <div class="topbar-right">
         <button class="icon-btn bell" id="bell" title="Meldingen" aria-label="Meldingen">🔔</button>
-        <button class="icon-btn" id="design-toggle" title="Wissel ontwerp" aria-label="Wissel ontwerp">◐</button>
         <button class="icon-btn" id="theme-toggle" title="Donker/licht thema" aria-label="Thema wisselen">◐</button>
         <span class="user-chip" id="user-chip"></span>
       </div>
@@ -39,8 +38,6 @@
     <main id="main" class="main" tabindex="-1"></main>
     <div class="bottomnav-wrap" id="bottomnav-wrap" hidden>
       <nav class="bottomnav" id="bottomnav" aria-label="Menu"></nav>
-      <button class="bottomnav-arrow prev" type="button" tabindex="-1" aria-hidden="true" title="Meer menu links">‹</button>
-      <button class="bottomnav-arrow next" type="button" tabindex="-1" aria-hidden="true" title="Meer menu rechts">›</button>
     </div>
   </div>
   <div id="toasts" class="toasts" aria-live="polite"></div>

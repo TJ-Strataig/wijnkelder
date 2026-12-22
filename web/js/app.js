@@ -5,7 +5,6 @@ import { session } from './api.js';
 import { logout } from './auth.js';
 import { COPYRIGHT } from '../config.js';
 import { invalidateWines } from './data.js';
-import { applyDesign, designLabel, getDesign, isGallery, nextDesign, toggleDesign } from './design.js';
 import * as login from './views/login.js';
 import * as cellar from './views/cellar.js';
 import * as wine from './views/wine.js';
@@ -29,16 +28,15 @@ const NAV = [
   { path: '/kelder', label: 'Kelder', ico: '🍷' },
   { path: '/toevoegen', label: 'Toevoegen', ico: '＋' },
   { path: '/sommelier', label: 'Sommelier', ico: '🎩' },
-  { path: '/historie', label: 'Historie', ico: '📜' },
+  { path: '/historie', label: 'Gedronken', ico: '📜' },
   { path: '/inzichten', label: 'Inzichten', ico: '👅' },
   { path: '/voorraad', label: 'Voorraad', ico: '🛒' },
   { path: '/instellingen', label: 'Instellingen', ico: '⚙️' },
   { path: '/meer', label: 'Meer', ico: '☰' },
 ];
 
-// Ontwerp Galerij: onderbalk met vier vaste onderdelen; de rest staat onder Meer. Op desktop past het volledige menu.
-const GALLERY_LABELS = { '/historie': 'Gedronken' };
-const GALLERY_BOTTOM = ['/kelder', '/toevoegen', '/historie', '/meer'];
+// Onderbalk met vier vaste onderdelen; de rest staat onder Meer. Op desktop past het volledige menu.
+const BOTTOM_NAV = ['/kelder', '/toevoegen', '/historie', '/meer'];
 
 const MENU_GROUPS = [
   { path: '/voorraad', label: 'Voorraad', links: [
@@ -87,37 +85,20 @@ export function navigate(path) {
   location.hash = path.startsWith('#') ? path : `#${path}`;
 }
 
-let activeNav = null;
 function renderNav(active) {
-  activeNav = active;
   const user = session.user;
   const side = document.getElementById('sidenav');
   const bottom = document.getElementById('bottomnav');
   clear(side); clear(bottom);
-  const gallery = isGallery();
-  const bottomActive = gallery && !GALLERY_BOTTOM.includes(active) ? '/meer' : active;
+  const bottomActive = BOTTOM_NAV.includes(active) ? active : '/meer';
   const navLink = (n, current) => el('a', { href: `#${n.path}`, class: current === n.path ? 'active' : '' },
-    el('span', { class: `ico ico-${n.path.slice(1)}`, text: n.ico }), (gallery && GALLERY_LABELS[n.path]) || n.label);
+    el('span', { class: `ico ico-${n.path.slice(1)}`, text: n.ico }), n.label);
   for (const n of NAV) {
     side.append(navLink(n, active));
-    if (!gallery || GALLERY_BOTTOM.includes(n.path)) bottom.append(navLink(n, bottomActive));
+    if (BOTTOM_NAV.includes(n.path)) bottom.append(navLink(n, bottomActive));
   }
-  // Op een smal scherm past niet de hele onderbalk; zet het actieve onderdeel in beeld.
-  const current = bottom.querySelector('a.active');
-  if (current && bottom.scrollWidth > bottom.clientWidth) bottom.scrollLeft = Math.max(0, current.offsetLeft - (bottom.clientWidth - current.offsetWidth) / 2);
-  updateNavHints();
   document.getElementById('user-chip').textContent = user ? user.name : '';
   refreshBell();
-}
-
-// Onderbalk: een pijltje met vervaging aan de kant waar nog menu-onderdelen buiten beeld staan.
-function updateNavHints() {
-  const wrap = document.getElementById('bottomnav-wrap');
-  const bottom = document.getElementById('bottomnav');
-  if (!wrap || !bottom || wrap.hidden) return;
-  const max = bottom.scrollWidth - bottom.clientWidth;
-  wrap.classList.toggle('more-left', max > 2 && bottom.scrollLeft > 2);
-  wrap.classList.toggle('more-right', max > 2 && bottom.scrollLeft < max - 2);
 }
 
 // Hoogte van de vaste bovenbalk als CSS-variabele, zodat een plakkende actiebalk er net onder blijft (niet erachter).
@@ -131,28 +112,12 @@ function initTopbarHeight() {
   window.addEventListener('resize', set);
 }
 
-function initNavHints() {
-  const wrap = document.getElementById('bottomnav-wrap');
-  const bottom = document.getElementById('bottomnav');
-  if (!wrap || !bottom) return;
-  bottom.addEventListener('scroll', updateNavHints, { passive: true });
-  window.addEventListener('resize', updateNavHints);
-  if ('ResizeObserver' in window) new ResizeObserver(updateNavHints).observe(bottom);
-  for (const arrow of wrap.querySelectorAll('.bottomnav-arrow')) {
-    arrow.addEventListener('click', () => {
-      const direction = arrow.classList.contains('prev') ? -1 : 1;
-      const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      bottom.scrollBy({ left: direction * bottom.clientWidth * 0.7, behavior: smooth ? 'smooth' : 'auto' });
-    });
-  }
-}
-
 function renderMore(main) {
   const user = session.user;
   const links = [
     ['/overzicht', '📋', 'Wijnoverzicht', 'Alle wijnen in één tabel: bewerken, selecteren, verwijderen en AI-check (handig op een groot scherm)'],
     ['/nieuws', '📰', 'Wijnnieuws', 'Het laatste uit de wijnwereld, met bovenaan wat over jullie kelder gaat'],
-    ['/historie', '📜', isGallery() ? GALLERY_LABELS['/historie'] : 'Historie', 'Gedronken flessen, proefnotities, activiteitenlog'],
+    ['/historie', '📜', 'Gedronken', 'Gedronken flessen, proefnotities, activiteitenlog'],
     ['/sommelier', '🎩', 'De Sommelier', 'Chat, In de winkel: fles fotograferen, Vanavond: spijs & wijn, restaurantadvies en verlanglijst'],
     ['/inzichten', '👅', 'Inzichten', 'Smaakprofielen, prijs-kwaliteit, jaaroverzicht en statistieken'],
     ['/voorraad', '🛒', 'Voorraad', 'Aankooplijst, inventarisatie, cadeaus, herkomst en wijnhuizen'],
@@ -178,18 +143,6 @@ async function refreshBell() {
   } catch { /* stil */ }
 }
 window.addEventListener('DOMContentLoaded', () => {
-  applyDesign();
-  const designToggle = document.getElementById('design-toggle');
-  designToggle?.addEventListener('click', () => {
-    toast(`Ontwerp ${designLabel(toggleDesign())} actief`, 'ok');
-  });
-  const labelToggle = () => {
-    if (!designToggle) return;
-    designToggle.title = `Ontwerp ${designLabel(nextDesign())} gebruiken`;
-    designToggle.setAttribute('aria-label', designToggle.title);
-  };
-  labelToggle();
-  window.addEventListener('wk:design', labelToggle);
   const bell = document.getElementById('bell');
   bell?.addEventListener('click', async () => {
     const { notifications } = await api.get('/api/notifications');
@@ -258,7 +211,7 @@ async function render() {
       href: `#${link}`, class: link === path ? 'active' : '',
       ...(link === path ? { 'aria-current': 'page' } : {}),
     }, label))));
-  if (group && isGallery()) {
+  if (group) {
     // Op een smal scherm past niet elk onderdeel; zet het actieve in beeld.
     const menu = content.querySelector('.section-menu');
     const current = menu?.querySelector('a.active');
@@ -290,18 +243,10 @@ function initTheme() {
 }
 
 window.addEventListener('hashchange', render);
-// Ander ontwerp gekozen: menu bijwerken. Alleen pagina's zonder invoer opnieuw tekenen, zodat er geen invoer verdwijnt.
-window.addEventListener('wk:design', () => {
-  if (FRAMED || !session.token) return;
-  if (/^\/(kelder|historie|wijn\/[^/]+)$/.test(parseHash().path)) render();
-  else if (activeNav) renderNav(activeNav);
-});
 window.addEventListener('wk:logout', () => { invalidateWines(); navigate('/login'); });
 if (!FRAMED) {
   initTheme();
-  initNavHints();
   initTopbarHeight();
-  applyDesign(getDesign());
   render();
 }
 

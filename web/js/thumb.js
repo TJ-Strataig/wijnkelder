@@ -1,4 +1,4 @@
-// Flesfoto als klein beeld bij een regel (ontwerp Galerij); zonder foto een fles in de kleur van de wijn.
+// Flesfoto als klein beeld bij een regel; zonder foto een fles in de kleur van de wijn.
 import { el } from './util.js';
 import { photoUrl } from './api.js';
 import { zoomable } from './lightbox.js';

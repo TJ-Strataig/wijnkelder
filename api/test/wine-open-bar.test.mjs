@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as util from '../../web/js/util.js';
 import { el, clear, button } from './view-fixture.mjs';
 
-// Galerij: de balk "Fles openen" staat op de telefoon in het vaste menu en mag daar nooit blijven hangen.
+// De balk "Fles openen" staat op de telefoon in het vaste menu en mag daar nooit blijven hangen.
 const wrap = el('div', { id: 'bottomnav-wrap' });
 globalThis.document = { body: el('body', {}, wrap), getElementById: (id) => (id === 'bottomnav-wrap' ? wrap : null) };
 const dialogs = [];
@@ -16,18 +16,16 @@ await mock.module('../../web/js/lightbox.js', { namedExports: { zoomable: (img) 
 await mock.module('../../web/js/aiReview.js', { namedExports: { reviewDialog() {} } });
 await mock.module('../../web/js/views/producers.js', { namedExports: { producerPanel: () => el('div') } });
 const { render } = await import('../../web/js/views/wine.js');
-const design = (name) => { globalThis.localStorage = { getItem: (key) => (key === 'wijnkelder.design' ? name : null) }; };
 const bars = () => wrap.querySelectorAll('.open-bar');
 const flush = async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve)); };
-async function open(name, connected = true) {
-  design(name);
+async function open(connected = true) {
   const main = el('main');
   if (connected) document.body.append(main);
   return { main, view: await render(main, { params: ['w1'], navigate() {} }) };
 }
 
 test('de balk staat één keer in het menu, werkt en volgt de voorraad', async () => {
-  const { main, view } = await open('gallery');
+  const { main, view } = await open();
   assert.equal(bars().length, 1);
   assert.match(bars()[0].textContent, /2\s+flessen op voorraad/);
   await button(wrap, 'Fles openen').click();
@@ -44,21 +42,13 @@ test('de balk staat één keer in het menu, werkt en volgt de voorraad', async (
 });
 
 test('de balk verdwijnt bij het verlaten van de pagina en komt niet van een verlaten pagina', async () => {
-  const first = await open('gallery');
+  const first = await open();
   first.view.destroy();
   assert.equal(bars().length, 0);
-  const current = await open('gallery');
-  const late = await open('gallery', false);
+  const current = await open();
+  const late = await open(false);
   late.view.destroy();
   assert.equal(bars().length, 1);
   current.view.destroy();
   assert.equal(bars().length, 0);
-});
-
-test('Modern en Klassiek hebben geen balk', async () => {
-  for (const name of ['modern', 'classic']) {
-    const { main, view } = await open(name);
-    assert.equal(bars().length + main.querySelectorAll('.open-bar').length, 0);
-    view.destroy();
-  }
 });

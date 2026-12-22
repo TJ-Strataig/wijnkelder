@@ -3,7 +3,6 @@ import { el, clear, select, typeLabel, TYPE_ICONS, wineTitle, drinkStatus } from
 import { api } from '../api.js';
 import { DISHES, winesForDish, dishesForWine, matchDishText } from '../pairings.js';
 import { wineCard } from './cellar.js';
-import { isGallery } from '../design.js';
 import { bottleThumb } from '../thumb.js';
 
 export function renderDishMatches(result, wines, dishText, selectedId = '') {
@@ -36,9 +35,9 @@ export async function renderPairingAdvice(result, wines, dish) {
     if (!w) continue;
     const st = drinkStatus(w);
     result.append(el('div', { class: 'card suggestion' },
-      isGallery() ? bottleThumb(w) : el('div', { class: 'score', text: s.score !== null ? `${s.score}` : '★' }),
+      bottleThumb(w),
       el('div', {},
-        isGallery() && s.score !== null ? el('span', { class: 'history-score suggestion-score', title: 'Hoe goed de wijn past, van 100', text: String(s.score) }) : null,
+        s.score !== null ? el('span', { class: 'history-score suggestion-score', title: 'Hoe goed de wijn past, van 100', text: String(s.score) }) : null,
         el('a', { href: `#/wijn/${w.id}`, style: { fontWeight: 600, textDecoration: 'none', color: 'inherit', fontSize: '1.05rem' }, text: `${TYPE_ICONS[w.type] || ''} ${wineTitle(w)}` }),
         el('div', { class: 'small muted', text: [typeLabel(w.type), w.region || w.country, `${w.bottles_in_cellar} fles(sen)`, st?.label].filter(Boolean).join(' · ') }),
         el('p', { style: { margin: '0.4rem 0 0' }, text: s.reason || '' }),
