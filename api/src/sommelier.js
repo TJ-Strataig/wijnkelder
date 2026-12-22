@@ -1,6 +1,6 @@
 // Sommelier-functies: "Wat drinken we vanavond?", restaurant-modus (wijnkaart lezen), en de wekelijkse/dagelijkse push.
 import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, logActivity, aiLimit } from './util.js';
-import { chatJson } from './ai.js';
+import { chatJson, PAIRING_RULES, TASTE_SQL, tasteText, scoresPerWine } from './ai.js';
 import { addNotification } from './insights.js';
 import { gdb, householdOf } from './tenant.js';
 import { drinkStatus, currentYear, DRINK_STATUS_LABELS } from './drinkStatus.js';
@@ -20,17 +20,18 @@ export async function householdNames(env) {
 async function cellarContext(env) {
   const year = currentYear();
   const wines = (await env.DB.prepare(
-    `SELECT w.id, w.name, w.producer, w.country, w.region, w.type, w.vintage, w.grapes, w.body, w.sweetness, w.drink_from, w.drink_until, w.peak_from, w.peak_until, w.food_pairings, w.estimated_price,
+    `SELECT w.id, w.name, w.producer, w.country, w.region, w.type, w.vintage, w.grapes, w.body, w.sweetness, w.tannin, w.acidity, w.drink_from, w.drink_until, w.peak_from, w.peak_until, w.food_pairings, w.estimated_price,
             COUNT(b.id) AS bottles, AVG(b.price) AS price,
             (SELECT AVG(rating) FROM tasting_notes t WHERE t.wine_id = w.id) AS avg_rating,
             (SELECT MAX(removed_at) FROM bottles b2 WHERE b2.wine_id = w.id AND b2.status = 'consumed') AS last_drunk
      FROM wines w JOIN bottles b ON b.wine_id = w.id AND b.status = 'in_cellar' GROUP BY w.id LIMIT 400`
   ).all()).results;
   const recent = (await env.DB.prepare(`SELECT w.name, w.type, w.region, b.removed_at FROM bottles b JOIN wines w ON w.id = b.wine_id WHERE b.status = 'consumed' AND b.removed_at >= date('now', '-21 days') ORDER BY b.removed_at DESC LIMIT 10`).all()).results;
-  const tastes = (await env.DB.prepare(`SELECT u.name AS user_name, w.type, w.grapes, w.region, AVG(t.rating) AS avg, COUNT(*) AS n FROM tasting_notes t JOIN users u ON u.id = t.user_id JOIN wines w ON w.id = t.wine_id WHERE t.rating IS NOT NULL GROUP BY u.name, w.type, w.region ORDER BY n DESC LIMIT 40`).all()).results;
+  const tastes = (await env.DB.prepare(TASTE_SQL).all()).results;
+  const scores = await scoresPerWine(env);
   const lines = wines.map((w) => {
     const status = DRINK_STATUS_LABELS[drinkStatus(w, year)].toLowerCase();
-    return `${w.id}|${w.producer || ''} ${w.name}${w.vintage ? ' ' + w.vintage : ''}|${w.type}|${w.region || w.country || ''}|${parse(w.grapes, []).join('/')}|${w.body || ''}|${status}|€${Math.round(w.price || w.estimated_price || 0)}|score ${w.avg_rating ? Math.round(w.avg_rating) : '-'}|${w.bottles} fl${w.last_drunk ? '|laatst ' + w.last_drunk : ''}`;
+    return `${w.id}|${w.producer || ''} ${w.name}${w.vintage ? ' ' + w.vintage : ''}|${w.type}|${w.region || w.country || ''}|${parse(w.grapes, []).join('/')}|${w.body || ''}|${w.sweetness || ''}|${w.tannin || '?'}|${w.acidity || '?'}|${status}|€${Math.round(w.price || w.estimated_price || 0)}|score ${scores.of(w.id)}|${w.bottles} fl${w.last_drunk ? '|laatst ' + w.last_drunk : ''}`;
   });
   return { wines, lines, recent, tastes, year };
 }
@@ -44,8 +45,8 @@ export async function tonight(req, env, { user }) {
   const now = new Date();
   const wish = [body.dish && `eten: ${str(body.dish, { max: 200 })}`, body.mood && `stemming: ${str(body.mood, { max: 100 })}`, body.guests && `gezelschap: ${str(body.guests, { max: 100 })}`, body.occasion && `gelegenheid: ${str(body.occasion, { max: 100 })}`].filter(Boolean).join('; ');
   const result = await chatJson(env, [
-    { role: 'system', content: `Je bent de huissommelier van ${await householdNames(env)}. Kies uit HUN kelder drie flessen voor vanavond: "veilig" (een zekere hit, past bij hun smaak), "verrassing" (iets wat ze zelden pakken of nog nooit proefden), en "nu-open" (een fles met status "snel drinken", "over hoogtepunt" of "nu op z'n best", in die volgorde van urgentie). Houd rekening met: dag (${DAYS[now.getDay()]} — doordeweeks geen topfles, weekend mag), seizoen (${season(now)}), wat ze de laatste weken al dronken (vermijd herhaling), hun scores, en de drinkvensters. Antwoord uitsluitend met JSON: {"summary": "1 zin", "picks": [{"role": "veilig|verrassing|nu-open", "wine_id": "id uit lijst", "reason": "max 2 zinnen, Nederlands, persoonlijk", "serve": "korte serveertip"}]}. Gebruik alleen id's uit de lijst.` },
-    { role: 'user', content: `Wensen: ${wish || 'geen specifieke'}\n\nRecent gedronken: ${ctx.recent.map((r) => `${r.name} (${r.type}, ${r.removed_at})`).join('; ') || 'niets'}\n\nSmaakprofiel (persoon|type|streek|gem. score|aantal): ${ctx.tastes.map((t) => `${t.user_name}|${t.type}|${t.region || '-'}|${Math.round(t.avg)}|${t.n}`).join('; ') || 'nog geen scores'}\n\nKelder (id|wijn|type|herkomst|druiven|body|status|prijs|score|voorraad):\n${ctx.lines.join('\n')}` },
+    { role: 'system', content: `Je bent de huissommelier van ${await householdNames(env)}. Kies uit HUN kelder drie flessen voor vanavond: "veilig" (een zekere hit, past bij hun smaak), "verrassing" (iets wat ze zelden pakken of nog nooit proefden), en "nu-open" (een fles met status "snel drinken", "over hoogtepunt" of "nu op z'n best", in die volgorde van urgentie). Houd rekening met: dag (${DAYS[now.getDay()]} — doordeweeks geen topfles, weekend mag), seizoen (${season(now)}), wat ze de laatste weken al dronken (vermijd herhaling), hun scores, en de drinkvensters. ${body.dish ? PAIRING_RULES : ''}Antwoord uitsluitend met JSON: {"summary": "1 zin", "picks": [{"role": "veilig|verrassing|nu-open", "wine_id": "id uit lijst", "reason": "max 2 zinnen, Nederlands, persoonlijk", "serve": "korte serveertip"}]}. Gebruik alleen id's uit de lijst.` },
+    { role: 'user', content: `Wensen: ${wish || 'geen specifieke'}\n\nRecent gedronken: ${ctx.recent.map((r) => `${r.name} (${r.type}, ${r.removed_at})`).join('; ') || 'niets'}\n\nSmaakprofiel (persoon|type|streek|gem. score|aantal): ${tasteText(ctx.tastes)}\n\nKelder (id|wijn|type|herkomst|druiven|body|zoetheid|tannine|zuren|status|prijs|score|voorraad):\n${ctx.lines.join('\n')}` },
   ], { maxTokens: 1200, temperature: 0.6 });
   const ids = new Map(ctx.wines.map((w) => [w.id, w]));
   const picks = (Array.isArray(result.picks) ? result.picks : []).filter((p) => ids.has(p.wine_id)).slice(0, 3).map((p) => ({ role: ['veilig', 'verrassing', 'nu-open'].includes(p.role) ? p.role : 'veilig', wine: ids.get(p.wine_id), reason: str(p.reason, { max: 400 }), serve: str(p.serve, { max: 200 }) }));
@@ -59,12 +60,12 @@ export async function restaurant(req, env, { user }) {
   const image = body.image;
   if (typeof image !== 'string' || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image)) throw new HttpError(400, 'Stuur de foto van de wijnkaart als data-URL.');
   const known = (await env.DB.prepare(`SELECT w.name, w.producer, w.vintage, w.type, w.region, (SELECT AVG(rating) FROM tasting_notes t WHERE t.wine_id = w.id) AS avg_rating, (SELECT COUNT(*) FROM bottles b WHERE b.wine_id = w.id) AS bottles FROM wines w LIMIT 500`).all()).results;
-  const tastes = (await env.DB.prepare(`SELECT u.name AS user_name, w.type, w.grapes, w.region, AVG(t.rating) AS avg, COUNT(*) AS n FROM tasting_notes t JOIN users u ON u.id = t.user_id JOIN wines w ON w.id = t.wine_id WHERE t.rating IS NOT NULL GROUP BY u.name, w.type, w.region ORDER BY n DESC LIMIT 40`).all()).results;
+  const tastes = (await env.DB.prepare(TASTE_SQL).all()).results;
   const dish = str(body.dish, { max: 200 }), budget = num(body.budget, { min: 0, max: 10000 });
   const result = await chatJson(env, [
     { role: 'system', content: `Je bent de persoonlijke sommelier van ${await householdNames(env)} en zit mee in een restaurant. Lees de wijnkaart op de foto. Antwoord uitsluitend met JSON: {"wines": [{"name": "zoals op de kaart", "producer": "", "vintage": 2020, "type": "rood|wit|rose|mousserend|port|dessert|versterkt|oranje|overig", "price": 45, "by_glass": false, "known": false, "known_note": "hun eigen score/ervaring als ze deze wijn (of dit huis) kennen, anders null", "fit": 0-100, "reason": "waarom wel/niet, max 2 zinnen, Nederlands"}], "top3": ["namen"], "summary": "1-2 zinnen advies", "avoid": ["wat niet te doen"]}. "known" is true als de wijn of het wijnhuis voorkomt in hun collectie/historie. "fit" combineert hun smaakprofiel, het gerecht, budget en prijs-kwaliteit op de kaart.` },
     { role: 'user', content: [
-      { type: 'text', text: `${dish ? `We eten: ${dish}. ` : ''}${budget ? `Budget ongeveer € ${budget} per fles. ` : ''}\nOnze collectie/historie (naam|producent|jaar|type|streek|onze score|flessen): ${known.map((k) => `${k.name}|${k.producer || ''}|${k.vintage || ''}|${k.type}|${k.region || ''}|${k.avg_rating ? Math.round(k.avg_rating) : '-'}|${k.bottles}`).join('; ')}\nSmaakprofiel: ${tastes.map((t) => `${t.user_name}|${t.type}|${t.region || '-'}|${Math.round(t.avg)}|${t.n}`).join('; ') || 'nog geen scores'}` },
+      { type: 'text', text: `${dish ? `We eten: ${dish}. ` : ''}${budget ? `Budget ongeveer € ${budget} per fles. ` : ''}\nOnze collectie/historie (naam|producent|jaar|type|streek|onze score|flessen): ${known.map((k) => `${k.name}|${k.producer || ''}|${k.vintage || ''}|${k.type}|${k.region || ''}|${k.avg_rating ? Math.round(k.avg_rating) : '-'}|${k.bottles}`).join('; ')}\nSmaakprofiel: ${tasteText(tastes)}` },
       { type: 'image_url', image_url: { url: image, detail: 'high' } },
     ] },
   ], { maxTokens: 2500, temperature: 0.3 });

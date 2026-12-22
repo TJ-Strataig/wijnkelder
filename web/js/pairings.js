@@ -32,6 +32,23 @@ export const DISHES = [
   { id: 'kerst', name: 'Feestdiner (kalkoen, rollade, gourmet)', group: 'Vlees', types: { rood: 1, wit: 0.8, mousserend: 0.7 }, body: ['medium', 'vol'], grapes: ['pinot noir', 'chardonnay', 'merlot', 'syrah', 'cabernet sauvignon', 'champagne', 'grenache'], keywords: ['kerst', 'feest', 'kalkoen', 'rollade', 'gourmet', 'diner'] },
 ];
 
+// Zuren en tannine per gerecht. Vet en eiwit vragen om tannine; vis, pittig eten en zoet maken tannine juist hard of bitter.
+// Zuur, vet en zout eten vraagt om een wijn met frisse zuren. Een gerecht dat hier niet staat, stelt geen eis.
+const STRUCTURE = {
+  biefstuk: { tannin: 'graag' }, lam: { tannin: 'graag' }, bbq: { tannin: 'graag' }, oudekaas: { tannin: 'graag' },
+  varken: { acidity: 'graag' }, charcuterie: { acidity: 'graag' }, aperitief: { acidity: 'graag' }, salade: { acidity: 'graag' },
+  witvis: { tannin: 'mijd', acidity: 'graag' }, vettevis: { tannin: 'mijd', acidity: 'graag' }, schaaldieren: { tannin: 'mijd', acidity: 'graag' }, sushi: { tannin: 'mijd', acidity: 'graag' },
+  aziatisch: { tannin: 'mijd', acidity: 'graag' }, indiaas: { tannin: 'mijd' }, mexicaans: { tannin: 'mijd' },
+  'pasta-tomaat': { acidity: 'graag' }, 'pasta-room': { tannin: 'mijd', acidity: 'graag' },
+  jongekaas: { tannin: 'mijd', acidity: 'graag' }, geitenkaas: { tannin: 'mijd', acidity: 'graag' }, blauwekaas: { tannin: 'mijd' },
+  fruitdessert: { tannin: 'mijd', acidity: 'graag' }, vega: { tannin: 'mijd' },
+};
+const STRUCTURE_POINTS = { graag: { hoog: 8, medium: 3, laag: -8 }, mijd: { hoog: -20, medium: -8 } };
+const structureScore = (wine, dish) => ['tannin', 'acidity'].reduce((sum, k) => sum + (STRUCTURE_POINTS[STRUCTURE[dish.id]?.[k]]?.[norm(wine[k])] || 0), 0);
+
+// Eigen proefscores: 75 is neutraal, een favoriet (100) krijgt 10 punten extra. Zonder score verandert er niets.
+const ratingScore = (wine) => (wine.avg_rating ? Math.max(-15, Math.min(10, Math.round((wine.avg_rating - 75) * 0.4))) : 0);
+
 export const DISH_GROUPS = [...new Set(DISHES.map((d) => d.group))];
 
 function norm(s) { return String(s || '').toLowerCase(); }
@@ -57,6 +74,8 @@ export function scoreWineForDish(wine, dish) {
     score -= 15;
   }
 
+  score += structureScore(wine, dish);
+
   const pairings = (wine.food_pairings || []).map(norm);
   if (pairings.some((p) => dish.keywords.some((k) => p.includes(k)) || norm(dish.name).split(/[\s/&(),]+/).some((w) => w.length > 3 && p.includes(w)))) score += 15;
 
@@ -67,8 +86,9 @@ export function winesForDish(wines, dishId, { min = 45 } = {}) {
   const dish = DISHES.find((d) => d.id === dishId);
   if (!dish) return [];
   return wines
-    .map((w) => ({ wine: w, score: scoreWineForDish(w, dish) }))
-    .filter((x) => x.score >= min)
+    .map((w) => ({ wine: w, match: scoreWineForDish(w, dish) }))
+    .filter((x) => x.match >= min) // eigen scores bepalen de volgorde, niet of een wijn past
+    .map(({ wine, match }) => ({ wine, score: Math.max(0, Math.min(100, match + ratingScore(wine))) }))
     .sort((a, b) => b.score - a.score);
 }
 
