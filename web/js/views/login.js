@@ -17,7 +17,7 @@ function afterLogin() {
 export async function render(main, { query, mode, navigate }) {
   const card = el('div', { class: 'card' });
   main.append(el('div', { class: 'hero' }, card), el('p', { class: 'muted small copyright', text: COPYRIGHT }));
-  card.append(el('img', { src: 'icons/icon.svg', alt: '', width: 72, height: 72, style: { borderRadius: '18px' } }));
+  card.append(el('img', { src: 'icons/icon-192.png', alt: '', width: 72, height: 72, style: { borderRadius: '18px' } }));
   card.append(el('h1', { class: 'hero-title', text: 'Wijnkelder' }));
   // Een genodigde voor een eigen wijnkelder hoort niet de naam van het oorspronkelijke huishouden te zien.
   if (mode !== 'register') card.append(el('p', { class: 'muted', text: APP_NAME }));

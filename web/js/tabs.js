@@ -15,7 +15,7 @@ export async function renderTabs(main, { path, query, tabs, param = 'tab' }) {
       params.set(param, tab.key);
       window.history.replaceState(null, '', `#${path}?${params}`);
       await show(tab);
-    } }, heading(tab.label));
+    } }, [tab.label].flat().map(heading));
     buttons.set(tab.key, button);
     bar.append(button);
   }
