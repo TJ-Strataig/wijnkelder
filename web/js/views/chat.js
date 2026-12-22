@@ -16,7 +16,9 @@ const QUICK = [
   ['🗂️ Wachtrij', 'Wat staat er in de beoordelingswachtrij?'],
 ];
 
-const TOOL_LABEL = { zoek_kelder: 'kelder doorzocht', wijn_details: 'wijn bekeken', herken_etiket: 'etiket herkend', lees_wijnkaart: 'wijnkaart gelezen', zet_in_wachtrij: 'in wachtrij gezet', voeg_toe_aan_kelder: 'toegevoegd', fles_afboeken: 'fles afgeboekt', kies_vanavond: 'suggesties gekozen', verlanglijst: 'verlanglijst', drinkvensters: 'drinkvensters bekeken', wachtrij_status: 'wachtrij bekeken', onderwerpbewaking: 'onderwerp geweigerd' };
+const TOOL_LABEL = { zoek_kelder: 'kelder doorzocht', wijn_details: 'wijn bekeken', herken_etiket: 'etiket herkend', lees_wijnkaart: 'wijnkaart gelezen', zet_in_wachtrij: 'in wachtrij gezet', voeg_toe_aan_kelder: 'toegevoegd', fles_afboeken: 'fles afgeboekt', kies_vanavond: 'suggesties gekozen', verlanglijst: 'verlanglijst', drinkvensters: 'drinkvensters bekeken', wachtrij_status: 'wachtrij bekeken', onderwerpbewaking: 'onderwerp geweigerd', voorstel: 'voorstel gemaakt' };
+
+const PROPOSAL_STATE = { bezig: 'Wordt uitgevoerd. Ververs de pagina voor de uitkomst.', geannuleerd: 'Geannuleerd, er is niets gewijzigd', vervangen: 'Vervangen door een nieuwer voorstel', verlopen: 'Verlopen. Vraag het opnieuw als je dit nog wilt.' };
 
 export async function render(main) {
   main.classList.add('chat-main');
@@ -63,8 +65,39 @@ export async function render(main) {
     if (m.content && !['📷 (foto)', '📷 (voor- en achterkant)'].includes(m.content)) b.append(...renderText(m.content));
     if (m.actions?.length) b.append(el('div', { class: 'chat-actions', text: m.actions.map((a) => a.staged_intake_id ? 'etiket herkend · klaar om toe te voegen' : TOOL_LABEL[a.tool] || a.tool).filter((v, i, a) => a.indexOf(v) === i).join(' · ') }));
     if (m.actions?.some((a) => a.staged_intake_id)) b.append(el('a', { class: 'btn ghost sm', href: '#/toevoegen?tab=bulk&bulkTab=queue', text: 'Controleer en voeg toe →' }));
+    for (const a of m.actions || []) if (a.proposal) b.append(proposalCard(a.proposal));
     if (m.created_at) b.append(el('div', { class: 'chat-time', text: fmtDateTime(m.created_at) }));
     return b;
+  }
+
+  // Voorstel van de Sommelier: toont precies wat er verandert. Pas de knop Bevestigen voert het uit (op de server).
+  function proposalCard(proposal) {
+    const card = el('div', { class: 'chat-proposal', role: 'group', 'aria-label': 'Voorstel' });
+    const draw = (p) => {
+      clear(card);
+      card.append(el('strong', { text: p.title }), ...p.lines.map((line) => el('div', { class: 'small', text: line })));
+      if (p.state !== 'open') {
+        const text = p.state === 'uitgevoerd' ? `✓ ${p.result}` : p.state === 'mislukt' ? `Niet gelukt: ${p.result}` : PROPOSAL_STATE[p.state] || p.state;
+        card.append(el('div', { class: `small chat-proposal-state ${p.state === 'uitgevoerd' ? 'ok' : ''}`, role: 'status', text }));
+        if (p.state === 'uitgevoerd' && p.wine_id) card.append(el('a', { class: 'small', href: `#/wijn/${p.wine_id}`, text: 'Bekijk de wijn →' }));
+        return;
+      }
+      const yes = el('button', { class: 'btn gold sm', type: 'button', text: 'Bevestigen' });
+      const no = el('button', { class: 'btn ghost sm', type: 'button', text: 'Annuleren' });
+      const decide = async (akkoord) => {
+        yes.disabled = no.disabled = true;
+        try {
+          const r = await api.post('/api/sommelier/chat/voorstel', { id: p.id, akkoord });
+          if (akkoord) invalidateWines();
+          draw(r.proposal);
+        } catch (e) { toast(e.message, 'error'); yes.disabled = no.disabled = false; }
+      };
+      yes.addEventListener('click', () => decide(true));
+      no.addEventListener('click', () => decide(false));
+      card.append(el('div', { class: 'small muted', text: 'Nog niet uitgevoerd' }), el('div', { class: 'row' }, yes, no));
+    };
+    draw(proposal);
+    return card;
   }
 
   // Eenvoudige opmaak: regels, opsommingen en **vet**; alles via textContent (geen HTML-injectie mogelijk)
@@ -90,7 +123,7 @@ export async function render(main) {
     clear(log);
     try {
       const { messages } = await api.get('/api/sommelier/chat');
-      if (!messages.length) log.append(el('div', { class: 'chat-msg som' }, ...renderText(`Goedendag ${session.user?.name || ''}! Ik ben jullie huissommelier. Ik ken de kelder en help met:\n- **wat je vanavond opent** (evt. bij een gerecht)\n- **etiketten toevoegen**: kies "Wijn toevoegen via foto" om een wijn te herkennen en als concept klaar te zetten\n- **wijnkaarten** in een restaurant: foto + wat je eet\n- **voorraad, drinkvensters, verlanglijst** en het afboeken van een fles met proefnotitie\n\nIk praat alleen over wijn. Waarmee kan ik helpen? 🍷`)));
+      if (!messages.length) log.append(el('div', { class: 'chat-msg som' }, ...renderText(`Goedendag ${session.user?.name || ''}! Ik ben jullie huissommelier. Ik ken de kelder en help met:\n- **wat je vanavond opent** (evt. bij een gerecht)\n- **etiketten toevoegen**: kies "Wijn toevoegen via foto" om een wijn te herkennen en als concept klaar te zetten\n- **wijnkaarten** in een restaurant: foto + wat je eet\n- **voorraad, drinkvensters, verlanglijst** en het toevoegen of afboeken van flessen: ik doe een voorstel, jij bevestigt met een knop\n\nIk praat alleen over wijn. Waarmee kan ik helpen? 🍷`)));
       for (const m of messages) log.append(bubble(m));
     } catch (e) { log.append(el('p', { class: 'badge bad', text: e.message })); }
     scroll();
@@ -153,7 +186,7 @@ export async function render(main) {
       const r = await api.post('/api/sommelier/chat', { text, image: img || undefined, back_image: backImg || undefined, stage_for_cellar: stageForCellar });
       typing.remove();
       log.append(bubble({ role: 'assistant', content: r.reply, actions: r.actions, created_at: new Date().toISOString() }));
-      if (r.actions?.some((a) => ['voeg_toe_aan_kelder', 'fles_afboeken', 'zet_in_wachtrij'].includes(a.tool))) invalidateWines();
+      if (r.actions?.some((a) => a.tool === 'zet_in_wachtrij')) invalidateWines();
     } catch (e) { typing.remove(); log.append(el('div', { class: 'chat-msg som' }, el('p', { class: 'chat-p', text: `Sorry, dat ging mis: ${e.message}` }))); }
     busy = false; sendBtn.disabled = false; scroll(); input.focus();
   }
@@ -162,7 +195,7 @@ export async function render(main) {
   function autosize() { input.style.height = 'auto'; input.style.height = Math.min(120, input.scrollHeight) + 'px'; }
   input.addEventListener('input', autosize);
 
-  // Spraak: Web Speech API (iPhone Safari, Chrome). Zet gesproken tekst in het invoerveld.
+  // Spraak: Web Speech API (iPhone Safari, Chrome). Zet gesproken tekst in het invoerveld; versturen doet de gebruiker zelf.
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) micBtn.hidden = true;
   else {
@@ -171,10 +204,11 @@ export async function render(main) {
       if (rec) { rec.stop(); return; }
       rec = new SR(); rec.lang = 'nl-NL'; rec.interimResults = true; rec.continuous = false;
       micBtn.classList.add('recording'); micBtn.textContent = '⏹';
-      let finalText = '';
-      rec.onresult = (e) => { let interim = ''; for (const r of e.results) { if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript; } input.value = (finalText + ' ' + interim).trim(); autosize(); };
+      const typed = input.value.trim();
+      // e.results bevat steeds alles van deze opname, dus telkens opnieuw opbouwen in plaats van aanvullen.
+      rec.onresult = (e) => { input.value = [typed, ...Array.from(e.results, (r) => r[0].transcript.trim())].filter(Boolean).join(' '); autosize(); };
       rec.onerror = (e) => { toast(e.error === 'not-allowed' ? 'Geen toestemming voor de microfoon' : 'Spraakherkenning mislukt', 'error'); };
-      rec.onend = () => { micBtn.classList.remove('recording'); micBtn.textContent = '🎤'; rec = null; if (input.value.trim()) send(); };
+      rec.onend = () => { micBtn.classList.remove('recording'); micBtn.textContent = '🎤'; rec = null; input.focus(); };
       try { rec.start(); } catch { rec = null; micBtn.classList.remove('recording'); micBtn.textContent = '🎤'; }
     });
   }

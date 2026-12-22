@@ -557,6 +557,10 @@ body.lb-open { overflow: hidden; }
 .chat-img { max-width: 220px; max-height: 220px; border-radius: 10px; display: block; margin-bottom: 0.4rem; }
 .chat-actions { font-size: 0.7rem; color: var(--muted); margin-top: 0.4rem; border-top: 1px dashed var(--line); padding-top: 0.3rem; }
 .chat-msg.me .chat-actions, .chat-msg.me .chat-time { color: rgba(255,255,255,0.75); }
+.chat-proposal { margin-top: 0.6rem; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 8px; display: grid; gap: 0.3rem; }
+.chat-proposal .row { margin-top: 0.2rem; }
+.chat-proposal-state { font-weight: 600; }
+.chat-proposal-state.ok { color: var(--ok); }
 .chat-time { font-size: 0.65rem; color: var(--muted); margin-top: 0.25rem; text-align: right; }
 .chat-quick { flex: 0 0 auto; margin: 0.4rem 0; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
 .chat-quick::-webkit-scrollbar { display: none; }
