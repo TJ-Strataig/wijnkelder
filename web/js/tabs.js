@@ -1,4 +1,5 @@
 import { el, clear } from './util.js';
+import { heading, isGallery } from './design.js';
 
 export async function renderTabs(main, { path, query, tabs, param = 'tab' }) {
   const selected = tabs.some((tab) => tab.key === query.get(param)) ? query.get(param) : tabs[0].key;
@@ -14,7 +15,7 @@ export async function renderTabs(main, { path, query, tabs, param = 'tab' }) {
       params.set(param, tab.key);
       window.history.replaceState(null, '', `#${path}?${params}`);
       await show(tab);
-    } }, tab.label);
+    } }, heading(tab.label));
     buttons.set(tab.key, button);
     bar.append(button);
   }
@@ -24,6 +25,8 @@ export async function renderTabs(main, { path, query, tabs, param = 'tab' }) {
       button.classList.toggle('active', key === tab.key);
       button.setAttribute('aria-pressed', String(key === tab.key));
     }
+    const current = buttons.get(tab.key);
+    if (isGallery() && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = current.offsetLeft - (bar.clientWidth - current.offsetWidth) / 2;
     clear(body);
     if (!retry && panels.has(tab.key)) {
       body.append(panels.get(tab.key));

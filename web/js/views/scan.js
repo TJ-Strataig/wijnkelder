@@ -2,6 +2,7 @@
 import { el, clear, toast, money, field, TYPE_ICONS, typeLabel, shrinkImage } from '../util.js';
 import { api } from '../api.js';
 import { labelPhotoPicker } from '../photos.js';
+import { heading } from '../design.js';
 
 const HISTORY_KEY = 'wijnkelder.scans';
 const ADVICE = { kopen: ['✅', 'Kopen', 'good'], overwegen: ['🤔', 'Overwegen', 'mid'], 'laten staan': ['✋', 'Laten staan', 'bad'] };
@@ -26,7 +27,7 @@ function priceRange(w) {
 
 export async function render(main) {
   main.append(
-    el('h1', { text: '📸 In de winkel' }),
+    el('h1', { text: heading('📸 In de winkel') }),
     el('p', { class: 'muted', text: 'Twijfel je in de winkel of supermarkt? Maak een foto van de fles (liefst ook van de achterkant). De sommelier vertelt wat het is, wat je mag verwachten, hoe goed hij is en of de prijs klopt.' }));
 
   const form = el('div', { class: 'card scan-form' });

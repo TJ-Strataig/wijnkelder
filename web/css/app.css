@@ -848,18 +848,11 @@ body.design-gallery .bottle-location { color: var(--muted); font-size: 0.8rem; }
 .open-bar strong { font-size: 1.25rem; }
 
 /* Toevoegen */
-body.design-gallery .add-wizard > .card { border-left: 1px solid var(--line); }
 body.design-gallery .label-photo { background: var(--wall); border-color: var(--edge); min-height: 200px; }
 body.design-gallery .label-photo img { height: 240px; }
 
 /* Meer: pictogram naast de tekst */
 body.design-gallery .stack > a.card.row { flex-wrap: nowrap; }
-
-/* Gedronken */
-body.design-gallery .history-item { grid-template-columns: 84px minmax(0, 1fr) auto; gap: 1rem; align-items: start; padding: 1rem 0; }
-body.design-gallery .history-item > img, body.design-gallery .history-item > .ph { width: 84px; height: 106px; border-radius: 12px; }
-body.design-gallery .history-item > .ph { font-size: 0; position: relative; background: var(--wall); }
-.history-score { font-family: var(--font-serif); font-size: 1.9rem; line-height: 1; color: var(--bordeaux-light); }
 
 @media (max-width: 899px) {
   body.design-gallery .cellar-head { width: auto; max-width: none; margin: -1rem -0.8rem 0.8rem; padding: 0.4rem 0.8rem 1.1rem; }
@@ -889,3 +882,148 @@ body.design-gallery .history-item > .ph { font-size: 0; position: relative; back
   body.design-gallery .cellar-actions { margin-left: auto; }
   body.design-gallery .detail-hero { grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 2rem; }
 }
+
+/* Galerij op alle schermen: donkere kop, daaronder doorlopende secties in plaats van losse kaarten */
+body.design-gallery .main > .section-menu:first-child,
+body.design-gallery .main > h1,
+body.design-gallery .main > :is(.row, .news-head):has(> h1, > div > h1):not(.cellar-head),
+body.design-gallery .main > h1 + .tabs { width: auto; max-width: none; margin: 0 -0.8rem; padding: 0.4rem 0.8rem 1.1rem; background: var(--band); color: #fffdfb; border: 0; }
+body.design-gallery .main > :first-child:is(h1, .section-menu, .row, .news-head):not(.cellar-head) { margin-top: -1rem; }
+body.design-gallery .main > .section-menu:first-child { padding-top: 0; padding-bottom: 0.4rem; }
+body.design-gallery .main > h1:has(+ .tabs) { padding-bottom: 0.7rem; }
+body.design-gallery .main > :is(.row, .news-head):has(> h1, > div > h1):not(.cellar-head) .muted { color: var(--band-text); margin-bottom: 0; }
+body.design-gallery .main > :is(.row, .news-head):has(> h1, > div > h1):not(.cellar-head) .btn.ghost { color: #fffdfb; border-color: rgba(245, 216, 203, 0.45); }
+body.design-gallery .main > h1:not(:has(+ .tabs)),
+body.design-gallery .main > :is(.row, .news-head):has(> h1, > div > h1):not(.cellar-head),
+body.design-gallery .main > h1 + .tabs { margin-bottom: 1.2rem; }
+body.design-gallery .main > .section-menu.tabs { border-radius: 0; gap: 0.2rem; scrollbar-width: none; }
+body.design-gallery .section-menu a { color: var(--band-text); }
+body.design-gallery .section-menu a.active, [data-theme="dark"] body.design-gallery .section-menu a.active { color: #fffdfb; border-bottom-color: var(--gold); }
+body.design-gallery .main > h1 + .tabs { gap: 0.25rem; border-radius: 0; scrollbar-width: none; }
+body.design-gallery .main > h1 + .tabs button, [data-theme="dark"] body.design-gallery .main > h1 + .tabs button { flex: none; border: 0; border-radius: 10px; background: #523049; color: var(--band-text); font-weight: 600; padding: 0.35rem 0.8rem; }
+body.design-gallery .main > h1 + .tabs button.active, [data-theme="dark"] body.design-gallery .main > h1 + .tabs button.active { background: #fffdfb; color: var(--band); }
+/* Tabbladen binnen een pagina (Vanavond, Excel-import) */
+body.design-gallery .main .tabs:not(.section-menu) { border-bottom: 0; }
+body.design-gallery .main > :not(h1) + .tabs, body.design-gallery .main > div .tabs { gap: 0.25rem; padding: 0; background: none; border-radius: 0; scrollbar-width: none; }
+body.design-gallery .main > :not(h1) + .tabs button, body.design-gallery .main > div .tabs button { flex: none; border: 0; border-radius: 10px; background: var(--wall); color: var(--ink); font-weight: 600; padding: 0.35rem 0.8rem; }
+body.design-gallery .main > :not(h1) + .tabs button.active, body.design-gallery .main > div .tabs button.active { background: var(--bordeaux); color: #fff; }
+[data-theme="dark"] body.design-gallery .main > :not(h1) + .tabs button.active, [data-theme="dark"] body.design-gallery .main > div .tabs button.active { background: #8b4770; color: #fff; }
+body.design-gallery .main > .row.between + .kpis, body.design-gallery .main .row.between + div > .kpis:first-child, body.design-gallery .main .row.between + .stack { margin-top: 0.9rem; }
+body.design-gallery .main .card.form-grid { row-gap: 0.7rem; }
+body.design-gallery .main .card.form-grid > .btn { justify-content: center; }
+body.design-gallery .chat-head { margin-bottom: 0 !important; }
+body.design-gallery .chat-msg { box-shadow: none; }
+body.design-gallery .chat-msg.som { background: var(--wall); border: 0; }
+
+body.design-gallery .main .card { padding: 1.4rem 0; margin: 0; background: transparent; border: 0; border-left: 0 !important; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+body.design-gallery .main :not(.grid):not(.news-grid) > .card:first-child, body.design-gallery .main .toolbar + div + .card, body.design-gallery .main .kpis + .card { border-top: 0; padding-top: 0.2rem; }
+body.design-gallery .main .grid:has(> .card) { gap: 0 2.5rem; }
+body.design-gallery .main .stack:has(> .card) { gap: 0; }
+body.design-gallery .main .card > [style*="border-bottom"]:last-child, body.design-gallery .main .card > .producer-card:last-child { border-bottom: 0 !important; }
+body.design-gallery .main .card h2 { font-size: 1.4rem; }
+body.design-gallery .main .card h3 { font-size: 1.1rem; margin-top: 1.1rem; }
+body.design-gallery .main .card h3:first-child { margin-top: 0; }
+body.design-gallery .main .card > p:first-child { margin-top: 0; }
+body.design-gallery .main .card summary { min-height: 44px; align-content: center; cursor: pointer; }
+/* Alleen meldingen krijgen nog een vlak */
+body.design-gallery .main .card.needs-check, body.design-gallery .main .news-digest { padding: 1rem 1.1rem !important; margin-bottom: 1.2rem; border: 0; border-radius: 14px; background: var(--wall); }
+
+/* Cijfers en balken */
+body.design-gallery .main .kpis { gap: 0 1.5rem; margin-bottom: 0.6rem; }
+body.design-gallery .main .kpi { padding: 0.8rem 0; background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+body.design-gallery .kpi .v { font-size: 1.75rem; line-height: 1.15; }
+body.design-gallery .bars { gap: 0.6rem; }
+body.design-gallery .bar .track { height: 10px; border: 0; background: var(--wall); }
+body.design-gallery .bar .fill { border-radius: 6px; background: var(--bordeaux-light); }
+body.design-gallery .timeline { gap: 0; height: 12px; }
+body.design-gallery .timeline span { background: var(--wall); }
+body.design-gallery .timeline span.drink { background: color-mix(in srgb, var(--bordeaux-light) 45%, var(--wall)); }
+body.design-gallery .timeline span.peak { background: var(--bordeaux-light); }
+body.design-gallery .timeline span.now { outline: 0; background-image: linear-gradient(var(--ink), var(--ink)); background-size: 3px 100%; background-position: center; background-repeat: no-repeat; }
+
+/* Flesfoto bij een regel: Gedronken, Proefnotities en adviezen */
+.bottle-thumb { width: 84px; height: 106px; border-radius: 12px; overflow: hidden; background: var(--wall); display: grid; place-items: center; }
+.bottle-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bottle-thumb.no-photo::before { content: ''; width: 27px; height: 82px; background: var(--tint, #7a1f36); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 200'%3E%3Cpath fill-rule='evenodd' d='M19 6h22v56c0 13 19 15 19 38v96c0 2-2 4-4 4H4c-2 0-4-2-4-4v-96c0-23 19-25 19-38zM7 124v44h46v-44z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 200'%3E%3Cpath fill-rule='evenodd' d='M19 6h22v56c0 13 19 15 19 38v96c0 2-2 4-4 4H4c-2 0-4-2-4-4v-96c0-23 19-25 19-38zM7 124v44h46v-44z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.g-item { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 1rem; padding: 1.2rem 0; border-top: 1px solid var(--line); }
+.g-item:first-child { border-top: 0; padding-top: 0.3rem; }
+.g-body { display: grid; gap: 0.15rem; align-content: start; min-width: 0; }
+body.design-gallery .main .card .g-body h3 { margin: 0; font-size: 1.15rem; line-height: 1.25; }
+.g-body h3 a { color: inherit; text-decoration: none; }
+.g-body h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.g-head, .g-note-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.8rem; }
+.g-head > :first-child, .g-note-head > :first-child { min-width: 0; }
+.g-body .note-text { margin: 0.4rem 0 0; line-height: 1.5; }
+.history-score { font-family: var(--font-serif); font-size: 1.9rem; line-height: 1; color: var(--bordeaux-light); }
+[data-theme="dark"] .history-score { color: var(--gold); }
+body.design-gallery .bottle-notes { gap: 0; margin-top: 0.4rem; }
+body.design-gallery .bottle-note { min-height: 44px; padding: 0.45rem 0; font-size: 0.95rem; line-height: 1.45; background: transparent; border: 0; border-radius: 0; }
+body.design-gallery .bottle-note:hover { text-decoration: underline; text-underline-offset: 3px; }
+body.design-gallery .bottle-note[aria-expanded="true"] .bottle-note-text { display: none; }
+body.design-gallery .note { padding: 0; background: transparent; border: 0; border-radius: 0; }
+body.design-gallery p.note { font-style: italic; }
+body.design-gallery .g-note { display: grid; gap: 0.35rem; margin-top: 0.9rem; }
+body.design-gallery .g-note[hidden] { display: none; }
+.g-note-head strong { margin-right: 0.5rem; }
+.bottle-notes .g-note-head strong, .bottle-notes .g-note-head .history-score { display: none; }
+body.design-gallery .bottle-notes .g-note { margin: 0 0 0.7rem; }
+body.design-gallery .g-note + .g-note { padding-top: 0.9rem; border-top: 1px solid var(--line); }
+.g-note .note-text { margin: 0; line-height: 1.5; }
+.g-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.15rem 0.8rem; margin: 0; font-size: 0.9rem; }
+.g-facts dt { color: var(--muted); }
+.g-facts dd { margin: 0; }
+.g-log-row { display: flex; justify-content: space-between; gap: 1rem; padding: 0.55rem 0; }
+.g-log-row > :first-child { min-width: 0; }
+.g-log-row time { white-space: nowrap; }
+body.design-gallery .suggestion { grid-template-columns: 84px minmax(0, 1fr); gap: 1rem; }
+.suggestion-score { float: right; margin-left: 0.8rem; }
+
+/* Meer en nieuws */
+body.design-gallery .more-ico { flex: none; width: 26px; height: 26px; font-size: 0 !important; background: var(--bordeaux-light); -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+body.design-gallery .stack > a.card.row { gap: 1.1rem; }
+body.design-gallery .stack > a.card.row strong { font-family: var(--font-serif); font-size: 1.15rem; }
+body.design-gallery .news-mini { padding: 1rem; border: 0; border-radius: 14px; background: var(--wall); box-shadow: none; }
+body.design-gallery .main .news-card { padding: 0; border: 0; overflow: visible; }
+body.design-gallery .news-media { border-radius: 14px; }
+body.design-gallery .main .news-card h3 { margin: 0; font-size: 1.2rem; }
+body.design-gallery .news-body { padding: 0.8rem 0 1.2rem; }
+body.design-gallery .scan-tile, body.design-gallery .multi-group { border: 0; }
+body.design-gallery .scan-hist { padding: 0.7rem 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; }
+
+@media (max-width: 899px) {
+  /* Flessen op de wijnpagina: per fles een blok in plaats van een tabel die buiten beeld valt */
+  body.design-gallery .bottles-table, body.design-gallery .bottles-table tbody { display: block; }
+  body.design-gallery .bottles-table thead { display: none; }
+  body.design-gallery .bottles-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.8rem; padding: 0.9rem 0; border-top: 1px solid var(--line); font-size: 0.95rem; }
+  body.design-gallery .bottles-table td { grid-column: 1; padding: 0; border: 0; }
+  body.design-gallery .bottles-table td.is-empty { display: none; }
+  body.design-gallery .bottles-table { margin-top: 0.9rem; }
+  body.design-gallery .bottles-table td:first-child { margin-bottom: 0.2rem; }
+  body.design-gallery .bottles-table td:nth-child(3) { font-weight: 600; }
+  body.design-gallery .bottles-table td:nth-child(2) { order: 1; } body.design-gallery .bottles-table td:nth-child(5) { order: 2; color: var(--muted); font-size: 0.8rem; }
+  body.design-gallery .bottles-table td:nth-child(2)::before { content: 'Locatie: '; }
+  body.design-gallery .bottles-table td:nth-child(5)::before { content: 'Toegevoegd door '; }
+  body.design-gallery .bottles-table td:last-child { grid-column: 2; grid-row: 1 / span 5; }
+}
+@media (min-width: 900px) {
+  body.design-gallery .main > .section-menu:first-child,
+  body.design-gallery .main > h1,
+  body.design-gallery .main > :is(.row, .news-head):has(> h1, > div > h1):not(.cellar-head),
+  body.design-gallery .main > h1 + .tabs { margin-left: 0; margin-right: 0; padding-left: 1.6rem; padding-right: 1.6rem; }
+  body.design-gallery .main > :first-child:is(h1, .section-menu, .row, .news-head):not(.cellar-head) { margin-top: 0; border-top-left-radius: 18px; border-top-right-radius: 18px; }
+  .g-item { max-width: 760px; }
+  .g-log-row { max-width: 760px; }
+  body.design-gallery .toolbar select { width: auto; flex: 0 1 220px; }
+  body.design-gallery .toolbar input[type="search"] { width: auto; flex: 1 1 320px; }
+  body.design-gallery .main > :first-child:is(h1, .row, .news-head):not(.cellar-head) { padding-top: 1.4rem; }
+  body.design-gallery .main > h1:not(:has(+ .tabs)),
+  body.design-gallery .main > :is(.row, .news-head):has(> h1, > div > h1):not(.cellar-head),
+  body.design-gallery .main > h1 + .tabs { padding-bottom: 1.4rem; border-bottom-left-radius: 18px; border-bottom-right-radius: 18px; }
+}
+body.design-gallery .ico-overzicht { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v14H4zM4 10h16M10 10v9'/%3E%3C/svg%3E"); }
+body.design-gallery .ico-nieuws { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h14v16H5zM8 8h8M8 12h8M8 16h5'/%3E%3C/svg%3E"); }
+body.design-gallery .ico-sommelier { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H11l-5 4v-4H4z'/%3E%3C/svg%3E"); }
+body.design-gallery .ico-inzichten { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 20v-9M12 20V4M19 20v-6'/%3E%3C/svg%3E"); }
+body.design-gallery .ico-voorraad { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8'/%3E%3C/svg%3E"); }
+body.design-gallery .ico-rekken { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4h16v16H4zM4 12h16M12 4v16'/%3E%3C/svg%3E"); }
+body.design-gallery .ico-instellingen { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4'/%3E%3C/svg%3E"); }

@@ -1,6 +1,7 @@
 // Wijnnieuws: het laatste van bekende wijnbronnen, met wat raakt aan de eigen kelder bovenaan.
 import { el, clear, toast } from '../util.js';
 import { api, photoUrl } from '../api.js';
+import { heading } from '../design.js';
 
 const FILTER_KEY = 'wijnkelder.news.filter';
 const LANG_KEY = 'wijnkelder.news.dutch';
@@ -108,7 +109,7 @@ function draw(body, data, reload, limit = PAGE) {
   // ---- AI-overzicht
   if (data.digest?.points?.length) {
     body.append(el('section', { class: 'card news-digest', 'aria-label': 'Kort overzicht' },
-      el('div', { class: 'row between' }, el('h2', { text: '✨ Wat speelt er' }), el('span', { class: 'small muted', text: `AI-samenvatting · ${timeAgo(data.digest.created_at)}` })),
+      el('div', { class: 'row between' }, el('h2', { text: heading('✨ Wat speelt er') }), el('span', { class: 'small muted', text: `AI-samenvatting · ${timeAgo(data.digest.created_at)}` })),
       el('ul', {}, data.digest.points.map((p) => el('li', {},
         el('span', { text: p.text }), ' ',
         p.ids.map((id) => byId.get(id)).filter(Boolean).map((i) => el('a', { class: 'news-ref', href: i.link, target: '_blank', rel: 'noopener noreferrer', title: shown(i).title, text: `${sources[i.source]?.name || 'Bron'} ↗` })))))));
@@ -117,7 +118,7 @@ function draw(body, data, reload, limit = PAGE) {
   // ---- Over jullie kelder
   if (matches.length) {
     body.append(el('section', { class: 'news-cellar', 'aria-label': 'Over jullie kelder' },
-      el('h2', { text: '🍷 Over jullie kelder' }),
+      el('h2', { text: heading('🍷 Over jullie kelder') }),
       el('div', { class: 'news-strip' }, matches.slice(0, 8).map((i) => el('article', { class: 'news-mini' },
         el('div', { class: 'news-meta' }, el('span', { class: 'news-src', text: sources[i.source]?.name || '' }), el('span', { text: timeAgo(i.published_at) })),
         el('a', { class: 'news-title', href: i.link, target: '_blank', rel: 'noopener noreferrer', text: shown(i).title }),

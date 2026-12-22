@@ -2,6 +2,7 @@
 import { el, clear, select, typeLabel, TYPE_ICONS, money, stars, wineTitle } from '../util.js';
 import { api } from '../api.js';
 import { renderTabs } from '../tabs.js';
+import { heading } from '../design.js';
 import { render as renderStats } from './stats.js';
 
 function bars(rows, { max = null, labelFn = (r) => r.label, valFn = (r) => r.n, fmt = (v) => String(v) } = {}) {
@@ -87,7 +88,7 @@ async function tasteView(body) {
     for (const x of d.differences) c.append(el('div', { class: 'row between', style: { padding: '0.3rem 0', borderBottom: '1px solid var(--line)' } }, el('span', {}, el('strong', { text: x.label }), el('span', { class: 'muted small', text: ` (${{ byType: 'type', byGrape: 'druif', byCountry: 'land', byRegion: 'streek' }[x.dim]})` })), el('span', { class: 'small', text: names.map((n) => `${n}: ${x[n]}`).join(' · ') })));
     body.append(c);
   }
-  if (d.shared.length) body.append(el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: '❤️ Gedeelde favorieten (beiden ≥ 88)' }), el('ul', {}, d.shared.map((w) => el('li', {}, el('a', { href: `#/wijn/${w.wine_id}`, text: `${TYPE_ICONS[w.type] || ''} ${wineTitle(w)}` }), el('span', { class: 'muted small', text: ` — ${Object.entries(w.ratings).map(([n, r]) => `${n} ${r}`).join(', ')}` }))))));
+  if (d.shared.length) body.append(el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: heading('❤️ Gedeelde favorieten (beiden ≥ 88)') }), el('ul', {}, d.shared.map((w) => el('li', {}, el('a', { href: `#/wijn/${w.wine_id}`, text: `${TYPE_ICONS[w.type] || ''} ${wineTitle(w)}` }), el('span', { class: 'muted small', text: ` — ${Object.entries(w.ratings).map(([n, r]) => `${n} ${r}`).join(', ')}` }))))));
   const grid = el('div', { class: 'grid', style: { gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' } });
   for (const p of d.perUser) {
     if (!p.tastings) { grid.append(el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: p.user.name }), el('p', { class: 'muted small', text: 'Nog geen scores.' }))); continue; }
@@ -123,7 +124,7 @@ async function valueView(body) {
   if (!d.points.length) return body.append(el('div', { class: 'empty' }, el('div', { class: 'big', text: '💶' }), el('p', { text: 'Nog niet genoeg wijnen met zowel een prijs als een score.' })));
   body.append(el('p', { class: 'muted small', text: 'Welke wijnen gaven de meeste punten voor hun geld? "Waarde" is hoeveel punten een wijn scoorde boven wat je op basis van de prijs mag verwachten (ten opzichte van jullie eigen collectie).' }));
   const grid = el('div', { class: 'grid', style: { gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' } });
-  const list = (title, items, cls) => { const c = el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: title })); if (!items.length) c.append(el('p', { class: 'muted small', text: 'Niets gevonden.' })); for (const p of items) c.append(el('div', { class: 'row between', style: { padding: '0.35rem 0', borderBottom: '1px solid var(--line)' } }, el('div', {}, el('a', { href: `#/wijn/${p.id}`, style: { textDecoration: 'none', color: 'inherit', fontWeight: 600 }, text: `${TYPE_ICONS[p.type] || ''} ${wineTitle(p)}` }), el('div', { class: 'small muted', text: `${money(p.price)} · score ${p.avg_rating} (verwacht ${p.expected})` })), el('span', { class: `badge ${cls}`, text: `${p.value_score > 0 ? '+' : ''}${p.value_score}` }))); return c; };
+  const list = (title, items, cls) => { const c = el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: heading(title) })); if (!items.length) c.append(el('p', { class: 'muted small', text: 'Niets gevonden.' })); for (const p of items) c.append(el('div', { class: 'row between', style: { padding: '0.35rem 0', borderBottom: '1px solid var(--line)' } }, el('div', {}, el('a', { href: `#/wijn/${p.id}`, style: { textDecoration: 'none', color: 'inherit', fontWeight: 600 }, text: `${TYPE_ICONS[p.type] || ''} ${wineTitle(p)}` }), el('div', { class: 'small muted', text: `${money(p.price)} · score ${p.avg_rating} (verwacht ${p.expected})` })), el('span', { class: `badge ${cls}`, text: `${p.value_score > 0 ? '+' : ''}${p.value_score}` }))); return c; };
   grid.append(list('🏆 Beste prijs-kwaliteit', d.bestValue, 'ok'), list('😕 Viel tegen voor de prijs', d.disappointing, 'bad'));
   body.append(grid);
   body.append(el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 }, text: 'Gemiddelde score per prijsklasse' }), bars(d.byBand, { max: 100, valFn: (r) => r.avg, labelFn: (r) => `${r.label} (${r.n})` }),

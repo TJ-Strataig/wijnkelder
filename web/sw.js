@@ -1,9 +1,9 @@
 // Service worker: maakt de app installeerbaar en laadt de schil offline. API-verzoeken worden nooit gecachet.
 const CACHE_PREFIX = 'wijnkelder-shell-';
-const CACHE = 'wijnkelder-shell-v41';
+const CACHE = 'wijnkelder-shell-v42';
 const SHELL = [
-  './', './index.html', './config.js', './manifest.webmanifest', './css/app.css', './css/app.css?v=41', './icons/icon.svg', './icons/apple-touch-icon.png',
-  './js/app.js', './js/frame-guard.js', './js/api.js', './js/auth.js', './js/util.js', './js/design.js', './js/tabs.js', './js/pairings.js', './js/data.js',
+  './', './index.html', './config.js', './manifest.webmanifest', './css/app.css', './css/app.css?v=42', './icons/icon.svg', './icons/apple-touch-icon.png',
+  './js/app.js', './js/frame-guard.js', './js/api.js', './js/auth.js', './js/util.js', './js/design.js', './js/tabs.js', './js/thumb.js', './js/pairings.js', './js/data.js',
   './js/views/login.js', './js/views/cellar.js', './js/views/wine.js', './js/views/add.js', './js/views/history.js',
   './js/views/pairing.js', './js/views/stats.js', './js/views/wishlist.js', './js/views/admin.js', './js/views/settings.js', './js/views/map.js', './js/views/bulk.js', './js/views/tonight.js', './js/views/chat.js', './js/views/insights.js', './js/views/manage.js', './js/photos.js', './js/views/producers.js', './js/views/connect.js', './js/views/overview.js', './js/aiReview.js', './js/confidence.js', './js/bulkActions.js', './js/minimap.js', './js/lightbox.js', './js/views/news.js', './js/views/scan.js', './js/views/import.js', './js/spreadsheet.js',
 ];

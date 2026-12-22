@@ -161,7 +161,7 @@ function renderMore(main) {
   ].filter(Boolean);
   main.append(el('h1', { text: 'Meer' }), el('div', { class: 'stack' }, links.map(([p, ico, t, d]) =>
     el('a', { href: `#${p}`, class: 'card row', style: { textDecoration: 'none', color: 'inherit' } },
-      el('span', { style: { fontSize: '1.6rem' }, text: ico }),
+      el('span', { class: `more-ico ico-${p.slice(1)}`, style: { fontSize: '1.6rem' }, text: ico }),
       el('div', {}, el('strong', { text: t }), el('div', { class: 'muted small', text: d }))))),
     el('button', { class: 'btn ghost block', type: 'button', onClick: async () => { await logout(); navigate('/login'); }, text: 'Uitloggen' }),
     el('p', { class: 'muted small copyright', text: COPYRIGHT }));
@@ -258,6 +258,12 @@ async function render() {
       href: `#${link}`, class: link === path ? 'active' : '',
       ...(link === path ? { 'aria-current': 'page' } : {}),
     }, label))));
+  if (group && isGallery()) {
+    // Op een smal scherm past niet elk onderdeel; zet het actieve in beeld.
+    const menu = content.querySelector('.section-menu');
+    const current = menu?.querySelector('a.active');
+    if (current && menu.scrollWidth > menu.clientWidth) menu.scrollLeft = current.offsetLeft - (menu.clientWidth - current.offsetWidth) / 2;
+  }
   content.scrollTop = 0; window.scrollTo(0, 0);
   const params = path.match(route.pattern).slice(1);
   try {

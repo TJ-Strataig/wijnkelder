@@ -2,6 +2,7 @@
 import { el, clear, input, toast, modal, confirmDialog, select, TYPE_ICONS, stars, fmtDateTime } from '../util.js';
 import { invalidateWines } from '../data.js';
 import { api } from '../api.js';
+import { heading } from '../design.js';
 
 // Herbruikbaar paneel met de informatie van één wijnhuis (gebruikt op de kaart, in de lijst en op de wijnpagina).
 export function producerPanel(name, { compact = false, onUpdated } = {}) {
@@ -16,7 +17,7 @@ export function producerPanel(name, { compact = false, onUpdated } = {}) {
   function draw(data) {
     clear(box);
     const p = data.profile;
-    box.append(el('div', { class: 'row between' }, el('h2', { style: { margin: 0 }, text: `🏡 ${name}` }),
+    box.append(el('div', { class: 'row between' }, el('h2', { style: { margin: 0 }, text: heading(`🏡 ${name}`) }),
       el('button', { class: 'btn secondary sm', type: 'button', text: p ? '✨ Profiel vernieuwen' : '✨ Profiel opvragen (AI)', onClick: async (e) => {
         const b = e.currentTarget; b.disabled = true; b.textContent = 'Bezig…';
         try { await api.post('/api/producers/profile', { name }); toast('Profiel bijgewerkt', 'ok'); draw(await api.get(`/api/producers/by-name?name=${encodeURIComponent(name)}`)); onUpdated && onUpdated(); }
@@ -95,7 +96,7 @@ export async function variantsSection(box, onChanged) {
   let data;
   try { data = await api.get('/api/producers/varianten'); } catch { return; }
   const card = el('div', { class: 'card' });
-  const head = el('div', { class: 'row between' }, el('h2', { style: { margin: 0 }, text: '🔍 Mogelijk hetzelfde wijnhuis' }),
+  const head = el('div', { class: 'row between' }, el('h2', { style: { margin: 0 }, text: heading('🔍 Mogelijk hetzelfde wijnhuis') }),
     data.dismissed ? el('button', { class: 'btn ghost sm', type: 'button', text: `Verborgen keuzes terughalen (${data.dismissed})`, onClick: async () => { await api.del('/api/producers/distinct'); variantsSection(box, onChanged); } }) : null);
   card.append(head);
   if (!data.groups.length) {

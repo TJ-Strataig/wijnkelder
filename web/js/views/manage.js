@@ -2,6 +2,7 @@
 import { el, clear, field, input, select, modal, confirmDialog, toast, typeLabel, TYPE_LABELS, TYPE_ICONS, money, fmtDate, fmtDateTime, wineTitle, stars } from '../util.js';
 import { api, photoUrl } from '../api.js';
 import { invalidateWines } from '../data.js';
+import { heading } from '../design.js';
 
 export async function render(main, { query }) {
   main.append(el('h1', { text: 'Voorraad & beheer' }));
@@ -9,7 +10,7 @@ export async function render(main, { query }) {
   main.append(tabs, body);
   let mode = ['targets', 'inventory', 'gifts'].includes(query.get('tab')) ? query.get('tab') : 'targets';
   for (const [key, label] of [['targets', '🛒 Aankooplijst'], ['inventory', '📋 Inventarisatie'], ['gifts', '🎁 Cadeaus']]) {
-    const b = el('button', { type: 'button', class: key === mode ? 'active' : '', text: label });
+    const b = el('button', { type: 'button', class: key === mode ? 'active' : '', text: heading(label) });
     b.addEventListener('click', () => { mode = key; tabs.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b)); show(); });
     tabs.append(b);
   }
@@ -116,7 +117,7 @@ async function giftsView(body) {
   const d = await api.get('/api/gifts');
   body.append(el('p', { class: 'muted small', text: 'Alle gekregen flessen, per gever. Bij het openen van een cadeau herinnert de app je eraan de gever te bedanken.' }));
   if (d.to_thank.length) {
-    const c = el('div', { class: 'card', style: { borderLeft: '4px solid var(--gold)' } }, el('h3', { style: { marginTop: 0 }, text: '💌 Nog te bedanken' }));
+    const c = el('div', { class: 'card', style: { borderLeft: '4px solid var(--gold)' } }, el('h3', { style: { marginTop: 0 }, text: heading('💌 Nog te bedanken') }));
     for (const b of d.to_thank) c.append(el('div', { class: 'row between', style: { padding: '0.3rem 0', borderBottom: '1px solid var(--line)' } }, el('div', {}, el('strong', { text: wineTitle(b) }), el('div', { class: 'small muted', text: `van ${b.gifted_from}${b.gift_occasion ? ` (${b.gift_occasion})` : ''} · gedronken ${fmtDate(b.removed_at)}${b.rating ? ` · ${stars(b.rating)}` : ''}` })), el('button', { class: 'btn sm', type: 'button', text: 'Bedankt ✓', onClick: async () => { await api.patch(`/api/gifts/${b.id}`, { gift_thanked: true }); clear(body); giftsView(body); } })));
     body.append(c);
   }
