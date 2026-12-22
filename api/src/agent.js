@@ -8,6 +8,7 @@ import { chatJson, chatWithTools } from './ai.js';
 import { findDuplicateWine, WINE_LIST_SQL } from './wines.js';
 import { drinkStatus, currentYear, DRINK_STATUSES, DRINK_STATUS_LABELS } from './drinkStatus.js';
 import { searchCellar, identityText, bottlePrice, SORTS } from './cellarSearch.js';
+import { windowAi } from './drinkWindow.js';
 import { tonight as tonightHandler, restaurant as restaurantHandler, householdNames } from './sommelier.js';
 
 const parse = (v, fb) => { try { return v ? JSON.parse(v) : fb; } catch { return fb; } };
@@ -127,7 +128,7 @@ async function executeProposal(env, user, { tool, exec }) {
     const dup = await findDuplicateWine(env, wijn);
     const data = await (await createWine(request({
       ...wijn, confidence: undefined, ai_confidence: Number.isFinite(wijn.confidence) && wijn.confidence >= 0 && wijn.confidence <= 1 ? wijn.confidence : undefined,
-      estimated_price_min: undefined, estimated_price_max: undefined, label_image_key: undefined, back_image_key: undefined,
+      window_ai: wijn.window_ai ?? windowAi(wijn), window_from_producer: undefined, estimated_price_min: undefined, estimated_price_max: undefined, label_image_key: undefined, back_image_key: undefined,
       quantity: aantal, bottle, consumed, merge_into: dup.exact ? dup.exact.id : undefined,
     }), env, { user })).json();
     const house = data.producer_adjusted ? ` Wijnhuis geregistreerd als ${data.producer_adjusted.to}.` : '';

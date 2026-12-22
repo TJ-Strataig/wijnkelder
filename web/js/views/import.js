@@ -237,7 +237,7 @@ function fileView(body) {
       const wine = {
         name: it.name, producer: it.producer, vintage: it.vintage || null, type: it.type || 'rood', country: it.country, region: it.region,
         appellation: it.appellation, grapes: it.grapes || [], alcohol: it.alcohol, volume_ml: it.volume_ml || 750, aging_wine: !!it.aging_wine,
-        drink_from: it.drink_from, drink_until: it.drink_until, notes: it.notes,
+        drink_from: it.drink_from, drink_until: it.drink_until, window_ai: it.window_ai ?? null, notes: it.notes,
       };
       const bottle = { price: it.price ?? null, size_ml: it.volume_ml || 750, currency: 'EUR', purchase_date: it.purchase_date, purchase_place: it.purchase_place, location: it.location };
       const create = (extra = {}) => api.post('/api/wines', { ...wine, ai_confidence: it.confidence ?? undefined, quantity: qty, bottle, needs_check: true, ...extra });

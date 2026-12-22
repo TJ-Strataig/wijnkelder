@@ -333,7 +333,7 @@ test('mcp: wijn bewerken wijzigt alleen de opgegeven velden', async () => {
   assert.equal(after.favorite, 1);
   assert.equal(after.notes, null);
   for (const k of Object.keys(before)) {
-    if (['drink_until', 'food_pairings', 'favorite', 'notes', 'updated_at'].includes(k)) continue;
+    if (['drink_until', 'window_source', 'window_at', 'food_pairings', 'favorite', 'notes', 'updated_at'].includes(k)) continue;
     assert.deepEqual(after[k], before[k], `veld ${k} mag niet veranderen`);
   }
   assert.deepEqual(JSON.parse(env.DB.raw.prepare("SELECT details FROM activity WHERE action = 'wine.updated'").get().details), { name: 'Chablis', via: 'Claude' });
@@ -478,4 +478,26 @@ test('mcp: wijnen_toevoegen controleert elke wijn; fouten per wijn, te veel fles
   const t = list.json.result.tools.find((x) => x.name === 'wijnen_toevoegen');
   assert.deepEqual(t.inputSchema.properties.wijnen.items.properties.jaargang.type, ['integer', 'null']);
   assert.ok(!JSON.stringify(t).includes('nullable'));
+});
+
+test('mcp: bron van het drinkvenster, en een bevestigd venster wijzigt alleen met uitdrukkelijke instemming', async () => {
+  const { env, tije } = await setup();
+  const rw = (await newClaudeKey(env, tije, { write: true })).token;
+  const add = await tool(env, rw, 'wijnen_toevoegen', { wijnen: [
+    { naam: 'Schatting', drinken_van: 2024, drinken_tot: 2028 }, { naam: 'Eigen lijst', drinken_van: 2024, drinken_tot: 2028, venster_bron: 'zelf' }, { naam: 'Leeg' },
+  ] });
+  const [ai, own, empty] = add.structuredContent.wijnen.map((w) => w.wijn_id);
+  const source = async (id) => { const { sinds, ...rest } = (await tool(env, rw, 'wijn_details', { id })).structuredContent.drinkvenster_bron; return rest; };
+  assert.deepEqual(await source(ai), { bron: 'ai', zekerheid: null, bevestigd: false });
+  assert.deepEqual(await source(own), { bron: 'zelf', zekerheid: null, bevestigd: true });
+  assert.deepEqual(await source(empty), { bron: 'onbekend', zekerheid: null, bevestigd: false });
+
+  assert.equal((await tool(env, rw, 'wijn_bewerken', { wijn_id: ai, drinken_tot: 2027 })).isError, false);
+  assert.equal((await source(ai)).bron, 'ai');
+  const refused = await tool(env, rw, 'wijn_bewerken', { wijn_id: own, drinken_tot: 2027 });
+  assert.equal(refused.isError, true);
+  assert.match(JSON.stringify(refused), /bevestigd door de gebruiker/);
+  assert.equal((await tool(env, rw, 'wijn_bewerken', { wijn_id: own, favoriet: true })).isError, false, 'andere velden mogen wel');
+  assert.equal((await tool(env, rw, 'wijn_bewerken', { wijn_id: own, drinken_tot: 2027, venster_bron: 'wijnhuis', bevestigd_venster_vervangen: true })).isError, false);
+  assert.deepEqual(await source(own), { bron: 'wijnhuis', zekerheid: null, bevestigd: true });
 });

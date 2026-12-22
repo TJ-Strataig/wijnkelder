@@ -1,5 +1,5 @@
 // Wijn toevoegen (via foto of handmatig) en bewerken.
-import { el, clear, field, input, select, checkbox, toast, TYPE_LABELS, wineTitle, recognitionCorrections } from '../util.js';
+import { el, clear, field, input, select, checkbox, confirmDialog, toast, TYPE_LABELS, wineTitle, recognitionCorrections } from '../util.js';
 import { api } from '../api.js';
 import { loadWines, invalidateWines } from '../data.js';
 import { bottleForm, destinationForm, duplicateDialog } from './wine.js';
@@ -203,6 +203,8 @@ async function singleView(main, { params, mode, navigate }) {
   F.description = el('textarea', { placeholder: 'Stijl en karakter van de wijn', maxlength: 4000 });
   F.notes = el('textarea', { placeholder: 'Eigen notities (bijv. waar gekocht, waarom, herinnering)', maxlength: 4000 });
 
+  const fromProducer = checkbox('Deze jaren komen van het wijnhuis'); fromProducer.input.checked = existing?.window_source === 'producer';
+
   const enrichBtn = el('button', { class: 'btn secondary sm', type: 'button', text: '✨ Ontbrekende gegevens laten aanvullen door AI' });
   enrichBtn.addEventListener('click', async () => {
     readForm();
@@ -229,6 +231,7 @@ async function singleView(main, { params, mode, navigate }) {
     el('fieldset', {}, el('legend', { text: 'Rijping & drinkvenster' }),
       el('div', { class: 'field' }, aging.wrap),
       el('div', { class: 'form-grid' }, field('Drinken vanaf', F.drink_from), field('Drinken tot', F.drink_until), field('Op z\'n best vanaf', F.peak_from), field('Op z\'n best tot', F.peak_until)),
+      el('div', { class: 'field' }, fromProducer.wrap),
       field('Ontwikkeling', F.development),
       el('div', { class: 'form-grid' }, field('Serveertemperatuur', F.serving_temp), field('Decanteren (min)', F.decant_minutes))),
     el('fieldset', {}, el('legend', { text: 'Smaak & eten' }), field('Lekker bij', F.food_pairings), field('Beschrijving', F.description), field('Eigen notities', F.notes)),
@@ -262,11 +265,17 @@ async function singleView(main, { params, mode, navigate }) {
     if (!draft.name) return toast('De naam van de wijn is verplicht', 'error');
     saveBtn.disabled = true;
     try {
-      const payload = { ...draft, ...(await photos.keys()) };
+      // window_ai = wat de AI voorstelde; de server vergelijkt dat met de ingevulde jaren en bepaalt zo de bron.
+      const payload = { ...draft, window_ai: draft.window_ai ?? null, window_from_producer: fromProducer.input.checked, ...(await photos.keys()) };
       delete payload.label_image_url; delete payload.back_image_url; delete payload.bottles_in_cellar; delete payload.bottles_total; delete payload.avg_rating; delete payload.tasting_count; delete payload.cellar_value; delete payload.locations; delete payload.any_gifted;
       let result;
       if (editing) {
-        result = await api.put(`/api/wines/${existing.id}`, payload);
+        try { result = await api.put(`/api/wines/${existing.id}`, payload); }
+        catch (e) {
+          if (e.status !== 409 || !e.data?.window_confirmed) throw e;
+          if (!(await confirmDialog('Bevestigd drinkvenster vervangen?', 'Het huidige drinkvenster is bevestigd. De AI stelt andere jaren voor. Wil je die overnemen?', { okLabel: 'Vervangen' }))) { saveBtn.disabled = false; return; }
+          result = await api.put(`/api/wines/${existing.id}`, { ...payload, window_overwrite: true });
+        }
       } else {
         const b = bottles.values();
         const consumed = destination.values();

@@ -9,6 +9,7 @@ import {
 import { validateSlot } from './locations.js';
 import { attachTastingsToBottles, detachTastingsFromBottle, parseDetails, SOURCE as WIJNNOTITIES } from './tastingSync.js';
 import { drinkStatus, currentYear } from './drinkStatus.js';
+import { hasWindowMeta, windowMeta, overwritesConfirmed, sameWindow, WINDOW_CONFIRMED } from './drinkWindow.js';
 
 // Fotosleutel uit invoer: alleen exact formaat, en de foto moet echt bestaan in de opslag.
 async function photoKeyFromBody(env, v) {
@@ -173,6 +174,7 @@ export async function getWine(req, env, { params }) {
   const tastings = (await env.DB.prepare(
     `SELECT t.*, u.name AS user_name FROM tasting_notes t JOIN users u ON u.id = t.user_id WHERE t.wine_id = ? ORDER BY t.tasted_at DESC`
   ).bind(params.id).all()).results;
+  if (w.window_confirmed_by) w.window_confirmed_by_name = (await env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(w.window_confirmed_by).first())?.name ?? null;
   return json({ wine: await decorateWine(env, w), bottles: bottles.map((b) => ({ ...b, gifted: !!b.gifted, location_structured: b.slot_id ? { location_id:b.cellar_location_id, location_name:b.location_name, rack_id:b.rack_id, rack_name:b.rack_name, slot_id:b.slot_id, slot_name:b.slot_name } : null })), tastings: tastings.map(publicTasting) });
 }
 
@@ -244,7 +246,8 @@ export async function createWine(req, env, { user, writes = mutation(env), compl
   // Zekerheid van de AI-herkenning waarmee de wijn is toegevoegd (0-1); alleen bewaren als de kolom er al is.
   const aiConfidence = num(body.ai_confidence, { min: 0, max: 1, name: 'AI-zekerheid' });
   const withConfidence = aiConfidence !== null && aiConfidence !== undefined && await hasAiConfidence(env) ? { ai_confidence: aiConfidence } : {};
-  writes.insert('wines', { id, ...f, label_image_key: labelKey, back_image_key: backKey, created_by: user.id, ...(needsCheck ? { needs_check: 1 } : {}), ...withConfidence });
+  const window = await hasWindowMeta(env) ? windowMeta(null, f, body, user) : {};
+  writes.insert('wines', { id, ...f, label_image_key: labelKey, back_image_key: backKey, created_by: user.id, ...(needsCheck ? { needs_check: 1 } : {}), ...withConfidence, ...window });
 
   // Flessen direct meenemen (aantal + aankoopgegevens), in de kelder of — met "consumed" — direct in de historie.
   const qty = quantity(body.quantity) ?? 1;
@@ -267,6 +270,7 @@ export async function createWine(req, env, { user, writes = mutation(env), compl
 export async function createWinesBulk(env, user, items, { onDuplicate = 'merge', via = null } = {}) {
   if (items.some((i) => i.needs_check === true)) await requireNeedsCheck(env);
   const withConfidence = await hasAiConfidence(env);
+  const withWindow = await hasWindowMeta(env);
   const { producerMatcher } = await import('./producers.js');
   const matchProducer = await producerMatcher(env);
   const existing = (await env.DB.prepare(
@@ -294,7 +298,7 @@ export async function createWinesBulk(env, user, items, { onDuplicate = 'merge',
       } else {
         const id = uuid();
         const conf = num(body.ai_confidence, { min: 0, max: 1, name: 'AI-zekerheid' });
-        writes.insert('wines', { id, ...f, label_image_key: null, back_image_key: null, created_by: user.id, ...(needsCheck ? { needs_check: 1 } : {}), ...(conf !== null && withConfidence ? { ai_confidence: conf } : {}) });
+        writes.insert('wines', { id, ...f, label_image_key: null, back_image_key: null, created_by: user.id, ...(needsCheck ? { needs_check: 1 } : {}), ...(conf !== null && withConfidence ? { ai_confidence: conf } : {}), ...(withWindow ? windowMeta(null, f, body, user) : {}) });
         insertBottles(writes, user, id, qty, bf, null);
         writes.activity(user, 'wine.created', 'wine', id, { name: f.name, quantity: qty, producer_adjusted_from: adjustedFrom, ...(needsCheck ? { needs_check: true } : {}), ...(via ? { via } : {}) });
         existing.push({ id, name: f.name, producer: f.producer, vintage: f.vintage, type: f.type, grapes: f.grapes, volume_ml: f.volume_ml });
@@ -340,10 +344,12 @@ function insertBottles(writes, user, wineId, qty, bf, consumed) {
 }
 
 export async function updateWine(req, env, { user, params, via }) {
-  const existing = await env.DB.prepare('SELECT id, producer, appellation, region, country, geo_precision FROM wines WHERE id = ?').bind(params.id).first();
+  const existing = await env.DB.prepare('SELECT * FROM wines WHERE id = ?').bind(params.id).first();
   if (!existing) throw new HttpError(404, 'Wijn niet gevonden.');
   const body = await readJson(req, 200_000);
   const f = wineFields(body);
+  if (overwritesConfirmed(existing, f, body)) throw new HttpError(409, WINDOW_CONFIRMED, { window_confirmed: true });
+  if (await hasWindowMeta(env)) Object.assign(f, windowMeta(existing, f, body, user));
   const cols = Object.keys(f);
   // Andere herkomst → oude speld (of "niet gevonden") vervalt; de kaart zoekt de locatie opnieuw op. Handmatig geplaatst blijft staan.
   const originChanged = ORIGIN_FIELDS.some((k) => (existing[k] ?? null) !== (f[k] ?? null)) && existing.geo_precision !== 'manual';
@@ -386,6 +392,24 @@ export async function setChecked(req, env, { user, params }) {
   const checked = body.checked !== false;
   await env.DB.prepare('UPDATE wines SET needs_check = ?, updated_at = ? WHERE id = ?').bind(checked ? 0 : 1, nowIso(), w.id).run();
   await logActivity(env, user.id, checked ? 'wine.checked' : 'wine.needs_check', 'wine', w.id, { name: w.name });
+  return getWine(req, env, { params });
+}
+
+// POST /api/wines/:id/window — knop "Klopt" bij het drinkvenster: { confirmed: true|false, years: [vanaf, hoogtepunt vanaf,
+// hoogtepunt tot, tot] }. De jaren zijn wat de gebruiker op het scherm zag; is het venster intussen gewijzigd, dan telt de
+// bevestiging niet.
+export async function confirmWindow(req, env, { user, params }) {
+  const body = await readJson(req, 1000);
+  if (typeof body.confirmed !== 'boolean') throw new HttpError(400, 'Ongeldige keuze.');
+  if (!(await hasWindowMeta(env))) throw new HttpError(503, 'Een drinkvenster bevestigen kan pas na databasemigratie 0017 (zie README).');
+  const w = await env.DB.prepare('SELECT * FROM wines WHERE id = ?').bind(params.id).first();
+  if (!w) throw new HttpError(404, 'Wijn niet gevonden.');
+  if (!sameWindow(w, body.years)) throw new HttpError(409, 'Het drinkvenster is intussen gewijzigd. Vernieuw de pagina.');
+  if (body.years.every((y) => y === null)) throw new HttpError(400, 'Deze wijn heeft nog geen drinkvenster.');
+  const res = await env.DB.prepare('UPDATE wines SET window_confirmed_at = ?, window_confirmed_by = ? WHERE id = ? AND drink_from IS ? AND peak_from IS ? AND peak_until IS ? AND drink_until IS ?')
+    .bind(body.confirmed ? nowIso() : null, body.confirmed ? user.id : null, w.id, w.drink_from, w.peak_from, w.peak_until, w.drink_until).run();
+  if (res.meta.changes !== 1) throw new HttpError(409, 'Het drinkvenster is intussen gewijzigd. Vernieuw de pagina.');
+  await logActivity(env, user.id, body.confirmed ? 'wine.window_confirmed' : 'wine.window_unconfirmed', 'wine', w.id, { name: w.name });
   return getWine(req, env, { params });
 }
 

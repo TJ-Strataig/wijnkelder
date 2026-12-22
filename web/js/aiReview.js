@@ -4,6 +4,7 @@
 import { el, clear, select, modal, toast, typeLabel, wineTitle } from './util.js';
 import { api } from './api.js';
 import { invalidateWines } from './data.js';
+import { WINDOW_FIELDS, windowYears } from './drinkWindow.js';
 
 export const FIELD_LABELS = {
   name: 'Naam', producer: 'Wijnhuis', country: 'Land', region: 'Streek', appellation: 'Appellatie', type: 'Type', vintage: 'Jaargang',
@@ -82,12 +83,13 @@ export async function runReview(wineId, { model, effort, usePhotos = true } = {}
   return result;
 }
 
-/** Wijzigingen als lijst met per veld een vinkje (standaard aan): veld · nu · voorstel. */
-export function changesList(changes) {
-  const chosen = new Set(changes.map((c) => c.field));
+/** Wijzigingen als lijst met per veld een vinkje: veld · nu · voorstel. Standaard aan, behalve bij een bevestigd drinkvenster. */
+export function changesList(changes, { windowConfirmed = false } = {}) {
+  const locked = (c) => windowConfirmed && WINDOW_FIELDS.includes(c.field);
+  const chosen = new Set(changes.filter((c) => !locked(c)).map((c) => c.field));
   const rows = changes.map((c) => {
-    const cb = el('input', { type: 'checkbox', checked: true, 'aria-label': `${FIELD_LABELS[c.field] || c.field} overnemen` });
-    cb.checked = true;
+    const cb = el('input', { type: 'checkbox', checked: !locked(c), 'aria-label': `${FIELD_LABELS[c.field] || c.field} overnemen` });
+    cb.checked = !locked(c);
     cb.addEventListener('change', () => { if (cb.checked) chosen.add(c.field); else chosen.delete(c.field); });
     return el('label', { class: 'ai-change' }, cb,
       el('span', { class: 'ai-change-field', text: FIELD_LABELS[c.field] || c.field }),
@@ -96,14 +98,15 @@ export function changesList(changes) {
   });
   const node = el('div', { class: 'ai-changes' },
     el('div', { class: 'ai-change head', 'aria-hidden': 'true' }, el('span'), el('span', { text: 'Veld' }), el('span', { text: 'Nu' }), el('span', { text: 'Voorstel AI' })),
-    rows);
+    rows,
+    changes.some(locked) ? el('p', { class: 'small', style: { margin: '0.4rem 0 0' }, text: 'Het huidige drinkvenster is bevestigd. Vink de jaren alleen aan als je het wilt vervangen.' }) : null);
   return { node, selected: () => changes.filter((c) => chosen.has(c.field)) };
 }
 
 /** Slaat velden op een wijn op: haalt de actuele wijn op, past alleen deze velden aan en bewaart de rest ongewijzigd. */
 export async function saveWineFields(wineId, fields) {
   const { wine } = await api.get(`/api/wines/${wineId}`);
-  const payload = { ...wine, ...fields };
+  const payload = { ...wine, ...(typeof fields === 'function' ? fields(wine) : fields) };
   delete payload.label_image_key; // foto's blijven zoals ze zijn
   delete payload.back_image_key;
   const result = await api.put(`/api/wines/${wineId}`, payload);
@@ -111,8 +114,14 @@ export async function saveWineFields(wineId, fields) {
   return result;
 }
 
-export function applyChanges(wineId, changes) {
-  return saveWineFields(wineId, Object.fromEntries(changes.map((c) => [c.field, c.to])));
+export function applyChanges(wineId, changes, result = {}) {
+  const fields = Object.fromEntries(changes.map((c) => [c.field, c.to]));
+  // Jaren uit het voorstel: de server bewaart "AI" als bron. Aangevinkt bij een bevestigd venster = bewust vervangen.
+  if (!changes.some((c) => WINDOW_FIELDS.includes(c.field))) return saveWineFields(wineId, fields);
+  return saveWineFields(wineId, (wine) => ({
+    ...fields, window_overwrite: true,
+    window_ai: { years: windowYears({ ...wine, ...fields }), confidence: result.window_confidence ?? null },
+  }));
 }
 
 /** Toelichting boven het voorstel: model, foto's, zekerheid en de uitleg van de AI. */
@@ -164,7 +173,7 @@ function showProposal(wine, result, onApplied) {
     modal({ title: 'AI-check: geen wijzigingen', body: el('div', { class: 'stack' }, reviewSummary(result), el('p', { text: 'De AI vindt de gegevens van deze wijn in orde.' })), actions: [{ label: 'Sluiten' }] });
     return;
   }
-  const list = changesList(result.changes);
+  const list = changesList(result.changes, { windowConfirmed: result.window_confirmed });
   modal({
     title: `AI-voorstel · ${result.changes.length} wijziging${result.changes.length === 1 ? '' : 'en'}`,
     body: el('div', { class: 'stack' }, reviewSummary(result), el('p', { class: 'muted small', style: { margin: 0 }, text: 'Vink uit wat je niet wilt overnemen.' }), list.node),
@@ -173,7 +182,7 @@ function showProposal(wine, result, onApplied) {
       { label: 'Gekozen wijzigingen opslaan', class: 'gold', onClick: async () => {
         const chosen = list.selected();
         if (!chosen.length) { toast('Er is niets aangevinkt', 'error'); return true; }
-        await applyChanges(wine.id, chosen);
+        await applyChanges(wine.id, chosen, result);
         toast(`${chosen.length} gegeven${chosen.length === 1 ? '' : 's'} bijgewerkt`, 'ok');
         if (onApplied) await onApplied();
         return false;
