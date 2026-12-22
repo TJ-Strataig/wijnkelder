@@ -59,6 +59,19 @@ const venster = [
   { id: 'onbekende-wijn', wijn: { name: 'Cuvée Klaas', producer: 'Domein Verzonnen Testhuis', vintage: 2020, type: 'rood', country: 'Frankrijk' }, controle: (w) => (w.window_ai?.confidence === 'hoog' ? 'is zeker van een wijn die niet bestaat' : null), voorbeeld: { drink_until: 2025, window_ai: { confidence: 'laag' } } },
 ];
 
+// Etentje: per gang (in volgorde) de eis aan de gekozen wijn; null = geen wijn gekozen.
+const etentje = [
+  { id: 'etentje-klassiek', vraag: { guests: 2, occasion: 'verjaardag', courses: [{ name: 'Voorgerecht', dish: 'Oesters met citroen' }, { name: 'Hoofdgerecht', dish: 'Gegrilde ribeye met een vetrand' }, { name: 'Dessert', dish: 'Roquefort met peer' }] },
+    gangen: [(w) => ['wit', 'mousserend'].includes(w.type) && w.sweetness === 'droog', (w) => red(w) && ready(w), (w) => w.sweetness === 'zoet'], voorbeeld: ['Domaine Marin', 'Château Pinède', 'Château Doré'] },
+  { id: 'etentje-groep', vraag: { guests: 12, courses: [{ name: 'Voorgerecht', dish: 'Forel met beurre blanc' }, { name: 'Hoofdgerecht', dish: 'Pittige Thaise groene curry met kip' }] },
+    gangen: [(w) => w.type === 'wit' || w.type === 'mousserend', (w) => !firm(w) && w.sweetness !== 'zoet'], voorbeeld: ['Weingut Berg', 'Weingut Stein'] },
+];
+const dinnerCheck = (q) => (wines) => {
+  const wrong = q.gangen.findIndex((ok, i) => !wines[i] || !ok(wines[i]));
+  if (wrong >= 0) return wines[wrong] ? `kiest ${wines[wrong].producer} (${wines[wrong].name}) bij gang ${wrong + 1}` : `kiest niets bij gang ${wrong + 1}`;
+  return new Set(wines).size < wines.length ? 'kiest dezelfde wijn bij twee gangen' : null;
+};
+
 const pairCheck = (q) => (suggestions) => {
   if (!suggestions.length) return 'geeft geen suggestie';
   if (!q.eerste(suggestions[0])) return `zet ${suggestions[0].producer} (${suggestions[0].name}) bovenaan`;
@@ -69,5 +82,6 @@ const pairCheck = (q) => (suggestions) => {
 export const QUESTIONS = [
   ...chat.map((q) => ({ soort: 'chat', ...q })),
   ...pair.map((q) => ({ soort: 'spijs', ...q, controle: pairCheck(q) })),
+  ...etentje.map((q) => ({ soort: 'etentje', ...q, controle: dinnerCheck(q) })),
   ...venster.map((q) => ({ soort: 'venster', ...q })),
 ];

@@ -19,6 +19,7 @@ export function drinkReason(w, now = new Date()) {
   if (status === 'soon') return until === year ? 'Drinkvenster eindigt dit jaar' : `Drinkvenster eindigt in ${until}`;
   if (status === 'peak') return `Nu op z'n best${until ? `, drinken tot en met ${until}` : ''}`;
   if (status === 'ok') return until ? `Kan nu, drinken tot en met ${until}` : 'Kan nu gedronken worden';
+  if (status === 'young') return `Drinkbaar vanaf ${w.drink_from || w.peak_from}`;
   return '';
 }
 

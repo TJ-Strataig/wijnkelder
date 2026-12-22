@@ -32,11 +32,12 @@ export async function ask(q, aiEnv) {
       const { suggestions } = await post('/api/ai/pair', { dish: q.vraag });
       return suggestions.map((s) => wines.find((w) => w.id === s.wine_id));
     }
+    if (q.soort === 'etentje') return (await post('/api/sommelier/dinner', q.vraag)).courses.map((c) => wines.find((w) => w.id === c.wine?.id) ?? null);
     return (await post('/api/ai/enrich', q.wijn)).wine;
   } finally { env.DB.raw.close(); }
 }
 
-const shown = (q, a) => (q.soort === 'chat' ? a.reply : q.soort === 'spijs' ? a.map((w) => w.producer).join(', ') : JSON.stringify(a.window_ai)).replace(/\s+/g, ' ').slice(0, 300);
+const shown = (q, a) => (q.soort === 'chat' ? a.reply : ['spijs', 'etentje'].includes(q.soort) ? a.map((w) => w?.producer ?? 'geen').join(', ') : JSON.stringify(a.window_ai)).replace(/\s+/g, ' ').slice(0, 300);
 
 export async function runAll(questions, aiEnv) {
   const results = [];
