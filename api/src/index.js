@@ -150,6 +150,7 @@ route('DELETE', '/api/notifications/subscribe/:id', som.unsubscribePush);
 route('POST',   '/api/notifications/test', som.testPush);
 route('POST',   '/api/sommelier/tonight', som.tonight);
 route('POST',   '/api/sommelier/chat', agent.chat);
+route('POST',   '/api/sommelier/chat/voorstel', agent.decideProposal);
 route('GET',    '/api/sommelier/chat', agent.history);
 route('DELETE', '/api/sommelier/chat', agent.clearHistory);
 route('POST',   '/api/sommelier/restaurant', som.restaurant);
