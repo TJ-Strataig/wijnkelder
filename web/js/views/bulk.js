@@ -285,7 +285,7 @@ function uploadView(body, existing, { refreshCount }) {
           it.status = 'fout'; it.error = e.message;
           if (e.status === 429) {
             it.status = 'wachten'; it.error = null; stop = true; // blijft staan voor "Herkenning starten"
-            if (!limitToast) { limitToast = true; toast('AI-limiet bereikt (60 per uur). De rest wacht; probeer later "Herkenning starten".', 'error'); }
+            if (!limitToast) { limitToast = true; toast(`${e.message} De rest wacht; tik later op "Herkenning starten".`, 'error'); }
           }
           if (e.status === 401) stop = true;
         }
@@ -498,7 +498,7 @@ async function queueView(body, existing, { refreshCount }) {
         await api.patch(`/api/intake/${it.id}`, { wine, confidence, status: 'recognized', error: null });
       } catch (e) {
         await api.patch(`/api/intake/${it.id}`, { status: 'failed', error: e.message }).catch(() => {});
-        if (e.status === 429) { toast('AI-limiet bereikt; probeer het later opnieuw.', 'error'); break; }
+        if (e.status === 429) { toast(e.message, 'error'); break; }
       }
     }
     load(); refreshCount();

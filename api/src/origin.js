@@ -225,7 +225,7 @@ export async function buildProducerProfile(req, env, { user }) {
     { role: 'system', content: 'Je bent een wijnjournalist met encyclopedische kennis van wijnhuizen wereldwijd. Schrijf een feitelijk, compact profiel van de gevraagde producent in het Nederlands. Verzin niets: gebruik null voor wat je niet zeker weet en zet "confidence" (0-1) op hoe zeker je bent dat je het juiste wijnhuis beschrijft. Antwoord uitsluitend met JSON: ' +
       '{"description": "3-5 zinnen over geschiedenis, ligging, stijl en reputatie", "founded": "jaar of periode", "owner": "eigenaar/familie", "winemaker": "wijnmaker", "hectares": 0, "philosophy": "bijv. biologisch, biodynamisch, traditioneel, modern", "signature_wines": ["bekendste wijnen"], "website": "https://... of null", "address": "plaats/adres van het wijnhuis", "latitude": 0.0, "longitude": 0.0, "country": "land (Nederlands)", "region": "streek", "confidence": 0.0}' },
     { role: 'user', content: `Producent: ${JSON.stringify(hint)}` },
-  ], { maxTokens: 900 });
+  ], { maxTokens: 900, action: 'wijnhuis' });
 
   const lat = num(result.latitude, { min: -90, max: 90 }), lon = num(result.longitude, { min: -180, max: 180 });
   const conf = num(result.confidence, { min: 0, max: 1 });

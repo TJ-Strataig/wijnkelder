@@ -4,6 +4,7 @@ import { HttpError, json, readJson, str, num, strArray, oneOf, rateLimit, WINE_T
 import { householdOf, gdb } from './tenant.js';
 import { isOwner } from './auth.js';
 import { drinkStatus, DRINK_STATUS_LABELS } from './drinkStatus.js';
+import { recordCost } from './aiCost.js';
 import { WINDOW_FIELDS, windowAi, hasWindowMeta } from './drinkWindow.js';
 
 const WINE_SCHEMA_HINT = `{
@@ -72,6 +73,9 @@ export const PROVIDERS = {
     ],
   },
 };
+
+// Anthropic bewaart tekst tot hier vijf minuten; dezelfde tekst opnieuw meesturen kost dan 5% van de gewone invoerprijs.
+const REUSE = { type: 'ephemeral' };
 
 const DEFAULT_MODEL = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-4o-mini' };
 const CONFIGURABLE_PROVIDERS = ['anthropic'];
@@ -159,21 +163,24 @@ function toAnthropic(messages) {
   return { system, messages: rest };
 }
 
-async function callProvider(cfg, messages, { maxTokens, temperature }) {
+// action = functie waaronder de kosten tellen; reuse = de vaste instructie bewaren omdat dezelfde vraag vaak achter elkaar komt.
+async function callProvider(env, cfg, messages, { maxTokens, temperature, action, again, reuse }) {
   const base = cfg.baseUrl.replace(/\/$/, '');
   if (cfg.provider === 'anthropic') {
     const { system, messages: msgs } = toAnthropic(messages);
+    const instruction = `${system}\n\nAntwoord uitsluitend met één geldig JSON-object, zonder uitleg of markdown eromheen.`;
     const res = await fetch(`${base}/v1/messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
         model: cfg.model, ...anthropicEffortParams(cfg, maxTokens), ...anthropicSamplingParams(cfg.model, temperature),
-        system: `${system}\n\nAntwoord uitsluitend met één geldig JSON-object, zonder uitleg of markdown eromheen.`,
+        system: reuse ? [{ type: 'text', text: instruction, cache_control: REUSE }] : instruction,
         messages: msgs,
       }),
     });
     if (!res.ok) throw await providerError(res);
     const data = await res.json();
+    await recordCost(env, { action, model: cfg.model, usage: data.usage, again });
     const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
     if (data.stop_reason === 'max_tokens' && !text.trim()) {
       throw new HttpError(502, 'De AI dacht zo lang na dat er geen ruimte meer was voor een antwoord. Probeer opnieuw of kies een lagere effort.');
@@ -250,7 +257,9 @@ export async function getAiConfig(env) { return aiConfig(env); }
 // Antwoord: { text, toolCalls: [{ id, name, input }], stop }
 // Langste gereedschapsresultaat dat het model te zien krijgt; langere tekst wordt afgekapt (zie zoek_kelder in agent.js).
 export const TOOL_RESULT_MAX = 40000;
-export async function chatWithTools(env, { system, messages, tools, maxTokens = 1200, temperature = 0.4 }) {
+// system = vaste instructie, context = wat per bericht verschilt (naam, herkenning, voorstellen). Die scheiding maakt dat
+// Anthropic de vaste instructie en de gereedschappen kan hergebruiken; ook het gesprek tot nu toe wordt per beurt hergebruikt.
+export async function chatWithTools(env, { system, context = '', messages, tools, maxTokens = 1200, temperature = 0.4, action = 'chat', again = false }) {
   const cfg = await aiConfig(env);
   const base = cfg.baseUrl.replace(/\/$/, '');
   if (cfg.provider === 'anthropic') {
@@ -264,15 +273,17 @@ export async function chatWithTools(env, { system, messages, tools, maxTokens = 
     const merged = [];
     for (const m of msgs) { const last = merged[merged.length - 1]; if (last && last.role === m.role) { last.content = [...(typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : last.content), ...(typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content)]; } else merged.push({ ...m }); }
     const res = await fetch(`${base}/v1/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: cfg.model, ...anthropicEffortParams(cfg, maxTokens), ...anthropicSamplingParams(cfg.model, temperature), system, messages: merged, tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema })) }) });
+      body: JSON.stringify({ model: cfg.model, ...anthropicEffortParams(cfg, maxTokens), ...anthropicSamplingParams(cfg.model, temperature), cache_control: REUSE,
+        system: [{ type: 'text', text: system, cache_control: REUSE }, ...(context ? [{ type: 'text', text: context }] : [])], messages: merged, tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema })) }) });
     if (!res.ok) throw await providerError(res);
     const data = await res.json();
+    await recordCost(env, { action, model: cfg.model, usage: data.usage, again });
     const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim();
     const toolCalls = (data.content || []).filter((c) => c.type === 'tool_use').map((c) => ({ id: c.id, name: c.name, input: c.input || {} }));
     return { text, toolCalls, stop: data.stop_reason };
   }
   // OpenAI-compatibel
-  const msgs = [{ role: 'system', content: system }, ...messages.map((m) => {
+  const msgs = [{ role: 'system', content: system + context }, ...messages.map((m) => {
     if (m.role === 'tool') return { role: 'tool', tool_call_id: m.tool_call_id, content: String(m.content).slice(0, TOOL_RESULT_MAX) };
     if (m.role === 'assistant' && m.tool_calls?.length) return { role: 'assistant', content: m.content || null, tool_calls: m.tool_calls.map((t) => ({ id: t.id, type: 'function', function: { name: t.name, arguments: JSON.stringify(t.input) } })) };
     return { role: m.role, content: m.content };
@@ -290,14 +301,16 @@ export async function chatWithTools(env, { system, messages, tools, maxTokens = 
 // Zoeken op het web met de zoek- en leesfunctie van Anthropic zelf (web_search, web_fetch). Geeft het JSON-antwoord terug én de
 // tekst van elke pagina die echt is geopend, zodat de server het antwoord daarmee kan controleren.
 // domains = alleen deze domeinen (en hun subdomeinen); null = het hele web, met Nederland als plaats.
+// Gelezen pagina's zijn verreweg de grootste kostenpost van deze app: deze grenzen gelden per zoekronde.
+export const WEB_LIMITS = { searches: 3, pages: 5, pageTokens: 6000 };
 const WEB_ROUNDS = 4; // een lange zoekopdracht pauzeert (pause_turn) en gaat verder met hetzelfde antwoord
 export async function chatWeb(env, { system, prompt, domains = null, maxTokens = 2500 }) {
   const cfg = { ...(await aiConfig(env)), effort: 'medium' }; // hoger maakt vooral trager: het denkwerk zit in het zoeken
   if (cfg.provider !== 'anthropic') throw new HttpError(400, 'Zoeken bij wijnwinkels werkt alleen met Anthropic (Claude) als AI-aanbieder.');
   const only = domains ? { allowed_domains: domains } : {};
   const tools = [
-    { type: 'web_search_20250305', name: 'web_search', max_uses: 4, ...only, user_location: { type: 'approximate', country: 'NL', timezone: 'Europe/Amsterdam' } },
-    { type: 'web_fetch_20250910', name: 'web_fetch', max_uses: 8, max_content_tokens: 10000, ...only },
+    { type: 'web_search_20250305', name: 'web_search', max_uses: WEB_LIMITS.searches, ...only, user_location: { type: 'approximate', country: 'NL', timezone: 'Europe/Amsterdam' } },
+    { type: 'web_fetch_20250910', name: 'web_fetch', max_uses: WEB_LIMITS.pages, max_content_tokens: WEB_LIMITS.pageTokens, ...only },
   ];
   const messages = [{ role: 'user', content: prompt }];
   const content = [];
@@ -305,7 +318,7 @@ export async function chatWeb(env, { system, prompt, domains = null, maxTokens =
     const res = await fetch(`${cfg.baseUrl.replace(/\/$/, '')}/v1/messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: cfg.model, ...anthropicEffortParams(cfg, maxTokens), system, messages, tools }),
+      body: JSON.stringify({ model: cfg.model, ...anthropicEffortParams(cfg, maxTokens), cache_control: REUSE, system, messages, tools }),
     });
     if (!res.ok) {
       const error = await providerError(res);
@@ -313,6 +326,7 @@ export async function chatWeb(env, { system, prompt, domains = null, maxTokens =
       throw error;
     }
     const data = await res.json();
+    await recordCost(env, { action: 'winkelzoeken', model: cfg.model, usage: data.usage, again: round > 0 });
     content.push(...(data.content || []));
     if (data.stop_reason !== 'pause_turn') {
       const pages = content.filter((c) => c.type === 'web_fetch_tool_result' && c.content?.type === 'web_fetch_result' && c.content.content?.source?.type === 'text')
@@ -344,10 +358,10 @@ export function effortFor(cfg, requested) {
   return { ...cfg, effort: requested };
 }
 
-async function chat(env, messages, { maxTokens = 1500, temperature = 0.2, retryInvalidJson = true, model, effort } = {}) {
+async function chat(env, messages, { maxTokens = 1500, temperature = 0.2, retryInvalidJson = true, model, effort, action = 'overig', again = false, reuse = false } = {}) {
   const cfg = effortFor(modelFor(await aiConfig(env), model), effort);
   try {
-    return extractJson(await callProvider(cfg, messages, { maxTokens, temperature }));
+    return extractJson(await callProvider(env, cfg, messages, { maxTokens, temperature, action, again, reuse }));
   } catch (error) {
     if (!retryInvalidJson || !(error instanceof HttpError) || error.message !== 'De AI gaf een onleesbaar antwoord.') throw error;
     const retryMessages = [...messages, {
@@ -355,7 +369,7 @@ async function chat(env, messages, { maxTokens = 1500, temperature = 0.2, retryI
       content: 'Je vorige antwoord was niet parseerbaar. Genereer het antwoord opnieuw als één compact, strikt geldig JSON-object, zonder markdown of tekst eromheen.',
     }];
     try {
-      return extractJson(await callProvider(cfg, retryMessages, { maxTokens: Math.max(maxTokens * 2, 2000), temperature: 0.2 }));
+      return extractJson(await callProvider(env, cfg, retryMessages, { maxTokens: Math.max(maxTokens * 2, 2000), temperature: 0.2, action, again: true }));
     } catch (retryError) {
       if (retryError instanceof HttpError && retryError.message === 'De AI gaf een onleesbaar antwoord.') {
         throw new HttpError(502, 'De AI gaf na een herhaalpoging nog steeds geen geldig JSON-antwoord. Probeer opnieuw; blijft dit gebeuren, controleer de AI-instelling.');
@@ -446,7 +460,7 @@ export async function testAi(req, env, { user }) {
   const result = await chat(env, [
     { role: 'system', content: 'Antwoord uitsluitend met JSON: {"ok": true, "wijn": "<naam van één beroemde wijnstreek>"}.' },
     { role: 'user', content: 'Test.' },
-  ], { maxTokens: 60 });
+  ], { maxTokens: 60, action: 'test' });
   return json({ ok: !!result, provider: cfg.provider, model: cfg.model, ms: Date.now() - started, sample: str(result.wijn, { max: 80 }) });
 }
 
@@ -584,7 +598,7 @@ export async function recognize(req, env, { user }) {
         ...(backImage ? [{ type: 'image_url', image_url: { url: backImage, detail: 'high' } }] : []),
       ],
     },
-  ], { maxTokens: 1800 });
+  ], { maxTokens: 1800, action: 'etiket' });
 
   const wine = { ...sanitizeRecognition(result), ...corrections };
   await logActivity(env, user.id, 'ai.recognize', 'wine', null, { name: wine.name, photos: backImage ? 2 : 1 });
@@ -601,7 +615,7 @@ export async function enrich(req, env, { user }) {
   const result = await chat(env, [
     { role: 'system', content: `Je bent een ervaren sommelier. Vul de ontbrekende gegevens van een wijn aan op basis van je kennis. Antwoord uitsluitend met JSON volgens dit schema (Nederlands, null bij onbekend):\n${WINE_SCHEMA_HINT}\n${windowRules(year)}` },
     { role: 'user', content: `Bekende gegevens: ${known}. Vul aan.` },
-  ], { maxTokens: 1500 });
+  ], { maxTokens: 1500, action: 'aanvullen' });
   return json({ wine: sanitizeRecognition({ ...result, ...stripEmpty(body) }) });
 }
 
@@ -644,7 +658,7 @@ export async function priceEstimate(req, env, { user }) {
       role: 'user',
       content: `Wijn: ${query} (${w.type}${w.volume_ml && w.volume_ml !== 750 ? `, ${w.volume_ml} ml` : ''}).\nZoekresultaten:\n${sources.map((s, i) => `${i + 1}. ${s.title} — ${s.url}\n   ${s.snippet}`).join('\n') || '(geen)'}`,
     },
-  ], { maxTokens: 600 });
+  ], { maxTokens: 600, action: 'prijs' });
 
   if (!result || typeof result !== 'object' || Array.isArray(result)
     || ['price_eur', 'min_eur', 'max_eur'].some((key) => typeof result[key] !== 'number')) {
@@ -698,7 +712,7 @@ export async function pairFromCellar(req, env, { user }) {
   const result = await chat(env, [
     { role: 'system', content: `Je bent een sommelier die uitsluitend wijnen uit de kelder van het huishouden aanbeveelt. Het is ${new Date().getFullYear()}. Antwoord uitsluitend met JSON: {"summary": "1-2 zinnen", "suggestions": [{"wine_id": "id uit de lijst", "score": 0-100, "reason": "waarom dit past, Nederlands, max 2 zinnen", "serving_tip": "korte serveertip"}]}. Geef maximaal 5 suggesties, beste eerst. ${PAIRING_RULES}Houd rekening met drinkvensters (liever wijnen die nu op z'n best zijn of snel gedronken moeten worden; geen wijnen die te jong zijn als er een goed alternatief is).` },
     { role: 'user', content: `Gerecht: ${dish}\n\nSmaakprofiel (persoon|type|streek|gem. score|aantal): ${tasteText(tastes.results)}\n\nKelder (id|wijn|type|herkomst|druiven|body|zoetheid|tannine|zuren|alcohol|eigen scores|drinkvenster|voorraad):\n${compact}` },
-  ], { maxTokens: 900 });
+  ], { maxTokens: 900, action: 'gerecht' });
   const ids = new Set(wines.map((w) => w.id));
   const suggestions = (Array.isArray(result.suggestions) ? result.suggestions : [])
     .filter((s) => ids.has(s.wine_id))
@@ -716,7 +730,7 @@ export async function dishesForWine(req, env, { user }) {
   const result = await chat(env, [
     { role: 'system', content: 'Je bent een sommelier. Antwoord uitsluitend met JSON: {"dishes": [{"name": "gerecht", "why": "korte reden"}], "avoid": ["wat juist niet past"]}. Geef 6-8 gerechten (Nederlandse keuken en internationaal), Nederlands.' },
     { role: 'user', content: `Wijn: ${[w.producer, w.name, w.vintage].filter(Boolean).join(' ')}, ${w.type}, ${w.country || ''} ${w.region || ''}, druiven: ${JSON.parse(w.grapes || '[]').join(', ')}, body: ${w.body || '?'}, zoetheid: ${w.sweetness || '?'}.` },
-  ], { maxTokens: 700 });
+  ], { maxTokens: 700, action: 'gerechten' });
   const dishes = (Array.isArray(result.dishes) ? result.dishes : []).slice(0, 10).map((d) => ({ name: str(d.name, { max: 100 }), why: str(d.why, { max: 300 }) }));
   if (dishes.length) {
     const existing = JSON.parse(w.food_pairings || '[]');
@@ -844,7 +858,7 @@ export async function reviewWine(req, env, { user }) {
         ...photos.map((url) => ({ type: 'image_url', image_url: { url, detail: 'high' } })),
       ],
     },
-  ], { maxTokens: 2200, model: cfg.model, effort: cfg.effort || undefined });
+  ], { maxTokens: 2200, model: cfg.model, effort: cfg.effort || undefined, action: 'check', reuse: true });
 
   const proposal = reviewProposal(result);
   // Past het voorstel niet bij de jaartallen die blijven staan, dan geen half venster voorstellen.

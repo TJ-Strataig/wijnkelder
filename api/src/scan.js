@@ -146,7 +146,7 @@ export async function scanBottle(req, env, { user }) {
         ...(back ? [{ type: 'image_url', image_url: { url: back, detail: 'high' } }] : []),
       ],
     },
-  ], { maxTokens: 2600 });
+  ], { maxTokens: 2600, action: 'winkelscan' });
 
   const wine = sanitizeRecognition(result?.wine && typeof result.wine === 'object' ? result.wine : {});
   if (!wine.name && !wine.producer) throw new HttpError(422, 'De sommelier kon deze fles niet herkennen. Maak een scherpere foto van het etiket, liefst recht van voren en zonder schittering.');

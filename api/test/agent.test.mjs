@@ -154,7 +154,7 @@ test('etiketherkenning blijft beschikbaar voor een vervolgactie naar kelder of h
     if (Array.isArray(body.messages.at(-1).content) && body.messages.at(-1).content.some((part) => part.type === 'image')) {
       return new Response(JSON.stringify(tool('herken_etiket', {})));
     }
-    assert.match(body.system, /"type":"wit"/, 'de vervolgbeurt krijgt de gestructureerde herkenning mee');
+    assert.match(body.system.map((part) => part.text).join(''), /"type":"wit"/, 'de vervolgbeurt krijgt de gestructureerde herkenning mee');
     return new Response(JSON.stringify(tool('voeg_toe_aan_kelder', {
       aantal: 1,
       al_gedronken: { waar: 'bij vrienden', datum: '2026-10-05', gelegenheid: 'diner' },

@@ -114,7 +114,7 @@ export function bulkActions({ selected, getWines, onDeleted, onUpdated, redraw }
           job.status = 'fout'; job.error = e.message;
           if (e.status === 429) {
             job.status = 'wachten'; job.error = null; stop = true;
-            if (!limitShown) { limitShown = true; toast('AI-limiet bereikt (60 per uur). Start de check later opnieuw voor de rest.', 'error'); }
+            if (!limitShown) { limitShown = true; toast(`${e.message} De rest is nog niet gecontroleerd.`, 'error'); }
           }
         }
         drawJob(job); update();
