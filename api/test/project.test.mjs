@@ -46,3 +46,9 @@ test('project: Wrangler-configuratie bevat geen BOM en Node-versie is vastgelegd
   assert.equal(pkg.engines.node, '>=24.0.0');
   assert.deepEqual(lock.packages[''].engines, pkg.engines);
 });
+
+test('project: teksten die genodigden en buitenstaanders zien, noemen het oorspronkelijke huishouden niet', () => {
+  for (const file of ['web/index.html', 'web/manifest.webmanifest', 'web/config.js', 'web/js/views/login.js', 'web/js/views/settings.js', 'api/wrangler.toml']) {
+    assert.doesNotMatch(read(file), /Angela/, file);
+  }
+});

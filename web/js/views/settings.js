@@ -335,8 +335,6 @@ async function personalView(main, { navigate }) {
     el('button', { class: 'btn ghost', type: 'button', text: 'Uitloggen', onClick: async () => { await logout(); navigate('/login'); } }),
     el('button', { class: 'btn ghost', type: 'button', text: 'Uitloggen op alle apparaten', onClick: async () => { if (await confirmDialog('Overal uitloggen', 'Alle actieve sessies van jouw account worden beëindigd.', { okLabel: 'Overal uitloggen' })) { await logout(true); navigate('/login'); } } })));
   main.append(se);
-
-  main.append(el('p', { class: 'muted small center', style: { marginTop: '2rem' }, text: 'Wijnkelder · gebouwd voor Angela & Tije 🍷' }));
 }
 
 
