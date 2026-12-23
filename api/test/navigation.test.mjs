@@ -14,6 +14,7 @@ const defaults = {
   '/api/ai/settings': { providers: { anthropic: { label: 'Testprovider', models: [{ id: 'test', label: 'Testmodel' }] } }, can_edit: true },
   '/api/notifications/prefs': { prefs: {}, push_available: false },
   '/api/admin/users': { users: [], invites: [], households: [], can_invite: true },
+  '/api/admin/member-requests': { can_decide: true, requests: [] },
   '/api/intake': { items: [], counts: { pending: 0, recognized: 0, failed: 0, approved: 0, skipped: 0 } },
   '/api/insights/taste': { household: { tastings: 0 } },
   '/api/stats': {

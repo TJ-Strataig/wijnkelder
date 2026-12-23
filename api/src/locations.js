@@ -9,6 +9,10 @@ async function ensure(db, table, id, label) {
   return row;
 }
 
+// Plek van een fles als tekst: het gekozen vak (Kelder › Rek A › A1), anders de vrije tekst. Verwacht de alias b voor bottles.
+export const PLACE_SQL = `COALESCE((SELECT pl.name || ' › ' || pr.name || ' › ' || ps.name FROM slots ps JOIN racks pr ON pr.id = ps.rack_id
+  JOIN cellar_locations pl ON pl.id = pr.location_id WHERE ps.id = b.slot_id), b.location)`;
+
 export async function listLocations(req, env) {
   const locations = (await env.DB.prepare(`
     SELECT l.*, (SELECT COUNT(*) FROM racks r WHERE r.location_id=l.id) rack_count
@@ -67,7 +71,7 @@ export async function occupancy(req, env) {
   return json({ slots, status });
 }
 export async function legacyLocations(req, env) {
-  const rows=(await env.DB.prepare("SELECT location,COUNT(*) count FROM bottles WHERE location IS NOT NULL AND trim(location)<>'' GROUP BY location ORDER BY location COLLATE NOCASE").all()).results;
+  const rows=(await env.DB.prepare("SELECT location,COUNT(*) count FROM bottles WHERE status='in_cellar' AND slot_id IS NULL AND location IS NOT NULL AND trim(location)<>'' GROUP BY location ORDER BY location COLLATE NOCASE").all()).results;
   return json({ locations: rows });
 }
 
