@@ -47,7 +47,7 @@ export async function tonight(req, env, { user }) {
   const result = await chatJson(env, [
     { role: 'system', content: `Je bent de huissommelier van ${await householdNames(env)}. Kies uit HUN kelder drie flessen voor vanavond: "veilig" (een zekere hit, past bij hun smaak), "verrassing" (iets wat ze zelden pakken of nog nooit proefden), en "nu-open" (een fles met status "snel drinken", "over hoogtepunt" of "nu op z'n best", in die volgorde van urgentie). Houd rekening met: dag (${DAYS[now.getDay()]} — doordeweeks geen topfles, weekend mag), seizoen (${season(now)}), wat ze de laatste weken al dronken (vermijd herhaling), hun scores, en de drinkvensters. ${body.dish ? PAIRING_RULES : ''}Antwoord uitsluitend met JSON: {"summary": "1 zin", "picks": [{"role": "veilig|verrassing|nu-open", "wine_id": "id uit lijst", "reason": "max 2 zinnen, Nederlands, persoonlijk", "serve": "korte serveertip"}]}. Gebruik alleen id's uit de lijst.` },
     { role: 'user', content: `Wensen: ${wish || 'geen specifieke'}\n\nRecent gedronken: ${ctx.recent.map((r) => `${r.name} (${r.type}, ${r.removed_at})`).join('; ') || 'niets'}\n\nSmaakprofiel (persoon|type|streek|gem. score|aantal): ${tasteText(ctx.tastes)}\n\nKelder (id|wijn|type|herkomst|druiven|body|zoetheid|tannine|zuren|status|prijs|score|voorraad):\n${ctx.lines.join('\n')}` },
-  ], { maxTokens: 1200, temperature: 0.6 });
+  ], { maxTokens: 1200, temperature: 0.6, action: 'vanavond' });
   const ids = new Map(ctx.wines.map((w) => [w.id, w]));
   const picks = (Array.isArray(result.picks) ? result.picks : []).filter((p) => ids.has(p.wine_id)).slice(0, 3).map((p) => ({ role: ['veilig', 'verrassing', 'nu-open'].includes(p.role) ? p.role : 'veilig', wine: ids.get(p.wine_id), reason: str(p.reason, { max: 400 }), serve: str(p.serve, { max: 200 }) }));
   return json({ summary: str(result.summary, { max: 300 }), picks, day: DAYS[now.getDay()], season: season(now) });
@@ -72,7 +72,7 @@ export async function dinner(req, env, { user }) {
   const result = await chatJson(env, [
     { role: 'system', content: `Je bent de huissommelier van ${await householdNames(env)}. Stel het wijnmenu voor een etentje samen, uitsluitend met wijnen uit HUN kelder. ${PAIRING_RULES}Let ook op de opbouw over de gangen: licht vóór vol, droog vóór zoet, jong vóór rijp, tenzij een gerecht iets anders vraagt. Kies per gang een andere wijn. Per gang zijn ${bottles} fles(sen) nodig (één glas per persoon); kies liever een wijn waarvan er genoeg ligt. Kies liever wijnen die nu op z'n best zijn of snel gedronken moeten worden, en geen wijnen die te jong zijn als er een goed alternatief is. Past er bij een gang niets, geef dan wine_id null en zeg in reason welke stijl erbij zou passen; dwing geen slechte combinatie af. Laat de gelegenheid meewegen: open topflessen alleen als die ernaar is. Antwoord uitsluitend met JSON: {"summary": "1-2 zinnen over de opbouw", "courses": [{"course": 1, "wine_id": "id uit lijst of null", "reason": "max 2 zinnen, Nederlands", "serve": "korte serveertip"}]}. Gebruik alleen id's uit de lijst en geef elke gang precies één keer, in volgorde.` },
     { role: 'user', content: `Aantal personen: ${guests}\nGelegenheid: ${occasion || 'niet opgegeven'}\nGangen:\n${courses.map((c, i) => `${i + 1}. ${c.name}: ${c.dish}`).join('\n')}\n\nSmaakprofiel (persoon|type|streek|gem. score|aantal): ${tasteText(ctx.tastes)}\n\nKelder (id|wijn|type|herkomst|druiven|body|zoetheid|tannine|zuren|status|prijs|score|voorraad):\n${ctx.lines.join('\n')}` },
-  ], { maxTokens: 2000, temperature: 0.4 });
+  ], { maxTokens: 2000, temperature: 0.4, action: 'etentje' });
   // De voorraad bewaakt de server, niet de AI: elke wijn moet in de kelder liggen en flessen tellen over alle gangen mee.
   const ids = new Map(ctx.wines.map((w) => [w.id, w]));
   const left = new Map(ctx.wines.map((w) => [w.id, w.bottles]));
@@ -104,7 +104,7 @@ export async function restaurant(req, env, { user }) {
       { type: 'text', text: `${dish ? `We eten: ${dish}. ` : ''}${budget ? `Budget ongeveer € ${budget} per fles. ` : ''}\nOnze collectie/historie (naam|producent|jaar|type|streek|onze score|flessen): ${known.map((k) => `${k.name}|${k.producer || ''}|${k.vintage || ''}|${k.type}|${k.region || ''}|${k.avg_rating ? Math.round(k.avg_rating) : '-'}|${k.bottles}`).join('; ')}\nSmaakprofiel: ${tasteText(tastes)}` },
       { type: 'image_url', image_url: { url: image, detail: 'high' } },
     ] },
-  ], { maxTokens: 2500, temperature: 0.3 });
+  ], { maxTokens: 2500, temperature: 0.3, action: 'wijnkaart' });
   const wines = (Array.isArray(result.wines) ? result.wines : []).slice(0, 60).map((w) => ({
     name: str(w.name, { max: 200 }), producer: str(w.producer, { max: 200 }), vintage: num(w.vintage, { min: 1800, max: 2100, int: true }), type: str(w.type, { max: 20 }), price: num(w.price, { min: 0, max: 100000 }),
     by_glass: !!w.by_glass, known: !!w.known, known_note: str(w.known_note, { max: 300 }), fit: num(w.fit, { min: 0, max: 100, int: true }), reason: str(w.reason, { max: 400 }),

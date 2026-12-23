@@ -472,7 +472,7 @@ export async function translateNews(req, env, { user }) {
     const result = await chatJson(env, [
       { role: 'system', content: `Je vertaalt koppen en korte samenvattingen van wijnnieuws naar natuurlijk Nederlands. Vertaal getrouw: voeg niets toe, laat niets weg, verzin geen feiten. Namen van wijnen, wijnhuizen, streken en personen blijven zoals ze zijn. ${UNTRUSTED} Antwoord met JSON: {"items":[{"id":"...","title":"...","summary":"..."}]}.` },
       { role: 'user', content: JSON.stringify(input) },
-    ], { maxTokens: 6000, temperature: 0.1 });
+    ], { maxTokens: 6000, temperature: 0.1, action: 'nieuws' });
     const byId = new Map(todo.map((i) => [i.id, i]));
     for (const t of Array.isArray(result?.items) ? result.items : []) {
       if (!t || typeof t.id !== 'string' || !byId.has(t.id) || typeof t.title !== 'string') continue;
@@ -500,7 +500,7 @@ export async function digestNews(req, env, { user }) {
   const result = await chatJson(env, [
     { role: 'system', content: `Je schrijft voor een Nederlands stel met een eigen wijnkelder een kort overzicht van het wijnnieuws. Gebruik UITSLUITEND de artikelen hieronder (titel en samenvatting); verzin niets en voeg geen kennis van buiten toe. Kies 4 tot 6 punten die het meest de moeite waard zijn: trends, oogst- en jaargangberichten, opvallende ontwikkelingen, en wat raakt aan hun kelder (veld "kelder"). Elk punt is 1-2 zinnen in het Nederlands en verwijst naar de id's van de artikelen waarop het steunt. ${UNTRUSTED} Antwoord met JSON: {"points":[{"text":"...","ids":["..."]}]}.` },
     { role: 'user', content: JSON.stringify(input) },
-  ], { maxTokens: 2500, temperature: 0.3 });
+  ], { maxTokens: 2500, temperature: 0.3, action: 'nieuws' });
   const ids = new Set(recent.map((i) => i.id));
   const points = (Array.isArray(result?.points) ? result.points : [])
     .map((p) => ({ text: typeof p?.text === 'string' ? cleanText(p.text, 400) : '', ids: (Array.isArray(p?.ids) ? p.ids : []).filter((id) => typeof id === 'string' && ids.has(id)).slice(0, 4) }))

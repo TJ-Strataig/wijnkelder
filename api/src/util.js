@@ -246,6 +246,7 @@ export async function aiUsage(env, userId, now = new Date()) {
 
 // Telt één AI-actie ('ai') of één chatbericht ('chat'); gooit 429 als de limiet is bereikt (dan telt hij niet mee).
 export async function aiLimit(env, user, kind = 'ai') {
+  await (await import('./aiCost.js')).checkBudget(env);
   if (!householdOf(env)) {
     return kind === 'chat' ? rateLimit(env, `chat:${user.id}`, 120, 3600) : rateLimit(env, `ai:${user.id}`, 60, 3600);
   }

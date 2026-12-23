@@ -157,7 +157,7 @@ export async function recognizeRows(req, env, { user }) {
       role: 'user',
       content: `${sheetName ? `Werkblad: ${sheetName}\n` : ''}Rijen (kolomnaam: waarde):\n${JSON.stringify(rows)}`,
     },
-  ], { maxTokens: 400 + rows.length * 220 });
+  ], { maxTokens: 400 + rows.length * 220, action: 'import' });
 
   const answered = new Map((Array.isArray(result?.rows) ? result.rows : []).filter((r) => r && typeof r === 'object').map((r) => [Number(r.row), r]));
   const out = rows.map(({ row, cells }) => {
@@ -218,7 +218,7 @@ export async function matchPhoto(req, env, { user }) {
         ...(back ? [{ type: 'image_url', image_url: { url: back, detail: 'high' } }] : []),
       ],
     },
-  ], { maxTokens: 500 });
+  ], { maxTokens: 500, action: 'import' });
   const idx = safeNum(result?.match, 1, candidates.length, true);
   const match = idx ? candidates[idx - 1] : null;
   const read = result?.read && typeof result.read === 'object' ? {

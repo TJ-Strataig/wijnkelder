@@ -4,8 +4,16 @@ import { api, session } from '../api.js';
 import { addPasskey, logout, deviceLabel } from '../auth.js';
 import { renderTabs } from '../tabs.js';
 import { render as renderAdmin } from './admin.js';
-import { fillEffortSelect, EFFORT_HINT, effortName, resetAiSettings } from '../aiReview.js';
+import { fillEffortSelect, EFFORT_HINT, effortName, resetAiSettings, modelName } from '../aiReview.js';
 import { WIJNNOTITIES_URL } from '../../config.js';
+
+const COST_LABELS = {
+  chat: 'Vraag aan de Sommelier', winkelzoeken: 'Zoeken bij wijnwinkels (per ronde)', check: 'AI-check', etiket: 'Etiket herkennen', aanvullen: 'Wijn aanvullen',
+  prijs: 'Prijsindicatie', gerecht: 'Wijn bij een gerecht', gerechten: 'Gerechten bij een wijn', vanavond: 'Vanavond', etentje: 'Etentje', wijnkaart: 'Wijnkaart lezen',
+  winkelscan: 'In de winkel', wijnhuis: 'Wijnhuisprofiel', import: 'Excel-import en foto\'s koppelen', nieuws: 'Wijnnieuws', test: 'Verbinding testen',
+};
+// Kleine bedragen met drie decimalen, anders lijkt een losse actie gratis.
+const dollars = (v) => `$\u00a0${v.toFixed(v > 0 && v < 0.1 ? 3 : 2).replace('.', ',')}`;
 
 export async function render(main, context) {
   if (context.query.get('tab') === 'admin' && session.user?.role !== 'admin') {
@@ -263,6 +271,43 @@ async function personalView(main, { navigate }) {
       el('div', { class: 'row' }, saveBtn, testBtn, removeBtn),
       status,
       el('p', { class: 'small muted', style: { marginTop: '0.8rem' }, text: 'Tip: Claude Sonnet 5.5 is een goede balans tussen kwaliteit en kosten. Opus is krachtiger en duurder. De 5.6-modellen kosten per token evenveel als 5.5. Alle leden gebruiken dezelfde sleutel; AI-gebruik is begrensd op 60 verzoeken per uur per persoon.' }));
+  }
+
+  // AI-kosten: ieder ziet de eigen kosten; de hoofdbeheerder ziet alle gebruikers en stelt het dagbudget in.
+  const costs = el('div', { class: 'card ai-costs' });
+  if (!session.demo) {
+    main.append(costs);
+    api.get('/api/ai/costs').then(drawCosts, (e) => costs.append(el('h2', { style: { marginTop: 0 }, text: 'AI-kosten' }), el('p', { class: 'badge bad', text: e.message })));
+  }
+  function costItems(items) {
+    if (!items.length) return el('p', { class: 'small muted', text: 'Nog geen kosten gemeten.' });
+    return el('div', { class: 'g-log' }, items.map((i) => el('div', { class: 'g-log-row' },
+      el('div', {}, el('strong', { text: COST_LABELS[i.action] || i.action }), el('div', { class: 'small muted', text: `${modelName(i.model)} · ${i.times} keer${i.times ? `, gemiddeld ${dollars(i.usd / i.times)}` : ''}` })),
+      el('span', { style: { whiteSpace: 'nowrap' }, text: dollars(i.usd) }))));
+  }
+  function drawCosts({ days, own, all }) {
+    clear(costs);
+    costs.append(el('h2', { style: { marginTop: 0 }, text: all ? 'AI-kosten' : 'Mijn AI-kosten' }));
+    if (all) {
+      const budget = input({ type: 'number', min: all.budget_min, max: all.budget_max, step: '0.5', inputmode: 'decimal', value: String(all.budget) });
+      const save = el('button', { class: 'btn sm', type: 'button', text: 'Budget opslaan', onClick: async () => {
+        save.disabled = true;
+        try { drawCosts(await api.put('/api/ai/budget', { usd: Number(budget.value) })); toast('Dagbudget opgeslagen', 'ok'); }
+        catch (e) { toast(e.message, 'error'); save.disabled = false; }
+      } });
+      costs.append(
+        el('p', {}, el('strong', { text: `Vandaag ${dollars(all.today)}` }), ` van ${dollars(all.budget)} · laatste ${days} dagen ${dollars(all.total)}`),
+        el('h3', { text: 'Per gebruiker' }),
+        ...all.users.map((u) => el('details', { style: { padding: '0.4rem 0' } },
+          el('summary', {}, el('strong', { text: u.name }), ` · ${dollars(u.total)}`,
+            el('div', { class: 'small muted', text: [u.household, u.disabled ? 'geblokkeerd' : null, `vandaag ${dollars(u.today)}`].filter(Boolean).join(' · ') })),
+          costItems(u.items))),
+        el('div', { class: 'form-grid' }, field('Dagbudget in dollars', budget, { hint: 'Voor alle gebruikers samen. Is het op, dan start er tot middernacht geen nieuwe AI-actie; een lopende actie wordt nog afgemaakt.' })),
+        el('div', { class: 'row' }, save));
+    } else {
+      costs.append(el('p', {}, el('strong', { text: `Vandaag ${dollars(own.today)}` }), ` · laatste ${days} dagen ${dollars(own.total)}`), costItems(own.items));
+    }
+    costs.append(el('p', { class: 'small muted', text: `Berekend uit het verbruik dat Anthropic bij elk antwoord meldt, tegen de prijzen van 23 december 2026.${all ? ' De Claude Console is leidend.' : ' Alleen jij en de hoofdbeheerder zien deze bedragen.'} Wijnproefnotities telt hier niet mee.` }));
   }
   loadAi();
 

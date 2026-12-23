@@ -109,3 +109,19 @@ test('keepAlive: snel antwoord ongewijzigd, traag antwoord met spaties vooraf, l
   const late = await (await keepAlive(wait(20).then(() => { throw new HttpError(502, 'Storing'); }), { after: 5, every: 10 })).json();
   assert.deepEqual(late, { error: 'Storing', late_status: 502 });
 });
+
+test('winkelzoeken blijft klein: weinig pagina\'s per ronde en één zoekopdracht per bericht', async (t) => {
+  const { env, u } = await setup(t);
+  let turns = 0;
+  const calls = mockModel([{ content: [answer([])], stop_reason: 'end_turn' }, { content: [answer([])], stop_reason: 'end_turn' }]);
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (JSON.parse(opts.body).tools?.some((x) => x.name === 'web_search') || ++turns > 2) return inner(url, opts);
+    return Response.json({ content: [{ type: 'tool_use', id: `t${turns}`, name: 'zoek_te_koop', input: { vraag: 'Rode wijn' } }], stop_reason: 'tool_use' });
+  };
+  await ask(env, u);
+  assert.equal(calls.web.length, 2, 'twee rondes, daarna niet opnieuw');
+  const [search, fetchTool] = calls.web[0].tools;
+  assert.deepEqual([search.max_uses, fetchTool.max_uses, fetchTool.max_content_tokens], [3, 5, 6000]);
+  assert.deepEqual(calls.web[0].cache_control, { type: 'ephemeral' });
+});
