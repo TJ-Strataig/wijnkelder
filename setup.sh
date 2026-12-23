@@ -188,8 +188,13 @@ p = 'web/config.js'
 s = open(p).read()
 s = re.sub(r"export const API_BASE = '[^']*';", f"export const API_BASE = '{url}';", s)
 open(p, 'w').write(s)
+# Alleen dit adres mag de app benaderen (Content-Security-Policy).
+p = 'web/index.html'
+s = open(p, encoding='utf-8').read()
+s = re.sub(r"https://[A-Za-z0-9.*-]+\.workers\.dev", url, s)
+open(p, 'w', encoding='utf-8').write(s)
 PY
-ok "web/config.js: API_BASE=$WORKER_URL"
+ok "web/config.js en web/index.html: API_BASE=$WORKER_URL"
 
 # -----------------------------------------------------------------------------
 echo; bold "8/8 Webapp publiceren naar GitHub Pages"

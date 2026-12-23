@@ -6,9 +6,11 @@ import { el } from './util.js';
 let current = null;
 const linked = new WeakSet();
 
-export function zoomable(img) {
+/** `full` = adres van de volledige foto als de afbeelding zelf een kleine versie is. */
+export function zoomable(img, full = null) {
   if (!img || linked.has(img)) return img;
   linked.add(img);
+  if (full) img.dataset.full = full;
   img.classList.add('zoomable');
   img.setAttribute('role', 'button');
   img.setAttribute('tabindex', '0');
@@ -17,7 +19,7 @@ export function zoomable(img) {
     e.preventDefault(); e.stopPropagation(); // niet ook de klik van de omringende kaart/knop uitvoeren
     const group = img.closest?.('[data-zoom-group]');
     const imgs = group ? [...group.querySelectorAll('img.zoomable')] : [img];
-    openLightbox(imgs.map((i) => ({ src: i.currentSrc || i.src, alt: i.alt || '' })), Math.max(0, imgs.indexOf(img)), img);
+    openLightbox(imgs.map((i) => ({ src: i.dataset?.full || i.currentSrc || i.src, alt: i.alt || '' })), Math.max(0, imgs.indexOf(img)), img);
   };
   img.addEventListener('click', open);
   img.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') open(e); });

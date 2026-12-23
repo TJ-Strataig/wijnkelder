@@ -1,6 +1,6 @@
 // Beoordelingswachtrij: bulk-foto's die (op de telefoon) zijn geüpload en herkend, en later (op de desktop) worden goedgekeurd.
 // Niets uit deze wachtrij komt in de kelder zonder expliciete goedkeuring.
-import { HttpError, json, readJson, uuid, nowIso, str, num, oneOf, isValidPhotoKey, getOwnPhoto, signPhotoUrl, logActivity, jsonObject, quantity as bottleQuantity } from './util.js';
+import { HttpError, json, readJson, uuid, nowIso, str, num, oneOf, isValidPhotoKey, getOwnPhoto, deleteUnusedPhotos, signPhotoUrl, logActivity, jsonObject, quantity as bottleQuantity } from './util.js';
 import { createWine, addBottles } from './wines.js';
 import { mutation } from './mutation.js';
 
@@ -124,21 +124,16 @@ export async function approveIntake(req, env, { user, params }) {
 export async function deleteIntake(req, env, { user, params }) {
   const row = await env.DB.prepare('SELECT * FROM intake_queue WHERE id = ?').bind(params.id).first();
   if (!row) throw new HttpError(404, 'Item niet gevonden.');
-  if (row.status !== 'approved') {
-    for (const key of [row.label_image_key, row.back_image_key]) {
-      if (!key) continue;
-      const inUse = await env.DB.prepare('SELECT id FROM wines WHERE label_image_key = ?1 OR back_image_key = ?1').bind(key).first();
-      if (!inUse) await env.FOTOS.delete(key).catch(() => {});
-    }
-  }
   await env.DB.prepare('DELETE FROM intake_queue WHERE id = ?').bind(row.id).run();
+  await deleteUnusedPhotos(env, [row.label_image_key, row.back_image_key]).catch((e) => console.error('foto\'s opruimen', e));
   await logActivity(env, user.id, 'intake.removed', 'intake', row.id);
   return json({ ok: true });
 }
 
 // POST /api/intake/cleanup — afgehandelde items (approved/skipped) opruimen.
 export async function cleanupIntake(req, env, { user }) {
-  const res = await env.DB.prepare("DELETE FROM intake_queue WHERE status IN ('approved', 'skipped')").run();
-  await logActivity(env, user.id, 'intake.cleanup', 'intake', null, { removed: res.meta.changes });
-  return json({ removed: res.meta.changes });
+  const rows = (await env.DB.prepare("DELETE FROM intake_queue WHERE status IN ('approved', 'skipped') RETURNING label_image_key, back_image_key").all()).results;
+  await deleteUnusedPhotos(env, rows.flatMap((r) => [r.label_image_key, r.back_image_key])).catch((e) => console.error('foto\'s opruimen', e));
+  await logActivity(env, user.id, 'intake.cleanup', 'intake', null, { removed: rows.length });
+  return json({ removed: rows.length });
 }

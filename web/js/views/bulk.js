@@ -10,6 +10,7 @@ import { loadWines, invalidateWines } from '../data.js';
 import { destinationForm, duplicateDialog } from './wine.js';
 import { renderTabs } from '../tabs.js';
 import { zoomable } from '../lightbox.js';
+import { thumbImg } from '../thumb.js';
 import { labelPhotoPicker, recognizeLabel, loadStoredPhoto } from '../photos.js';
 
 const STATUS_LABEL = { wachten: 'In de wachtrij', herkennen: 'Herkennen…', uploaden: 'Opslaan in wachtrij…', snel: 'Herkend', toevoegen: 'Toevoegen…', controleren: 'Controleren', fout: 'Herkenning mislukt', goedgekeurd: 'Toegevoegd', overgeslagen: 'Overgeslagen', opgeslagen: 'In wachtrij voor later' };
@@ -507,8 +508,8 @@ async function queueView(body, existing, { refreshCount }) {
   function queueCard(it) {
     const c = el('div', { class: 'card bulk-item' });
     const thumb = el('div', { class: `bulk-thumb${it.back_image_url ? ' two' : ''}`, 'data-zoom-group': '' });
-    if (it.label_image_url) thumb.append(zoomable(el('img', { src: photoUrl(it.label_image_url), alt: 'Voorkant', loading: 'lazy' })));
-    if (it.back_image_url) thumb.append(zoomable(el('img', { src: photoUrl(it.back_image_url), alt: 'Achterkant', loading: 'lazy' })));
+    if (it.label_image_url) thumb.append(zoomable(thumbImg(it.label_image_url, { alt: 'Voorkant' }), photoUrl(it.label_image_url)));
+    if (it.back_image_url) thumb.append(zoomable(thumbImg(it.back_image_url, { alt: 'Achterkant' }), photoUrl(it.back_image_url)));
     const head = el('div', { class: 'row between' },
       el('div', { class: 'row' }, el('span', { class: `badge ${Q_CLASS[it.status]}`, text: Q_LABEL[it.status] }), it.confidence !== null && it.confidence !== undefined && it.status === 'recognized' ? el('span', { class: 'muted small', text: `zekerheid ${Math.round(it.confidence * 100)}%` }) : null),
       it.status === 'approved' && it.approved_wine_id ? el('a', { class: 'small', href: `#/wijn/${it.approved_wine_id}`, text: 'Bekijken →' }) : null);

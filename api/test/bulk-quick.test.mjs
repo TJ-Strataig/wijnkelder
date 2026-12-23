@@ -16,7 +16,7 @@ await mock.module('../../web/js/util.js', { namedExports: {
   toast: (message, type) => { if (type === 'error') errors.push(message); },
 } });
 await mock.module('../../web/js/api.js', { namedExports: {
-  photoUrl: (url) => url,
+  session: {}, photoUrl: (url) => url,
   api: {
     get: async () => ({ counts: { recognized: 0, pending: 0, failed: 0 } }),
     upload: async (blob) => ({ key: `labels/${blob.name}.jpg` }),

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/index.js';
-import { makeEnv, seedUser, call, req } from './harness.mjs';
+import { makeEnv, seedUser, call, req, confirmFor } from './harness.mjs';
 
 const REDIRECT = 'https://wijnnotities.pages.dev/#/wijnkelder-koppeling';
 const b64url = (bytes) => Buffer.from(bytes).toString('base64url');
@@ -15,8 +15,9 @@ function setupEnv() {
   return makeEnv({ WIJNNOTITIES_REDIRECT: REDIRECT });
 }
 
-async function authorize(env, user, { challenge, state = 'state-1234567890abcdef', redirect_uri = REDIRECT, client = 'wijnnotities' } = {}) {
-  return call(worker, env, '/api/links/authorize', { method: 'POST', token: user.token, body: { client, redirect_uri, state, code_challenge: challenge, code_challenge_method: 'S256' } });
+async function authorize(env, user, { confirm, challenge, state = 'state-1234567890abcdef', redirect_uri = REDIRECT, client = 'wijnnotities' } = {}) {
+  confirm ??= await confirmFor(worker, env, user);
+  return call(worker, env, '/api/links/authorize', { method: 'POST', token: user.token, body: { client, redirect_uri, state, code_challenge: challenge, code_challenge_method: 'S256', confirm } });
 }
 
 // De Wijnnotities-server roept /api/links/token aan zonder Origin-header (server-naar-server).
@@ -247,7 +248,11 @@ test('proefnotities uit Wijnnotities: toevoegen, bijwerken, overslaan, verwijder
 
   // Een notitie van Angela (in de wijnkelder gemaakt) blijft altijd staan; Tije's sleutel raakt alleen Tije's notities.
   env.DB.raw.prepare('INSERT INTO tasting_notes (id, wine_id, user_id, tasted_at, rating) VALUES (?, ?, ?, ?, ?)').run('ang-1', muga.wine.id, angela.id, '2026-01-01', 88);
-  r = await sync(env, token, []);
+  // Een lege of geheel onleesbare lijst wist niets, tenzij Wijnnotities uitdrukkelijk bevestigt dat er geen notities meer zijn.
+  assert.equal((await sync(env, token, [])).status, 409);
+  assert.equal((await linkCall(env, '/api/link/tastings/sync', token, { method: 'POST', body: { tastings: [{ id: 'x y' }], confirm_empty: true } })).status, 409);
+  assert.equal(env.DB.raw.prepare('SELECT COUNT(*) AS n FROM tasting_notes').get().n, 2);
+  r = await linkCall(env, '/api/link/tastings/sync', token, { method: 'POST', body: { tastings: [], confirm_empty: true } });
   assert.equal(r.json.removed, 1);
   assert.deepEqual(env.DB.raw.prepare('SELECT id FROM tasting_notes').all().map((x) => x.id), ['ang-1']);
 

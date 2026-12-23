@@ -3,7 +3,7 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as webauthn from '@simplewebauthn/server';
-import { makeEnv, makeHouseholds, seedUser, call } from './harness.mjs';
+import { makeEnv, makeHouseholds, seedUser, call, confirmFor } from './harness.mjs';
 import { render } from '../scripts/tenant-schema.mjs';
 
 const challenges = new Map();
@@ -38,7 +38,7 @@ async function register(env, inviteToken, credId) {
 }
 
 async function ownCellarUser(env, owner, name = 'Marieke', credId = `cred-${name}`) {
-  const inv = await call(worker, env, '/api/admin/invites', { method: 'POST', token: owner.token, body: { name, own_cellar: true } });
+  const inv = await call(worker, env, '/api/admin/invites', { method: 'POST', token: owner.token, body: { name, own_cellar: true, confirm: await confirmFor(worker, env, owner) } });
   assert.equal(inv.status, 201, JSON.stringify(inv.json));
   assert.equal(inv.json.own_cellar, true);
   return register(env, inv.json.token, credId);
@@ -159,7 +159,7 @@ test("foto's: een foto van een ander huishouden is onbruikbaar en onverwijderbaa
 async function linkWijnnotities(env, user) {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
-  const a = await call(worker, env, '/api/links/authorize', { method: 'POST', token: user.token, body: { client: 'wijnnotities', redirect_uri: REDIRECT, state: 'state-1234567890abcdef', code_challenge: challenge, code_challenge_method: 'S256' } });
+  const a = await call(worker, env, '/api/links/authorize', { method: 'POST', token: user.token, body: { confirm: await confirmFor(worker, env, user), client: 'wijnnotities', redirect_uri: REDIRECT, state: 'state-1234567890abcdef', code_challenge: challenge, code_challenge_method: 'S256' } });
   assert.equal(a.status, 200, JSON.stringify(a.json));
   const code = new URL(a.json.redirect_url.replace('#/wijnkelder-koppeling?', '?')).searchParams.get('code');
   const t = await call(worker, env, '/api/links/token', { method: 'POST', origin: null, body: { client: 'wijnnotities', redirect_uri: REDIRECT, code, code_verifier: verifier } });
@@ -212,7 +212,7 @@ test('Wijnnotities: uitnodiging aanvragen met de sleutel van de hoofdbeheerder; 
   assert.equal(hist.status, 200);
   assert.match(hist.text, /Lekker/);
   // Claude-connector van Marieke ziet alleen haar kelder.
-  const key = await call(worker, env, '/api/links/claude', { method: 'POST', token: marieke.token, body: {} });
+  const key = await call(worker, env, '/api/links/claude', { method: 'POST', token: marieke.token, body: { confirm: await confirmFor(worker, env, marieke) } });
   const mcp = await call(worker, env, '/mcp', { method: 'POST', origin: null, token: key.json.token, body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'zoek_wijnen', arguments: {} } } });
   assert.equal(mcp.status, 200, mcp.text);
   assert.match(mcp.text, /Rioja van Marieke/);
@@ -403,7 +403,7 @@ test('de Sommelier noemt alleen de actieve leden van het eigen huishouden', asyn
 async function ownerLink(env, owner) {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
-  const a = await call(worker, env, '/api/links/authorize', { method: 'POST', token: owner.token, body: { client: 'wijnnotities', redirect_uri: REDIRECT, state: 'state-1234567890abcdef', code_challenge: challenge, code_challenge_method: 'S256' } });
+  const a = await call(worker, env, '/api/links/authorize', { method: 'POST', token: owner.token, body: { confirm: await confirmFor(worker, env, owner), client: 'wijnnotities', redirect_uri: REDIRECT, state: 'state-1234567890abcdef', code_challenge: challenge, code_challenge_method: 'S256' } });
   const code = new URL(a.json.redirect_url.replace('#/wijnkelder-koppeling?', '?')).searchParams.get('code');
   const t = await call(worker, env, '/api/links/token', { method: 'POST', origin: null, body: { client: 'wijnnotities', redirect_uri: REDIRECT, code, code_verifier: verifier } });
   assert.equal(t.status, 200, JSON.stringify(t.json));

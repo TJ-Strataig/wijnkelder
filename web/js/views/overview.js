@@ -2,7 +2,7 @@
 // Zoeken, filteren en sorteren; een rij direct bewerken; wijnen selecteren om ze in één keer te verwijderen of door de
 // AI opnieuw te laten controleren, met een model naar keuze. AI-voorstellen sla je per wijn of allemaal tegelijk op.
 import { el, clear, select, checkbox, toast, typeLabel, TYPE_LABELS, TYPE_ICONS, wineTitle, fmtDate, debounce } from '../util.js';
-import { photoUrl } from '../api.js';
+import { thumbImg } from '../thumb.js';
 import { loadWines } from '../data.js';
 import { CONFIDENCE_FILTERS, CONFIDENCE_TITLE, confidencePct, confidenceClass, confidenceMatches, compareConfidence } from '../confidence.js';
 import { saveWineFields } from '../aiReview.js';
@@ -124,7 +124,7 @@ export async function render(main) {
     });
     tr.append(
       el('td', { class: 'ov-check' }, cb),
-      el('td', { class: 'ov-thumb' }, w.label_image_url ? el('img', { src: photoUrl(w.label_image_url), alt: '', loading: 'lazy' }) : el('span', { text: TYPE_ICONS[w.type] || '🍇' })),
+      el('td', { class: 'ov-thumb' }, w.label_image_url ? thumbImg(w.label_image_url) : el('span', { text: TYPE_ICONS[w.type] || '🍇' })),
       el('td', { class: 'ov-name' }, el('a', { href: `#/wijn/${w.id}`, text: w.name }), w.needs_check ? el('span', { class: 'badge warn', title: 'Nog te controleren', text: '🔍' }) : null),
       el('td', { text: w.vintage || '—' }),
       el('td', { text: w.producer || '—' }),
@@ -174,7 +174,7 @@ export async function render(main) {
     const saveBtn = el('button', { class: 'btn gold sm', type: 'button', text: 'Opslaan', onClick: save });
     const tr = el('tr', { class: 'editing', dataset: { id: w.id } },
       el('td', { class: 'ov-check' }),
-      el('td', { class: 'ov-thumb' }, w.label_image_url ? el('img', { src: photoUrl(w.label_image_url), alt: '' }) : null),
+      el('td', { class: 'ov-thumb' }, w.label_image_url ? thumbImg(w.label_image_url, { loading: 'eager' }) : null),
       el('td', {}, F.name), el('td', {}, F.vintage), el('td', {}, F.producer), el('td', {}, F.type),
       el('td', {}, el('div', { class: 'stack', style: { gap: '0.25rem' } }, F.region, F.country)),
       el('td', {}, F.grapes),

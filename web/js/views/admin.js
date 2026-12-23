@@ -1,6 +1,7 @@
 // Beheer (alleen admin): huishoudleden uitnodigen, rollen, uitschakelen; eigen wijnkelders (alleen hoofdbeheerder).
 import { el, clear, field, input, select, modal, confirmDialog, toast, fmtDate, fmtDateTime } from '../util.js';
 import { api, session } from '../api.js';
+import { confirmPasskey } from '../auth.js';
 import { demoCard } from './demoAdmin.js';
 
 export async function render(main) {
@@ -81,10 +82,11 @@ function inviteDialog(reload) {
   const kind = select([['own', 'Eigen wijnkelder (volledig eigen omgeving, zelf beheerder)'], ['member', 'Lid van dit huishouden (kan alles in de kelder aanpassen)'], ['admin', 'Beheerder van dit huishouden']]);
   modal({
     title: 'Uitnodigen',
-    body: el('div', {}, field('Naam', name), field('Soort', kind), el('p', { class: 'small muted', text: 'Je krijgt een link die je persoonlijk doorgeeft (bijv. via een berichtje). De link is 48 uur geldig en werkt één keer. Een eigen wijnkelder begint leeg en deelt niets met jullie kelder.' })),
+    body: el('div', {}, field('Naam', name), field('Soort', kind), el('p', { class: 'small muted', text: 'Je krijgt een link die je persoonlijk doorgeeft (bijv. via een berichtje). De link is 48 uur geldig en werkt één keer. Een eigen wijnkelder begint leeg en deelt niets met jullie kelder. Je bevestigt met je passkey.' })),
     actions: [{ label: 'Annuleren', class: 'ghost' }, { label: 'Uitnodiging maken', class: 'gold', onClick: async () => {
       if (!name.value.trim()) { toast('Vul een naam in', 'error'); return true; }
-      const inv = await api.post('/api/admin/invites', kind.value === 'own' ? { name: name.value, own_cellar: true } : { name: name.value, role: kind.value });
+      const confirm = await confirmPasskey();
+      const inv = await api.post('/api/admin/invites', { name: name.value, confirm, ...(kind.value === 'own' ? { own_cellar: true } : { role: kind.value }) });
       const link = `${location.origin}${location.pathname}#/registreren?invite=${encodeURIComponent(inv.token)}`;
       showLink(inv.name, link, reload);
     } }],

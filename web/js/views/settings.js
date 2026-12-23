@@ -1,7 +1,7 @@
 // Instellingen: eigen passkeys, uitloggen, export.
 import { el, clear, field, input, select, checkbox, modal, confirmDialog, toast, fmtDateTime, download } from '../util.js';
 import { api, session } from '../api.js';
-import { addPasskey, logout, deviceLabel } from '../auth.js';
+import { startAddPasskey, finishAddPasskey, confirmPasskey, logout, logoutEverywhere, deviceLabel } from '../auth.js';
 import { renderTabs } from '../tabs.js';
 import { render as renderAdmin } from './admin.js';
 import { fillEffortSelect, EFFORT_HINT, effortName, resetAiSettings, modelName } from '../aiReview.js';
@@ -40,8 +40,12 @@ async function personalView(main, { navigate }) {
     pk.append(el('div', { class: 'row between' }, el('h2', { style: { margin: 0 }, text: 'Mijn passkeys' }),
       el('button', { class: 'btn secondary sm', type: 'button', text: '＋ Passkey voor dit apparaat', onClick: () => {
         const label = input({ value: deviceLabel(), maxlength: 60 });
-        modal({ title: 'Passkey toevoegen', body: el('div', {}, el('p', { class: 'small muted', text: 'Voeg een passkey toe voor het apparaat waarop je nu werkt, zodat je hier ook kunt inloggen.' }), field('Naam van het apparaat', label)),
-          actions: [{ label: 'Annuleren', class: 'ghost' }, { label: 'Toevoegen', class: 'gold', onClick: async () => { await addPasskey(label.value); toast('Passkey toegevoegd', 'ok'); loadPasskeys(); } }] });
+        modal({ title: 'Passkey toevoegen', body: el('div', {}, el('p', { class: 'small muted', text: 'Voeg een passkey toe voor het apparaat waarop je nu werkt, zodat je hier ook kunt inloggen. Bevestig eerst met een passkey die je al hebt (bijvoorbeeld op je telefoon, via de QR-code).' }), field('Naam van het apparaat', label)),
+          actions: [{ label: 'Annuleren', class: 'ghost' }, { label: 'Bevestigen', class: 'gold', onClick: async () => {
+            const started = await startAddPasskey();
+            modal({ title: 'Nieuwe passkey maken', body: el('p', { text: `Bevestigd. Maak nu de passkey voor "${label.value || deviceLabel()}".` }),
+              actions: [{ label: 'Annuleren', class: 'ghost' }, { label: 'Passkey maken', class: 'gold', onClick: async () => { await finishAddPasskey(started, label.value); toast('Passkey toegevoegd', 'ok'); loadPasskeys(); } }] });
+          } }] });
       } })));
     pk.append(el('p', { class: 'small muted', text: 'Passkeys zijn gekoppeld aan je apparaat (of gesynchroniseerd via iCloud-sleutelhanger / Google Wachtwoordmanager). Voeg op elk apparaat waarop je wilt inloggen een passkey toe, of log in via je telefoon met een QR-code.' }));
     const { passkeys } = await api.get('/api/auth/passkeys');
@@ -123,7 +127,7 @@ async function personalView(main, { navigate }) {
         : 'Claude kan met deze sleutel daarna alleen nog lezen. De sleutel in Claude blijft dezelfde.',
       { okLabel: write ? 'Wijzigen toestaan' : 'Alleen lezen maken' });
       if (!ok) return;
-      try { await api.post(`/api/links/${encodeURIComponent(l.id)}/claude-write`, { write }); toast(write ? 'Claude mag nu ook wijzigen' : 'Claude mag nu alleen lezen', 'ok'); loadLinks(); } catch (e) { toast(e.message, 'error'); }
+      try { await api.post(`/api/links/${encodeURIComponent(l.id)}/claude-write`, { write, ...(write ? { confirm: await confirmPasskey() } : {}) }); toast(write ? 'Claude mag nu ook wijzigen' : 'Claude mag nu alleen lezen', 'ok'); loadLinks(); } catch (e) { toast(e.message, 'error'); }
     } });
   }
 
@@ -131,11 +135,11 @@ async function personalView(main, { navigate }) {
     const ok = await confirmDialog(write ? 'Koppelen met Claude (lezen en wijzigen)' : 'Koppelen met Claude (alleen lezen)',
       'Er wordt een sleutel gemaakt waarmee Claude de kelder kan lezen: wijnen, flessen (met prijs en locatie), proefnotities, historie en wijnhuizen. '
       + (write ? 'Claude kan daarnaast wijnen toevoegen (tot 50 tegelijk), flessen afboeken, een afboeking terugdraaien en wijngegevens bewerken, op jouw naam; elke wijziging staat in het activiteitenlog met "via Claude". In Claude kun je per tool instellen of Claude eerst om toestemming vraagt. ' : '')
-      + 'Wat Claude opvraagt, gaat naar Anthropic, net als de rest van je gesprek. Inloggegevens, gebruikers en AI-sleutels worden nooit gedeeld. Je kunt de sleutel hier altijd intrekken.',
+      + 'Wat Claude opvraagt, gaat naar Anthropic, net als de rest van je gesprek. Inloggegevens, gebruikers en AI-sleutels worden nooit gedeeld. Je kunt de sleutel hier altijd intrekken. Je bevestigt met je passkey.',
       { okLabel: 'Sleutel maken' });
     if (!ok) return;
     let r;
-    try { r = await api.post('/api/links/claude', { write }); } catch (e) { toast(e.message, 'error'); return; }
+    try { r = await api.post('/api/links/claude', { write, confirm: await confirmPasskey() }); } catch (e) { toast(e.message, 'error'); return; }
     const copyField = (label, value) => {
       const inp = el('input', { readonly: true, value, 'aria-label': label, style: { fontFamily: 'ui-monospace, monospace', fontSize: '0.85rem' } });
       const btn = el('button', { class: 'btn ghost sm', type: 'button', text: 'Kopiëren', onClick: async () => {
@@ -381,7 +385,13 @@ async function personalView(main, { navigate }) {
   se.append(el('h2', { style: { marginTop: 0 }, text: 'Sessie' }));
   se.append(el('div', { class: 'row' },
     el('button', { class: 'btn ghost', type: 'button', text: 'Uitloggen', onClick: async () => { await logout(); navigate('/login'); } }),
-    el('button', { class: 'btn ghost', type: 'button', text: 'Uitloggen op alle apparaten', onClick: async () => { if (await confirmDialog('Overal uitloggen', 'Alle actieve sessies van jouw account worden beëindigd.', { okLabel: 'Overal uitloggen' })) { await logout(true); navigate('/login'); } } })));
+    el('button', { class: 'btn ghost', type: 'button', text: 'Uitloggen op alle apparaten', onClick: () => {
+      const links = checkbox('Trek ook mijn koppelingen in (Claude en Wijnnotities)', { checked: true });
+      modal({ title: 'Overal uitloggen', body: el('div', { class: 'stack' },
+        el('p', { text: 'Alle actieve sessies van jouw account worden beëindigd. Ingetrokken koppelingen moet je daarna opnieuw maken.' }), links.wrap,
+        el('p', { class: 'small muted', text: 'Je passkeys blijven werken. Vertrouw je iets niet? Verwijder hierboven eerst elke passkey die je niet herkent.' })),
+      actions: [{ label: 'Annuleren', class: 'ghost' }, { label: 'Overal uitloggen', class: 'danger', onClick: async () => { await logoutEverywhere({ links: links.input.checked }); navigate('/login'); } }] });
+    } })));
   main.append(se);
 }
 

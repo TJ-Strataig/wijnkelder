@@ -37,7 +37,7 @@ await mock.module('../../web/js/api.js', { namedExports: {
 } });
 await mock.module('../../web/js/data.js', { namedExports: { loadWines: async () => [], invalidateWines: () => {} } });
 await mock.module('../../web/js/auth.js', { namedExports: {
-  addPasskey: async () => {}, logout: async () => {}, deviceLabel: () => 'Testapparaat',
+  startAddPasskey: async () => ({}), finishAddPasskey: async () => {}, confirmPasskey: async () => ({}), logoutEverywhere: async () => {}, logout: async () => {}, deviceLabel: () => 'Testapparaat',
 } });
 await mock.module('../../web/js/views/wine.js', { namedExports: {
   bottleForm: () => ({ node: el('div'), values: () => ({ quantity: 1 }) }),

@@ -1,8 +1,10 @@
 name: Back-up en herstelproef
 
-# Alleen met de hand te starten. Leest productie, bewaart een versleutelde back-up in een eigen, besloten R2-bucket en
+# Elke zondagnacht, en met de hand te starten. Leest productie, bewaart een versleutelde back-up in een eigen, besloten R2-bucket en
 # zet die ter controle terug in een tijdelijke database en bucket, die daarna worden verwijderd.
 on:
+  schedule:
+    - cron: '23 3 * * 0' # zondag 03:23 UTC
   workflow_dispatch:
 
 permissions:

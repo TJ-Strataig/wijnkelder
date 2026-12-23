@@ -1,41 +1,42 @@
 // Service worker: maakt de app installeerbaar en laadt de schil offline. API-verzoeken worden nooit gecachet.
 const CACHE_PREFIX = 'wijnkelder-shell-';
-const CACHE = 'wijnkelder-shell-v63';
+const CACHE = 'wijnkelder-shell-v64';
 const SHELL = [
-  './', './index.html', './config.js', './manifest.webmanifest', './css/app.css', './css/app.css?v=63', './icons/icon-192.png', './icons/logo-goud.svg', './icons/logo-bordeaux.svg', './icons/apple-touch-icon.png',
+  './', './index.html', './config.js', './manifest.webmanifest', './css/app.css', './css/app.css?v=64', './icons/icon-192.png', './icons/logo-goud.svg', './icons/logo-bordeaux.svg', './icons/apple-touch-icon.png',
   './js/app.js', './js/frame-guard.js', './js/api.js', './js/auth.js', './js/util.js', './js/tabs.js', './js/update.js', './js/tour.js', './js/thumb.js', './js/pairings.js', './js/data.js',
   './js/views/login.js', './js/views/cellar.js', './js/views/wine.js', './js/views/add.js', './js/views/history.js',
   './js/views/pairing.js', './js/views/stats.js', './js/views/wishlist.js', './js/views/admin.js', './js/views/settings.js', './js/views/map.js', './js/views/locations.js', './js/views/bulk.js', './js/views/tonight.js', './js/views/chat.js', './js/views/insights.js', './js/views/manage.js', './js/photos.js', './js/views/producers.js', './js/views/connect.js', './js/views/overview.js', './js/aiReview.js', './js/confidence.js', './js/drinkWindow.js', './js/drinkNow.js', './js/drinkPlan.js', './js/drinkRow.js', './js/views/plan.js', './js/views/dinner.js', './js/bulkActions.js', './js/minimap.js', './js/lightbox.js', './js/share.js', './js/views/news.js', './js/views/scan.js', './js/views/import.js', './js/views/demo.js', './js/views/demoAdmin.js', './js/spreadsheet.js',
 ];
 
+// Bij publicatie gevuld met de SHA-256 van elk bestand (api/scripts/sw-integrity.mjs). Levert het netwerk nog een oud
+// bestand, dan mislukt de installatie en blijft de vorige versie werken tot de volgende controle.
+const INTEGRITY = {};
+
+const shellRequest = (url) => new Request(url, { cache: 'reload', ...(INTEGRITY[url] ? { integrity: INTEGRITY[url] } : {}) });
+
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' })))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map(shellRequest))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
+// De app start altijd uit de lokale opslag en wacht dus nooit op het netwerk. Elke publicatie is één geheel met een eigen
+// cache: een nieuwe versie wordt op de achtergrond volledig opgehaald en pas daarna gebruikt (zie js/update.js).
+async function fromShell(request) {
+  try {
+    const cache = await caches.open(CACHE);
+    const cached = await cache.match(request.mode === 'navigate' ? './index.html' : request);
+    if (cached) return cached;
+  } catch (error) { console.warn('Lokale opslag niet leesbaar', error); }
+  return fetch(request, { cache: 'no-cache' });
+}
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return; // API en foto's: altijd live
-  e.respondWith(
-    fetch(e.request, { cache: 'no-cache' }) // altijd bij de server navragen; anders mengt de browser tot tien minuten oude en nieuwe bestanden
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          e.waitUntil(caches.open(CACHE).then((c) => c.put(e.request, copy)).catch((error) => console.warn('Offline opslaan mislukt', error)));
-        }
-        return res;
-      })
-      .catch(async () => {
-        const cache = await caches.open(CACHE);
-        const cached = await cache.match(e.request);
-        if (cached) return cached;
-        if (e.request.mode === 'navigate') return (await cache.match('./index.html')) || Response.error();
-        return Response.error();
-      })
-  );
+  e.respondWith(fromShell(e.request));
 });
 
 // Pushmeldingen

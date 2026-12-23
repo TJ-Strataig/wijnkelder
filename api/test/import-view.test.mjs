@@ -17,7 +17,7 @@ await mock.module('../../web/js/util.js', { namedExports: {
   toast: (message, type) => { (type === 'error' ? errors : toasts).push(message); },
 } });
 class ApiError extends Error { constructor(status, message, data) { super(message); this.status = status; this.data = data; } }
-await mock.module('../../web/js/api.js', { namedExports: {
+await mock.module('../../web/js/api.js', { namedExports: { session: {},
   photoUrl: (url) => url,
   api: {
     get: async (path) => {
