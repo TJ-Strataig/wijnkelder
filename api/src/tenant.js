@@ -30,13 +30,13 @@ export function householdOf(env) {
 }
 
 // Env voor een gebruiker: env.DB wijst naar de database van diens huishouden. userId = op wiens naam AI-kosten komen
-// (aiCost.js); zonder userId is het automatisch werk van de app.
-export function tenantEnv(env, householdId, userId = null) {
+// (aiCost.js); zonder userId is het automatisch werk van de app. owner = de hoofdbeheerder, die elk AI-model mag gebruiken (ai.js).
+export function tenantEnv(env, householdId, userId = null, owner = false) {
   if (env.GLOBAL_DB) throw new Error('tenantEnv: env is al aan een huishouden gebonden.');
-  if (!householdId) return { ...env, GLOBAL_DB: env.DB, HOUSEHOLD_ID: null, AI_USER_ID: userId };
+  if (!householdId) return { ...env, GLOBAL_DB: env.DB, HOUSEHOLD_ID: null, AI_USER_ID: userId, AI_OWNER: owner };
   if (!HOUSEHOLD_ID_RE.test(householdId)) throw new Error('Ongeldig huishouden.');
   if (!env.HOUSEHOLDS) throw new Error('Eigen huishoudens zijn niet ingesteld (binding HOUSEHOLDS ontbreekt).');
-  return { ...env, DB: householdDb(env.HOUSEHOLDS, householdId), GLOBAL_DB: env.DB, HOUSEHOLD_ID: householdId, AI_USER_ID: userId };
+  return { ...env, DB: householdDb(env.HOUSEHOLDS, householdId), GLOBAL_DB: env.DB, HOUSEHOLD_ID: householdId, AI_USER_ID: userId, AI_OWNER: false };
 }
 
 // ---- D1-compatibele toegang tot de database van een huishouden ---------------------------------------------

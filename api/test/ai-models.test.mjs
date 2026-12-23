@@ -204,3 +204,45 @@ test('fotoherkenning gebruikt en bewaart handmatige correcties', async (t) => {
   });
   assert.equal(invalid.status, 400);
 });
+
+test('alleen de hoofdbeheerder kiest vrij; anderen krijgen Sonnet 5.6 of Opus 5.6 tot en met medium', async (t) => {
+  const env = makeEnv();
+  const tije = await seedUser(env, { name: 'Tije' });
+  const angela = await seedUser(env, { name: 'Angela', role: 'member' });
+  t.after(() => env.DB.raw.close());
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const seen = [];
+  globalThis.fetch = async (_url, options) => { seen.push(JSON.parse(options.body)); return Response.json({ content: [{ type: 'text', text: '{"name":"Barolo"}' }] }); };
+  const saved = await call(worker, env, '/api/ai/settings', { method: 'PUT', token: tije.token, body: { provider: 'anthropic', model: 'claude-opus-5-6', effort: 'max', api_key: `sk-ant-api03-${'A'.repeat(40)}` } });
+  assert.equal(saved.status, 200);
+  const { id } = (await call(worker, env, '/api/wines', { method: 'POST', token: tije.token, body: { name: 'Barolo', type: 'rood', quantity: 1 } })).json.wine;
+  const review = (user, body = {}) => call(worker, env, '/api/ai/review', { method: 'POST', token: user.token, body: { wine_id: id, ...body } });
+  const enrich = (user) => call(worker, env, '/api/ai/enrich', { method: 'POST', token: user.token, body: { name: 'Barolo' } });
+
+  // De instelling van de hoofdbeheerder (Opus op max) geldt niet voor een ander lid van hetzelfde huishouden.
+  assert.equal((await enrich(angela)).status, 200);
+  assert.equal(seen.at(-1).model, 'claude-sonnet-5-6');
+  assert.equal(seen.at(-1).output_config, undefined);
+  assert.equal((await enrich(tije)).status, 200);
+  assert.deepEqual([seen.at(-1).model, seen.at(-1).output_config], ['claude-opus-5-6', { effort: 'max' }]);
+
+  const { active, models, providers } = (await call(worker, env, '/api/ai/settings', { token: angela.token })).json;
+  assert.deepEqual([active.model, active.effort, active.efforts], ['claude-sonnet-5-6', 'medium', {}]);
+  assert.deepEqual(models.map((m) => [m.id, m.efforts.at(-1)]), [['claude-sonnet-5-6', 'max'], ['claude-opus-5-6', 'medium']]);
+  assert.deepEqual(providers.anthropic.models, models);
+
+  assert.equal((await review(angela, { model: 'claude-opus-5-6' })).json.effort, 'medium');
+  assert.equal((await review(angela, { model: 'claude-opus-5-6', effort: 'medium' })).status, 200);
+  assert.equal((await review(angela, { model: 'claude-sonnet-5-6', effort: 'high' })).status, 200);
+  const calls = seen.length;
+  for (const effort of ['high', 'xhigh', 'max']) {
+    const r = await review(angela, { model: 'claude-opus-5-6', effort });
+    assert.equal(r.status, 400);
+    assert.match(r.json.error, /Kies een effort: low, medium\./);
+  }
+  for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5']) assert.equal((await review(angela, { model })).status, 400);
+  assert.equal(seen.length, calls, 'geweigerd zonder AI-aanroep');
+
+  for (const model of ['claude-opus-5-5', 'claude-opus-5-6']) assert.equal((await review(tije, { model, effort: 'xhigh' })).status, 200);
+});

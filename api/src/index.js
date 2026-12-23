@@ -256,7 +256,7 @@ export default {
       }
 
       // Ingelogd of gekoppeld: env.DB wijst vanaf hier naar de database van het eigen huishouden.
-      const handlerEnv = user ? tenantEnv(env, user.household_id, user.id) : env;
+      const handlerEnv = user ? tenantEnv(env, user.household_id, user.id, auth.isOwner(user)) : env;
       const res = await match.r.handler(req, handlerEnv, { params: match.params, user, ctx });
       const headers = new Headers(res.headers);
       for (const [k, v] of Object.entries(cors)) headers.set(k, v);

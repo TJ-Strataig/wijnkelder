@@ -80,14 +80,28 @@ const REUSE = { type: 'ephemeral' };
 const DEFAULT_MODEL = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-4o-mini' };
 const CONFIGURABLE_PROVIDERS = ['anthropic'];
 
+// Alleen de hoofdbeheerder kiest vrij. Alle andere gebruikers, ook in het oorspronkelijke huishouden, werken standaard met
+// Sonnet 5.6 en mogen per actie naar Opus 5.6, met effort tot en met medium.
+const USER_DEFAULT_MODEL = { ...DEFAULT_MODEL, anthropic: 'claude-sonnet-5-6' };
+export const USER_MODELS = [
+  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6 — snel en sterk met foto\'s', efforts: EFFORT_LEVELS, default_effort: 'medium' },
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6 — krachtiger, hogere kosten', efforts: ['low', 'medium'], default_effort: 'medium' },
+];
+const modelsFor = (provider, limited) => (limited && provider === 'anthropic' ? USER_MODELS : PROVIDERS[provider].models);
+// Automatisch werk (zonder gebruiker) volgt in het oorspronkelijke huishouden de instelling van de hoofdbeheerder.
+const isLimited = (env) => !!householdOf(env) || (!!env.AI_USER_ID && !env.AI_OWNER);
+
 function modelInfo(provider, model) {
   return PROVIDERS[provider]?.models.find((m) => m.id === model) || null;
 }
 
+// Model van deze configuratie, met de niveaus die deze gebruiker mag kiezen.
+const activeModel = (cfg) => cfg.models.find((m) => m.id === cfg.model) || null;
+
 // Effort die werkelijk geldt: per actie gekozen, anders de per model opgeslagen keuze uit Instellingen.
 // null = niets meesturen (model zonder effort, of de API-standaard).
 function chosenEffort(cfg) {
-  const info = modelInfo(cfg.provider, cfg.model);
+  const info = activeModel(cfg);
   if (!info?.efforts) return null;
   const level = cfg.effort || cfg.efforts?.[cfg.model] || null;
   return info.efforts.includes(level) ? level : null;
@@ -95,7 +109,7 @@ function chosenEffort(cfg) {
 
 /** Effort die het model gebruikt (gekozen of de standaard van het model); null als het model geen effort kent. */
 export function effectiveEffort(cfg) {
-  return chosenEffort(cfg) || modelInfo(cfg.provider, cfg.model)?.default_effort || null;
+  return chosenEffort(cfg) || activeModel(cfg)?.default_effort || null;
 }
 
 function anthropicEffortParams(cfg, maxTokens) {
@@ -114,24 +128,24 @@ function anthropicSamplingParams(model, temperature) {
 // Een sleutel uit de app gaat altijd naar het vaste, officiële adres van de aanbieder. Een eventueel eerder opgeslagen
 // base_url wordt genegeerd, zodat een (gestolen) beheersessie de sleutel niet naar een ander adres kan laten sturen.
 // AI_BASE_URL uit de Worker-configuratie (alleen te wijzigen via een publicatie) blijft voor de terugvalsleutel bruikbaar.
-// Eén AI-instelling voor iedereen: de hoofdbeheerder stelt de sleutel in (centraal opgeslagen). Gebruikers van een
-// eigen wijnkelder gebruiken die sleutel zonder hem ooit te zien, standaard met Sonnet 5.5 (de andere modellen per actie te kiezen).
+// Eén sleutel voor iedereen: de hoofdbeheerder stelt hem in (centraal opgeslagen). Het model en de effort uit die instelling
+// gelden alleen voor de hoofdbeheerder zelf; andere gebruikers krijgen USER_MODELS.
 const central = (env) => ({ ...env, DB: gdb(env) });
 
 async function aiConfig(env) {
   const saved = await getSetting(central(env), 'ai');
-  const household = !!householdOf(env);
+  const limited = isLimited(env);
   if (saved?.provider && saved?.key_enc) {
     if (!Object.hasOwn(PROVIDERS, saved.provider)) throw new HttpError(500, 'Onbekende AI-aanbieder in de instellingen. Sla de AI-instellingen opnieuw op.');
     let apiKey;
     try { apiKey = await decryptSecret(env, saved.key_enc); } catch { throw new HttpError(500, 'De opgeslagen AI-sleutel kan niet worden ontsleuteld. Sla de sleutel opnieuw op in Instellingen.'); }
-    const model = household ? DEFAULT_MODEL[saved.provider] : saved.model || DEFAULT_MODEL[saved.provider];
-    return { provider: saved.provider, apiKey, model, efforts: household ? {} : cleanEfforts(saved.provider, saved.efforts), baseUrl: PROVIDERS[saved.provider].baseUrl, source: 'settings' };
+    const model = limited ? USER_DEFAULT_MODEL[saved.provider] : saved.model || DEFAULT_MODEL[saved.provider];
+    return { provider: saved.provider, apiKey, model, limited, models: modelsFor(saved.provider, limited), efforts: limited ? {} : cleanEfforts(saved.provider, saved.efforts), baseUrl: PROVIDERS[saved.provider].baseUrl, source: 'settings' };
   }
   if (env.AI_API_KEY) {
     const provider = env.AI_PROVIDER === 'anthropic' || /^sk-ant-/.test(env.AI_API_KEY) ? 'anthropic' : 'openai';
-    const model = household ? DEFAULT_MODEL[provider] : (env.AI_MODEL || DEFAULT_MODEL[provider]);
-    return { provider, apiKey: env.AI_API_KEY, model, baseUrl: env.AI_BASE_URL || PROVIDERS[provider].baseUrl, source: 'env' };
+    const model = limited ? USER_DEFAULT_MODEL[provider] : (env.AI_MODEL || DEFAULT_MODEL[provider]);
+    return { provider, apiKey: env.AI_API_KEY, model, limited, models: modelsFor(provider, limited), baseUrl: env.AI_BASE_URL || PROVIDERS[provider].baseUrl, source: 'env' };
   }
   throw new HttpError(503, 'AI is nog niet ingesteld. De hoofdbeheerder kan onder Instellingen → AI-sommelier een API-sleutel invoeren.');
 }
@@ -340,20 +354,23 @@ export async function chatWeb(env, { system, prompt, domains = null, maxTokens =
   throw new HttpError(502, 'Het zoeken bij wijnwinkels duurde te lang. Probeer het opnieuw met een gerichtere vraag.');
 }
 
-// Model per actie: alleen een model uit de lijst van de actieve aanbieder; zonder keuze het model uit Instellingen.
+const shortLabel = (m) => m.label.split(' — ')[0];
+
+// Model per actie: alleen een model dat deze gebruiker mag kiezen; zonder keuze het model uit Instellingen.
 export function modelFor(cfg, requested) {
   if (requested === undefined || requested === null || requested === '') return cfg;
   const id = typeof requested === 'string' ? requested.trim() : '';
-  const provider = PROVIDERS[cfg.provider];
-  if (!provider?.models.some((m) => m.id === id)) throw new HttpError(400, `Kies een model van ${provider?.label || 'de actieve aanbieder'}.`);
+  if (!cfg.models.some((m) => m.id === id)) {
+    throw new HttpError(400, cfg.limited ? `Je kunt kiezen uit ${cfg.models.map(shortLabel).join(' en ')}.` : `Kies een model van ${PROVIDERS[cfg.provider].label}.`);
+  }
   return { ...cfg, model: id, effort: null };
 }
 
 // Effort per actie: alleen een niveau dat het gekozen model kent; zonder keuze de instelling voor dat model.
 export function effortFor(cfg, requested) {
   if (requested === undefined || requested === null || requested === '') return cfg;
-  const info = modelInfo(cfg.provider, cfg.model);
-  if (!info?.efforts) throw new HttpError(400, `${info?.label?.split(' — ')[0] || cfg.model} heeft geen effort-instelling.`);
+  const info = activeModel(cfg);
+  if (!info?.efforts) throw new HttpError(400, `${info ? shortLabel(info) : cfg.model} heeft geen effort-instelling.`);
   if (typeof requested !== 'string' || !info.efforts.includes(requested)) throw new HttpError(400, `Kies een effort: ${info.efforts.join(', ')}.`);
   return { ...cfg, effort: requested };
 }
@@ -386,7 +403,7 @@ export async function getAiSettings(req, env, { user } = {}) {
   const saved = await getSetting(central(env), 'ai');
   const owner = isOwner(user);
   const household = !!householdOf(env);
-  const providers = Object.fromEntries(CONFIGURABLE_PROVIDERS.map((key) => [key, { label: PROVIDERS[key].label, models: PROVIDERS[key].models }]));
+  const providers = Object.fromEntries(CONFIGURABLE_PROVIDERS.map((key) => [key, { label: PROVIDERS[key].label, models: modelsFor(key, !owner) }]));
   let active = null;
   try {
     const cfg = await aiConfig(env);
@@ -394,7 +411,7 @@ export async function getAiSettings(req, env, { user } = {}) {
     active = { provider: cfg.provider, model: cfg.model, effort: effectiveEffort(cfg), efforts: cfg.efforts || {}, source: cfg.source, key_hint: household ? null : saved?.key_hint || null, updated_at: saved?.updated_at || null, updated_by: household ? null : saved?.updated_by_name || null };
   } catch { /* niet ingesteld */ }
   // Modellen waaruit je per actie (bijv. de AI-check van een wijn) kunt kiezen: die van de actieve aanbieder.
-  const models = active ? PROVIDERS[active.provider].models : [];
+  const models = active ? modelsFor(active.provider, !owner) : [];
   return json({
     providers, active, models, env_fallback: !household && !!env.AI_API_KEY, can_edit: owner,
     ...(household && user ? { quota: await aiUsage(env, user.id) } : {}),
