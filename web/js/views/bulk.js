@@ -10,6 +10,7 @@ import { loadWines, invalidateWines } from '../data.js';
 import { destinationForm, duplicateDialog } from './wine.js';
 import { renderTabs } from '../tabs.js';
 import { zoomable } from '../lightbox.js';
+import { placePicker } from '../cellarPlace.js';
 import { labelPhotoPicker, recognizeLabel, loadStoredPhoto } from '../photos.js';
 
 const STATUS_LABEL = { wachten: 'In de wachtrij', herkennen: 'Herkennen…', uploaden: 'Opslaan in wachtrij…', snel: 'Herkend', toevoegen: 'Toevoegen…', controleren: 'Controleren', fout: 'Herkenning mislukt', goedgekeurd: 'Toegevoegd', overgeslagen: 'Overgeslagen', opgeslagen: 'In wachtrij voor later' };
@@ -29,15 +30,15 @@ const PARALLEL_RECOGNITIONS = 3;
 function batchForm() {
   const date = el('input', { type: 'date', value: new Date().toISOString().slice(0, 10) });
   const place = input({ placeholder: 'Bijv. Gall & Gall, Wijnkoperij De Gouden Ton', maxlength: 150 });
-  const location = input({ placeholder: 'Bijv. Rek A, plank 2', maxlength: 120, list: 'locaties' });
+  const spot = placePicker();
   const gifted = checkbox('Dit zijn gekregen flessen (cadeau)');
   const giftedFrom = input({ placeholder: 'Van wie?', maxlength: 120 });
   const giftWrap = field('Gekregen van', giftedFrom); giftWrap.hidden = true;
   gifted.input.addEventListener('change', () => { giftWrap.hidden = !gifted.input.checked; });
-  const node = el('div', { class: 'form-grid' }, field('Aankoop-/ontvangstdatum', date), field('Winkel / wijnhandel', place), field('Locatie in de kelder', location), el('div', { class: 'field' }, gifted.wrap), giftWrap);
+  const node = el('div', { class: 'form-grid' }, field('Aankoop-/ontvangstdatum', date), field('Winkel / wijnhandel', place), spot.node, el('div', { class: 'field' }, gifted.wrap), giftWrap);
   return {
     node,
-    values: () => ({ purchase_date: date.value || null, purchase_place: place.value.trim() || null, location: location.value.trim() || null, gifted: gifted.input.checked, gifted_from: giftedFrom.value.trim() || null }),
+    values: () => ({ purchase_date: date.value || null, purchase_place: place.value.trim() || null, ...spot.values(), gifted: gifted.input.checked, gifted_from: giftedFrom.value.trim() || null }),
     label: () => [place.value.trim(), date.value].filter(Boolean).join(' · ') || null,
   };
 }
@@ -49,13 +50,13 @@ function bottleFields(defaults = {}) {
   const size = select([[750, '750 ml'], [375, '375 ml'], [500, '500 ml'], [1500, 'Magnum 1,5 l'], [3000, '3 l']], { value: defaults.size_ml ?? 750, style: { width: 'auto' } });
   const date = el('input', { type: 'date', value: defaults.purchase_date || '' });
   const place = input({ value: defaults.purchase_place || '', placeholder: 'Winkel', maxlength: 150 });
-  const location = input({ value: defaults.location || '', placeholder: 'Locatie', maxlength: 120 });
+  const spot = placePicker(defaults, { label: 'Locatie' });
   const gifted = checkbox('Gekregen', { checked: !!defaults.gifted });
   const quick = el('div', { class: 'row' }, el('label', { class: 'small row' }, 'Aantal', qty), el('label', { class: 'small row' }, 'Prijs p.st. €', price), size);
-  const more = el('details', { class: 'small' }, el('summary', { text: 'Datum, winkel, locatie voor deze fles' }), el('div', { class: 'form-grid' }, field('Datum', date), field('Winkel', place), field('Locatie', location), el('div', { class: 'field' }, gifted.wrap)));
+  const more = el('details', { class: 'small' }, el('summary', { text: 'Datum, winkel, locatie voor deze fles' }), el('div', { class: 'form-grid' }, field('Datum', date), field('Winkel', place), spot.node, el('div', { class: 'field' }, gifted.wrap)));
   return {
     node: el('div', { class: 'stack' }, quick, more),
-    values: () => ({ quantity: Number(qty.value) || 1, price: price.value === '' ? null : Number(price.value), size_ml: Number(size.value), purchase_date: date.value || null, purchase_place: place.value.trim() || null, location: location.value.trim() || null, gifted: gifted.input.checked, gifted_from: defaults.gifted_from || null, currency: 'EUR' }),
+    values: () => ({ quantity: Number(qty.value) || 1, price: price.value === '' ? null : Number(price.value), size_ml: Number(size.value), purchase_date: date.value || null, purchase_place: place.value.trim() || null, ...spot.values(), gifted: gifted.input.checked, gifted_from: defaults.gifted_from || null, currency: 'EUR' }),
   };
 }
 
