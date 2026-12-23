@@ -53,7 +53,7 @@ De belangrijkste routes zijn `#/kelder`, `#/toevoegen`, `#/bulk`, `#/wijn/:id`, 
 
 **Flessen openen & historie**
 - Een fles "openen" verplaatst hem naar de **historie** met reden (gedronken, weggegeven, verkocht, kurk/beschadigd, anders), datum, wie en opmerking. Terugzetten kan altijd. Bij een gedronken fles staan in de historie de proefnotities uit Wijnnotities (tik om de hele notitie te zien); zonder notitie staat er een link om er een te maken.
-- **Kurkjes** (`web/js/corks.js`): in de historie en op de wijnpagina staat één kurk per afgeboekte fles. Gedronken flessen zijn een kurk met een wijnvlek in de kleur van de wijn, anders afgeboekte flessen alleen een omtrek. In de historie tellen de kurkjes mee met de filters, dus per jaar of reden; boven de 60 staat de rest als getal.
+- **Kurkteller** (`web/js/corks.js`): in de historie en op de wijnpagina staat één kurk met het aantal gedronken flessen; weggegeven, verkochte en beschadigde flessen staan er klein achter. In de historie volgt het getal de filters, dus per jaar of reden.
 - Historie is doorzoekbaar en filterbaar per reden en jaar; daarnaast een **activiteitenlogboek** (wie voegde wat toe, wie opende wat).
 
 **Proefnotities** maak je sinds december 2026 in de aparte app **Wijnnotities** (https://wijnnotities.pages.dev), niet meer in de wijnkelder. Zie *Koppeling met Wijnnotities* hieronder. Notities die je in Wijnnotities bij een wijn uit de kelder maakt, komen automatisch ook in de wijnkelder: in de historie bij de gedronken fles, op de wijnpagina, onder Historie → Proefnotities, in het smaakprofiel (Inzichten), bij de Sommelier en de Claude-connector. Bestaande proefnotities uit de wijnkelder blijven leesbaar en tellen ook mee.

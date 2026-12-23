@@ -1,10 +1,8 @@
-// Kurkjes: één kurk per fles die de kelder heeft verlaten. Gedronken flessen krijgen een echte kurk met een wijnvlek in
-// de kleur van de wijn; flessen die anders zijn afgeboekt (weggegeven, verkocht, beschadigd) alleen de omtrek.
+// Kurkteller: één kurk met het aantal gedronken flessen ernaast. Flessen die anders zijn afgeboekt (weggegeven,
+// verkocht, beschadigd) staan er klein achter; is er niets gedronken, dan telt een kurk met alleen een omtrek die flessen.
 import { el, REMOVE_REASONS } from './util.js';
 
-// "Kurk / beschadigd" zou naast de kurkjes verwarren.
-const LABELS = { damaged: 'beschadigd', other: 'anders afgeboekt' };
-const MAX_CORKS = 60; // daarna een getal, zodat de lijst eronder in beeld blijft
+const LABELS = { damaged: 'beschadigd', other: 'anders afgeboekt' }; // "Kurk / beschadigd" zou naast de kurk verwarren
 
 /** Aantallen per reden in woorden, bijvoorbeeld "3 gedronken, 1 weggegeven". */
 export function corkSummary(bottles) {
@@ -14,16 +12,15 @@ export function corkSummary(bottles) {
     .filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(', ');
 }
 
-/** Rij kurkjes met de aantallen eronder; null als er nog niets is afgeboekt. type: soort wijn als de fles die zelf niet heeft. */
-export function corkRow(bottles, { type } = {}) {
+/** Kurk met het aantal; null als er nog niets is afgeboekt. type: soort wijn, voor de kleur van de wijnvlek. */
+export function corkCount(bottles, { type = 'rood' } = {}) {
   const gone = bottles.filter((b) => b.status !== 'in_cellar');
   if (!gone.length) return null;
-  // Gedronken eerst, zodat de kurken bij elkaar liggen.
-  const sorted = [...gone.filter((b) => b.status === 'consumed'), ...gone.filter((b) => b.status !== 'consumed')];
-  const rest = sorted.length - MAX_CORKS;
+  const drunk = gone.filter((b) => b.status === 'consumed').length;
+  const others = corkSummary(gone.filter((b) => b.status !== 'consumed'));
   return el('div', { class: 'corks' },
-    el('div', { class: 'cork-row', 'aria-hidden': 'true' },
-      sorted.slice(0, MAX_CORKS).map((b) => el('span', { class: b.status === 'consumed' ? `cork tint-${b.type || type || 'overig'}` : 'cork cork-other' })),
-      rest > 0 ? el('span', { class: 'cork-rest', text: `+ ${rest}` }) : null),
-    el('div', { class: 'small muted', text: corkSummary(gone) }));
+    el('span', { class: drunk ? `cork tint-${type}` : 'cork cork-other', 'aria-hidden': 'true' }),
+    el('strong', { class: 'cork-number', text: String(drunk || gone.length) }),
+    el('span', { text: drunk ? 'gedronken' : 'afgeboekt' }),
+    others ? el('span', { class: 'small muted', text: `${drunk ? 'en ' : ''}${others}` }) : null);
 }

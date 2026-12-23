@@ -7,7 +7,7 @@ import { tastingNote, wijnnotitiesLink } from './wine.js';
 import { WIJNNOTITIES_URL } from '../../config.js';
 import { loadWines } from '../data.js';
 import { bottleThumb } from '../thumb.js';
-import { corkRow } from '../corks.js';
+import { corkCount } from '../corks.js';
 
 const ACTION_LABELS = {
   'wine.created': 'voegde een wijn toe', 'wine.updated': 'bewerkte een wijn', 'wine.checked': 'controleerde een wijn', 'wine.window_confirmed': 'bevestigde een drinkvenster', 'wine.window_unconfirmed': 'trok de bevestiging van een drinkvenster in', 'wine.needs_check': 'markeerde een wijn als te controleren', 'wine.deleted': 'verwijderde een wijn', 'wine.shared': 'zette een deellink aan', 'wine.unshared': 'zette een deellink uit', 'bottles.added': 'voegde flessen toe',
@@ -59,7 +59,7 @@ async function renderBottles(body, hist) {
     clear(list);
     const spent = rows.reduce((s, b) => s + (b.price || 0), 0);
     clear(corks);
-    if (rows.length) corks.append(corkRow(rows));
+    if (rows.length) corks.append(corkCount(rows));
     summary.textContent = `${rows.length} ${rows.length === 1 ? 'fles' : 'flessen'}${spent ? ` · aankoopwaarde ${money(spent)}` : ''}`;
     for (const b of rows) list.append(bottleItem(b));
     if (!rows.length) list.append(el('p', { class: 'muted center', text: 'Niets gevonden.' }));
