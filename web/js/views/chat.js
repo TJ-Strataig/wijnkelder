@@ -37,19 +37,19 @@ export async function render(main) {
   main.classList.add('chat-main');
   document.body.classList.add('chat-active');
   const head = el('div', { class: 'row between chat-head' },
-    el('div', {}, el('h1', { style: { margin: 0 }, text: 'De Sommelier' }), el('div', { class: 'small muted', text: 'Praat alleen over wijn. Stuur een etiket, een wijnkaart of een vraag.' })),
+    el('h1', { text: 'De Sommelier' }),
     el('button', { class: 'btn ghost sm', type: 'button', text: 'Gesprek wissen', onClick: async () => { if (await confirmDialog('Gesprek wissen', 'Alle berichten in deze chat verwijderen? Je kelder blijft ongemoeid.', { okLabel: 'Wissen', danger: true })) { await api.del('/api/sommelier/chat'); load(); } } }));
   const log = el('div', { class: 'chat-log', role: 'log', 'aria-live': 'polite' });
   const quick = el('div', { class: 'chips chat-quick' });
   const preview = el('div', { class: 'chat-preview', hidden: true });
-  const input = el('textarea', { class: 'chat-input', placeholder: 'Vraag de Sommelier… (bijv. "past deze Rioja bij lamsrack?")', rows: 1, maxlength: 2000, enterkeyhint: 'send' });
+  const input = el('textarea', { class: 'chat-input', placeholder: 'Vraag de Sommelier…', 'aria-label': 'Je vraag aan de Sommelier', rows: 2, maxlength: 2000, enterkeyhint: 'send' });
   const fileInput = el('input', { type: 'file', accept: 'image/*', hidden: true });
   const camInput = el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true });
   const photoBtn = el('button', { class: 'icon-btn chat-btn', type: 'button', title: 'Foto kiezen', 'aria-label': 'Foto kiezen', text: '🖼️' });
   const camBtn = el('button', { class: 'icon-btn chat-btn', type: 'button', title: 'Foto maken', 'aria-label': 'Foto maken', text: '📷' });
   const micBtn = el('button', { class: 'icon-btn chat-btn', type: 'button', title: 'Spreek je vraag in', 'aria-label': 'Spreek in', text: '🎤' });
   const sendBtn = el('button', { class: 'btn gold chat-send', type: 'button', text: '➤', 'aria-label': 'Versturen' });
-  const composer = el('div', { class: 'chat-composer' }, preview, el('div', { class: 'chat-row' }, photoBtn, camBtn, input, micBtn, sendBtn), fileInput, camInput);
+  const composer = el('div', { class: 'chat-composer' }, preview, el('div', { class: 'chat-row' }, input, el('div', { class: 'chat-tools' }, photoBtn, camBtn, micBtn, sendBtn)), fileInput, camInput);
   main.append(head, log, quick, composer);
 
   let pending = []; // maximaal 2 foto's: [voorkant, achterkant], elk { dataUrl, blob }
@@ -206,7 +206,7 @@ export async function render(main) {
   }
   sendBtn.addEventListener('click', () => send());
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(min-width: 900px)').matches) { e.preventDefault(); send(); } });
-  function autosize() { input.style.height = 'auto'; input.style.height = Math.min(120, input.scrollHeight) + 'px'; }
+  function autosize() { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; }
   input.addEventListener('input', autosize);
 
   // Spraak: Web Speech API (iPhone Safari, Chrome). Zet gesproken tekst in het invoerveld; versturen doet de gebruiker zelf.
