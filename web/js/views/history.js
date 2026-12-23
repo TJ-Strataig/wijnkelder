@@ -1,5 +1,6 @@
 // Historie: alle flessen die de kelder hebben verlaten (met de proefnotities bij die fles, ook uit Wijnnotities),
 // alle proefnotities en het activiteitenlogboek.
+import { scrollHint } from '../tabs.js';
 import { el, clear, select, typeLabel, money, fmtDate, fmtDateTime, REMOVE_REASONS } from '../util.js';
 import { api } from '../api.js';
 import { tastingNote, wijnnotitiesLink } from './wine.js';
@@ -27,6 +28,7 @@ export async function render(main) {
     b.addEventListener('click', () => { active = key; tabs.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b)); show(); });
     tabs.append(b);
   }
+  scrollHint(tabs);
   let hist = null;
   async function show() {
     clear(body);

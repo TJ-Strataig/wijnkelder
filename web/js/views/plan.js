@@ -1,4 +1,5 @@
 // Drinkplan voor 3, 6 of 12 maanden. Het plan wordt steeds opnieuw berekend uit de actuele voorraad en nergens opgeslagen.
+import { scrollHint } from '../tabs.js';
 import { el, clear } from '../util.js';
 import { api } from '../api.js';
 import { loadWines, invalidateWines } from '../data.js';
@@ -32,6 +33,7 @@ export async function render(main) {
     tabs.append(b);
     return [n, b];
   });
+  scrollHint(tabs);
   main.append(tabs, el('div', { class: 'row plan-pace' }, step(-1, 'Minder flessen per maand', '−'), paceText, step(1, 'Meer flessen per maand', '+'),
     usual ? el('span', { class: 'muted small', text: `Jullie dronken de laatste drie maanden gemiddeld ${usual} per maand.` }) : null), out);
 

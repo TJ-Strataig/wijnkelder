@@ -1092,3 +1092,25 @@ body.design-gallery .ico-rondleiding { --icon: url("data:image/svg+xml,%3Csvg xm
 /* De welkomstmelding na de registratie zou over de uitgelichte onderdelen vallen. */
 body:has(> .tour) .toasts { display: none; }
 .tour-actions { display: flex; gap: 0.6rem; justify-content: flex-end; margin-top: 1rem; }
+
+/* Schuivende balken: vervaging met pijl aan de kant waar nog onderdelen buiten beeld staan (tabs.js, scrollHint).
+   De zijmarge zit op de onderdelen in plaats van op de balk, zodat de pijl overal tegen de rand plakt. */
+.tabs { --tabs-bg: var(--cream); --tabs-pad: 0rem; --tabs-gap: 0.25rem; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+body.design-gallery .main > .section-menu:first-child,
+body.design-gallery .main > h1 + .tabs { --tabs-bg: var(--band); --tabs-pad: 0.8rem; padding-left: 0; padding-right: 0; }
+body.design-gallery .main > .section-menu.tabs { --tabs-gap: 0.2rem; }
+.tabs > :is(a, button):first-of-type { margin-left: var(--tabs-pad); }
+.tabs > :is(a, button):last-of-type { margin-right: var(--tabs-pad); }
+.tabs-more { position: sticky; z-index: 1; flex: 0 0 52px; display: flex; align-items: center; color: var(--bordeaux-light); cursor: pointer; opacity: 0; visibility: hidden; transition: opacity 0.15s, visibility 0.15s; }
+.tabs-more.on { opacity: 1; visibility: visible; }
+.tabs-more.left { left: 0; margin-right: calc(-52px - var(--tabs-gap)); background: linear-gradient(to left, transparent, var(--tabs-bg) 55%); }
+.tabs-more.right { right: 0; margin-left: calc(-52px - var(--tabs-gap)); justify-content: flex-end; background: linear-gradient(to right, transparent, var(--tabs-bg) 55%); }
+.tabs-more::before { content: ''; width: 10px; height: 10px; margin: 0 10px; border: solid currentColor; border-width: 2.5px 2.5px 0 0; transform: rotate(45deg); }
+.tabs-more.left::before { transform: rotate(-135deg); }
+body.design-gallery .main > :is(.section-menu:first-child, h1 + .tabs) > .tabs-more { color: var(--gold); }
+@media (min-width: 900px) {
+  body.design-gallery .main > .section-menu:first-child,
+  body.design-gallery .main > h1 + .tabs { --tabs-pad: 1.6rem; }
+}
+@media (prefers-reduced-motion: reduce) { .tabs-more { transition: none; } }
