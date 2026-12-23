@@ -521,6 +521,7 @@ body.lb-open { overflow: hidden; }
 .chat-actions { font-size: 0.7rem; color: var(--muted); margin-top: 0.4rem; border-top: 1px dashed var(--line); padding-top: 0.3rem; }
 .chat-msg.me .chat-actions, .chat-msg.me .chat-time { color: rgba(255,255,255,0.75); }
 .chat-proposal { margin-top: 0.6rem; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 8px; display: grid; gap: 0.3rem; }
+.chat-shop { margin-top: 0.6rem; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 0.3rem; justify-items: start; }
 .chat-proposal .row { margin-top: 0.2rem; }
 .chat-proposal-state { font-weight: 600; }
 .chat-proposal-state.ok { color: var(--ok); }

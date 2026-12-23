@@ -39,6 +39,33 @@ export function json(data, status = 200, extraHeaders = {}) {
   });
 }
 
+// Voor antwoorden die lang op zich laten wachten: een browser of telefoon kan een verbinding waarop niets gebeurt verbreken.
+// Duurt het langer dan `after`, dan begint het antwoord alvast met spaties (geldig vóór JSON) tot de uitkomst er is. De status
+// is dan al 200 verstuurd; een fout reist daarom mee als { error, late_status } en web/js/api.js maakt er weer een fout van.
+export async function keepAlive(work, { after = 15_000, every = 10_000 } = {}) {
+  const result = work.then((res) => ({ res }), (error) => ({ error }));
+  let timer;
+  const early = await Promise.race([result, new Promise((resolve) => { timer = setTimeout(resolve, after, null); })]);
+  clearTimeout(timer);
+  if (early?.error) throw early.error;
+  if (early) return early.res;
+  const encode = (text) => new TextEncoder().encode(text);
+  const body = new ReadableStream({
+    async start(controller) {
+      controller.enqueue(encode(' '));
+      timer = setInterval(() => controller.enqueue(encode(' ')), every);
+      const { res, error } = await result;
+      if (error && !(error instanceof HttpError)) console.error(error);
+      const text = error ? JSON.stringify({ error: error instanceof HttpError ? error.message : 'Er ging iets mis op de server.', late_status: error instanceof HttpError ? error.status : 500 }) : await res.text();
+      clearInterval(timer);
+      try { controller.enqueue(encode(text)); controller.close(); } catch { /* de bezoeker is al weg */ }
+    },
+    cancel() { clearInterval(timer); },
+  });
+  // no-transform: anders kan compressie onderweg de spaties vasthouden.
+  return new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS, 'Cache-Control': 'no-store, no-transform' } });
+}
+
 export function noContent(extraHeaders = {}) {
   return new Response(null, { status: 204, headers: { ...SECURITY_HEADERS, ...extraHeaders } });
 }

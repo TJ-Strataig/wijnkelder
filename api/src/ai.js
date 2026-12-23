@@ -287,6 +287,45 @@ export async function chatWithTools(env, { system, messages, tools, maxTokens = 
   return { text: (msg.content || '').trim(), toolCalls, stop: data.choices?.[0]?.finish_reason };
 }
 
+// Zoeken op het web met de zoek- en leesfunctie van Anthropic zelf (web_search, web_fetch). Geeft het JSON-antwoord terug én de
+// tekst van elke pagina die echt is geopend, zodat de server het antwoord daarmee kan controleren.
+// domains = alleen deze domeinen (en hun subdomeinen); null = het hele web, met Nederland als plaats.
+const WEB_ROUNDS = 4; // een lange zoekopdracht pauzeert (pause_turn) en gaat verder met hetzelfde antwoord
+export async function chatWeb(env, { system, prompt, domains = null, maxTokens = 2500 }) {
+  const cfg = { ...(await aiConfig(env)), effort: 'medium' }; // hoger maakt vooral trager: het denkwerk zit in het zoeken
+  if (cfg.provider !== 'anthropic') throw new HttpError(400, 'Zoeken bij wijnwinkels werkt alleen met Anthropic (Claude) als AI-aanbieder.');
+  const only = domains ? { allowed_domains: domains } : {};
+  const tools = [
+    { type: 'web_search_20250305', name: 'web_search', max_uses: 4, ...only, user_location: { type: 'approximate', country: 'NL', timezone: 'Europe/Amsterdam' } },
+    { type: 'web_fetch_20250910', name: 'web_fetch', max_uses: 8, max_content_tokens: 10000, ...only },
+  ];
+  const messages = [{ role: 'user', content: prompt }];
+  const content = [];
+  for (let round = 0; round < WEB_ROUNDS; round++) {
+    const res = await fetch(`${cfg.baseUrl.replace(/\/$/, '')}/v1/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: cfg.model, ...anthropicEffortParams(cfg, maxTokens), system, messages, tools }),
+    });
+    if (!res.ok) {
+      const error = await providerError(res);
+      if (/web.?(search|fetch)/i.test(error.message)) error.message = `Zoeken op het web staat uit bij de AI-aanbieder. De hoofdbeheerder zet het aan in de Claude Console onder Settings → Capabilities. ${error.message}`;
+      throw error;
+    }
+    const data = await res.json();
+    content.push(...(data.content || []));
+    if (data.stop_reason !== 'pause_turn') {
+      const pages = content.filter((c) => c.type === 'web_fetch_tool_result' && c.content?.type === 'web_fetch_result' && c.content.content?.source?.type === 'text')
+        .map((c) => ({ url: c.content.url, text: String(c.content.content.source.data || '') }));
+      // Alleen de tekst na de laatste zoekactie is het antwoord; daarvoor kan het model hardop hebben nagedacht.
+      const last = content.findLastIndex((c) => c.type.endsWith('_tool_result'));
+      return { data: extractJson(content.slice(last + 1).filter((c) => c.type === 'text').map((c) => c.text).join('')), pages };
+    }
+    messages.splice(1, 1, { role: 'assistant', content: [...content] });
+  }
+  throw new HttpError(502, 'Het zoeken bij wijnwinkels duurde te lang. Probeer het opnieuw met een gerichtere vraag.');
+}
+
 // Model per actie: alleen een model uit de lijst van de actieve aanbieder; zonder keuze het model uit Instellingen.
 export function modelFor(cfg, requested) {
   if (requested === undefined || requested === null || requested === '') return cfg;
