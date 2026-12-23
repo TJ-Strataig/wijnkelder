@@ -385,7 +385,7 @@ export function destinationForm() {
   const dest = select([['cellar', '🍷 In de kelder leggen'], ['consumed', '🥂 Al gedronken → direct naar de historie'], ['gifted_away', '🎁 Meteen weggegeven → historie']], { value: 'cellar' });
   const date = el('input', { type: 'date', value: new Date().toISOString().slice(0, 10) });
   const place = input({ placeholder: 'Bijv. Restaurant De Librije, thuis, bij vrienden', maxlength: 150 });
-  const occasion = input({ placeholder: 'Bijv. verjaardag Angela, diner met ouders', maxlength: 200 });
+  const occasion = input({ placeholder: 'Bijv. verjaardag, diner met ouders', maxlength: 200 });
   const note = input({ placeholder: 'Opmerking', maxlength: 1000 });
   const details = el('div', { class: 'form-grid', hidden: true }, field('Wanneer', date), field('Waar gedronken / aan wie gegeven', place), field('Gelegenheid', occasion), el('div', { class: 'full' }, field('Opmerking', note)));
   const tastingHint = el('p', { class: 'small muted', hidden: true, text: 'Een proefnotitie maak je daarna in Wijnnotities.' });

@@ -1,7 +1,7 @@
 {
-  "name": "Wijnkelder van Angela & Tije",
+  "name": "Wijnkelder",
   "short_name": "Wijnkelder",
-  "description": "Onze gezamenlijke wijncollectie: voorraad, proefnotities, drinkvensters en spijs-wijn advies.",
+  "description": "Je wijncollectie bij de hand: voorraad, proefnotities, drinkvensters en wijn-spijsadvies.",
   "start_url": "./#/kelder",
   "scope": "./",
   "display": "standalone",
