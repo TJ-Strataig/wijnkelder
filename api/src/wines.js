@@ -7,7 +7,7 @@ import {
   HttpError, json, noContent, readJson, uuid, nowIso, str, num, bool, strArray, oneOf, isoDate, quantity,
   WINE_TYPES, BOTTLE_REMOVE_REASONS, signPhotoUrl, verifyPhotoSig, isValidPhotoKey, photoMeta, getOwnPhoto, safeHttpsUrl, logActivity, SECURITY_HEADERS, hasAiConfidence,
 } from './util.js';
-import { validateSlot } from './locations.js';
+import { validateSlot, PLACE_SQL } from './locations.js';
 import { attachTastingsToBottles, detachTastingsFromBottle, parseDetails, SOURCE as WIJNNOTITIES } from './tastingSync.js';
 import { drinkStatus, currentYear } from './drinkStatus.js';
 import { demoLabelSvg } from './demoLabel.js';
@@ -146,7 +146,7 @@ export const WINE_LIST_SQL = `
     (SELECT SUM(COALESCE(price, 0)) FROM bottles b WHERE b.wine_id = w.id AND b.status = 'in_cellar') AS cellar_value,
     (SELECT SUM(COALESCE(b.price, w.estimated_price, 0)) FROM bottles b WHERE b.wine_id = w.id AND b.status = 'in_cellar') AS estimated_value,
     (SELECT COUNT(*) FROM bottles b WHERE b.wine_id = w.id AND b.status = 'in_cellar' AND b.price IS NULL AND w.estimated_price IS NULL) AS bottles_without_value,
-    (SELECT GROUP_CONCAT(DISTINCT location) FROM bottles b WHERE b.wine_id = w.id AND b.status = 'in_cellar' AND location IS NOT NULL) AS locations,
+    (SELECT GROUP_CONCAT(DISTINCT ${PLACE_SQL}) FROM bottles b WHERE b.wine_id = w.id AND b.status = 'in_cellar') AS locations,
     (SELECT MAX(gifted) FROM bottles b WHERE b.wine_id = w.id) AS any_gifted
   FROM wines w`;
 
@@ -166,7 +166,7 @@ export async function getWine(req, env, { params }) {
   const w = await env.DB.prepare(`${WINE_LIST_SQL} WHERE w.id = ?`).bind(params.id).first();
   if (!w) throw new HttpError(404, 'Wijn niet gevonden.');
   const bottles = (await env.DB.prepare(
-    `SELECT b.*, ua.name AS added_by_name, ur.name AS removed_by_name,
+    `SELECT b.*, ${PLACE_SQL} AS place, ua.name AS added_by_name, ur.name AS removed_by_name,
       s.name AS slot_name, r.name AS rack_name, l.name AS location_name,
       l.id AS cellar_location_id, r.id AS rack_id
     FROM bottles b LEFT JOIN users ua ON ua.id = b.added_by LEFT JOIN users ur ON ur.id = b.removed_by
@@ -337,7 +337,7 @@ function insertBottles(writes, user, wineId, qty, bf, consumed) {
   for (let i = 0; i < qty; i++) {
     const bid = uuid(); ids.push(bid);
     writes.insert('bottles', { id: bid, wine_id: wineId, ...bf, added_by: user.id, ...(consumed ? {
-      status: consumed.reason, location: null, purchase_date: bf.purchase_date || consumed.date,
+      status: consumed.reason, location: null, slot_id: null, purchase_date: bf.purchase_date || consumed.date,
       purchase_place: bf.purchase_place || consumed.place, removed_by: user.id,
       removed_at: consumed.date, removed_reason: consumed.reason, removed_note: consumed.note,
     } : {}) });
@@ -449,6 +449,10 @@ export async function updateBottle(req, env, { user, params }) {
   await env.DB.prepare(
     'UPDATE bottles SET size_ml = ?, price = ?, currency = ?, gifted = ?, gifted_from = ?, purchase_date = ?, purchase_place = ?, location = ?, slot_id = ? WHERE id = ?'
   ).bind(bf.size_ml, bf.price, bf.currency, bf.gifted, bf.gifted_from, bf.purchase_date, bf.purchase_place, bf.location, bf.slot_id, b.id).run();
+  // "Ook de andere flessen": alle flessen van deze wijn in de kelder naar dezelfde plek.
+  if (body.place_all === true) {
+    await env.DB.prepare("UPDATE bottles SET location = ?, slot_id = ? WHERE wine_id = ? AND status = 'in_cellar'").bind(bf.location, bf.slot_id, b.wine_id).run();
+  }
   // Maat gewijzigd en alle flessen in de kelder hebben nu die maat → ook de inhoud bij de wijn klopt dan niet meer.
   if (b.status === 'in_cellar' && bf.size_ml !== (b.size_ml ?? 750)) {
     await env.DB.prepare("UPDATE wines SET volume_ml = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM bottles WHERE wine_id = wines.id AND status = 'in_cellar' AND COALESCE(size_ml, 750) != ?)")

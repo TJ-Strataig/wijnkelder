@@ -8,6 +8,7 @@ import { WIJNNOTITIES_URL } from '../../config.js';
 import { reviewDialog } from '../aiReview.js';
 import { zoomable } from '../lightbox.js';
 import { shareDialog } from '../share.js';
+import { placePicker } from '../cellarPlace.js';
 import { windowSourceText, windowYears } from '../drinkWindow.js';
 import { sizeSelect } from '../bottleSize.js';
 
@@ -92,7 +93,7 @@ export async function render(main, { params, navigate }) {
     add('Inhoud', w.volume_ml ? `${w.volume_ml} ml` : null);
     add('Stijl', [w.sweetness, w.body && `${w.body} van body`, w.tannin && `tannine ${w.tannin}`, w.acidity && `zuren ${w.acidity}`].filter(Boolean).join(' · '));
     add('Serveren', [w.serving_temp, w.decant_minutes ? `${w.decant_minutes} min decanteren` : null].filter(Boolean).join(' · '));
-    add('Locatie', w.locations, 'kv-location');
+    add('Locatie', placeSummary(inCellar), 'kv-location');
     const priceInfo = [];
     const paid = inCellar.filter((b) => b.price !== null && !b.gifted).map((b) => b.price);
     if (paid.length) priceInfo.push(`betaald gem. ${money(paid.reduce((a, b) => a + b, 0) / paid.length)}`);
@@ -195,7 +196,7 @@ export async function render(main, { params, navigate }) {
     // Flessen
     const bCard = el('div', { class: 'card' });
     bCard.append(el('div', { class: 'row between' }, el('h2', { style: { margin: 0 }, text: `Flessen (${inCellar.length} in de kelder)` }),
-      el('button', { class: 'btn gold sm', type: 'button', text: '＋ Flessen toevoegen', onClick: () => addBottlesDialog(w, reload) })));
+      el('button', { class: 'btn gold sm', type: 'button', text: '＋ Flessen toevoegen', onClick: () => addBottlesDialog(w, reload, inCellar[0]) })));
     if (bottles.length) {
       const tbl = el('table', { class: 'table bottles-table' });
       tbl.append(el('thead', {}, el('tr', {}, ['Status', 'Locatie', 'Prijs', 'Gekocht', 'Toegevoegd door', ''].map((h) => el('th', { text: h })))));
@@ -206,13 +207,13 @@ export async function render(main, { params, navigate }) {
         if (b.status === 'in_cellar') {
           actions.append(
             el('button', { class: 'btn sm', type: 'button', text: '🍷 Openen', onClick: () => removeBottleDialog(w, b, reload) }),
-            el('button', { class: 'btn ghost sm', type: 'button', text: '✎', title: 'Fles bewerken', onClick: () => editBottleDialog(w, b, reload) }));
+            el('button', { class: 'btn ghost sm', type: 'button', text: '✎', title: 'Fles bewerken', onClick: () => editBottleDialog(w, b, reload, inCellar.length - 1) }));
         } else {
           actions.append(el('button', { class: 'btn ghost sm', type: 'button', text: 'Terugzetten', onClick: async () => { await api.post(`/api/wines/${w.id}/bottles/${b.id}/restore`); toast('Fles teruggezet in de kelder'); reload(); } }));
         }
         tb.append(el('tr', {},
           el('td', {}, st, b.removed_note ? el('div', { class: 'small muted', text: b.removed_note }) : null),
-          el('td', { class: `bottle-location${b.location ? '' : ' is-empty'}`, text: b.location || '—' }),
+          el('td', { class: `bottle-location${b.place ? '' : ' is-empty'}`, text: b.place || '—' }),
           el('td', {}, b.gifted ? `🎁 gekregen${b.gifted_from ? ` van ${b.gifted_from}` : ''}` : money(b.price, b.currency), b.size_ml && b.size_ml !== 750 ? el('div', { class: 'small muted', text: `${b.size_ml} ml` }) : null),
           el('td', { class: b.purchase_date || b.purchase_place ? '' : 'is-empty', text: [fmtDate(b.purchase_date), b.purchase_place].filter((x) => x && x !== '—').join(' · ') || '—' }),
           el('td', { text: b.added_by_name || '—' }),
@@ -295,6 +296,14 @@ function deleteNoteButton(t, reload) {
   } });
 }
 
+// Waar ligt deze wijn? Elke plek één keer, met het aantal flessen als ze verspreid liggen.
+export function placeSummary(inCellar) {
+  const counts = new Map();
+  for (const b of inCellar) if (b.place) counts.set(b.place, (counts.get(b.place) || 0) + 1);
+  const spread = counts.size > 1 || [...counts.values()][0] < inCellar.length;
+  return [...counts].map(([place, n]) => (spread ? `${place} (${n})` : place));
+}
+
 // ---- dialogen ---------------------------------------------------------------
 
 export function bottleForm(defaults = {}) {
@@ -304,7 +313,7 @@ export function bottleForm(defaults = {}) {
   const giftedFrom = input({ placeholder: 'Van wie?', value: defaults.gifted_from || '', maxlength: 120 });
   const date = el('input', { type: 'date', value: defaults.purchase_date || new Date().toISOString().slice(0, 10) });
   const place = input({ placeholder: 'Winkel / wijnhandel', value: defaults.purchase_place || '', maxlength: 150 });
-  const location = input({ placeholder: 'Bijv. Rek A, plank 2', value: defaults.location || '', maxlength: 120, list: 'locaties' });
+  const spot = placePicker(defaults);
   const size = sizeSelect(defaults.size_ml);
   const giftWrap = field('Gekregen van', giftedFrom);
   giftWrap.hidden = !gifted.input.checked;
@@ -313,18 +322,19 @@ export function bottleForm(defaults = {}) {
   const node = el('div', { class: 'form-grid' },
     defaults.hideQty ? null : field('Aantal flessen', qty), field('Inhoud', size), priceField,
     el('div', { class: 'field' }, gifted.wrap), giftWrap,
-    field('Aankoop-/ontvangstdatum', date), field('Gekocht bij', place), field('Locatie in de kelder', location));
+    field('Aankoop-/ontvangstdatum', date), field('Gekocht bij', place), spot.node);
   return {
     node, size,
     values: () => ({
       quantity: Number(qty.value) || 1, size_ml: Number(size.value), price: price.value === '' ? null : Number(price.value), gifted: gifted.input.checked,
-      gifted_from: giftedFrom.value.trim() || null, purchase_date: date.value || null, purchase_place: place.value.trim() || null, location: location.value.trim() || null,
+      gifted_from: giftedFrom.value.trim() || null, purchase_date: date.value || null, purchase_place: place.value.trim() || null, ...spot.values(),
     }),
   };
 }
 
-function addBottlesDialog(w, reload) {
-  const form = bottleForm({ size_ml: w.volume_ml, location: (w.locations || '').split(',')[0] || '' });
+// near = een fles van deze wijn die al in de kelder ligt; nieuwe flessen komen standaard op dezelfde plek.
+function addBottlesDialog(w, reload, near) {
+  const form = bottleForm({ size_ml: w.volume_ml, slot_id: near?.slot_id, location: near?.location, place: near?.place });
   const dest = destinationForm({ compact: true });
   modal({
     title: `Flessen toevoegen — ${w.name}`,
@@ -333,12 +343,13 @@ function addBottlesDialog(w, reload) {
   });
 }
 
-function editBottleDialog(w, b, reload) {
+function editBottleDialog(w, b, reload, others = 0) {
   const form = bottleForm({ ...b, hideQty: true });
+  const all = others > 0 ? checkbox(others === 1 ? 'Leg ook de andere fles van deze wijn op deze locatie' : `Leg ook de andere ${others} flessen van deze wijn op deze locatie`) : null;
   modal({
     title: 'Fles bewerken',
-    body: form.node,
-    actions: [{ label: 'Annuleren', class: 'ghost' }, { label: 'Opslaan', onClick: async () => { await api.put(`/api/wines/${w.id}/bottles/${b.id}`, form.values()); toast('Fles bijgewerkt', 'ok'); reload(); } }],
+    body: el('div', {}, form.node, all?.wrap),
+    actions: [{ label: 'Annuleren', class: 'ghost' }, { label: 'Opslaan', onClick: async () => { await api.put(`/api/wines/${w.id}/bottles/${b.id}`, { ...form.values(), place_all: !!all?.input.checked }); toast('Fles bijgewerkt', 'ok'); reload(); } }],
   });
 }
 
@@ -412,7 +423,7 @@ export function bottleLabel(b) {
   return [
     b.size_ml && b.size_ml !== 750 ? `${b.size_ml} ml` : null,
     b.gifted ? `gekregen${b.gifted_from ? ` van ${b.gifted_from}` : ''}` : (b.price === null || b.price === undefined ? null : money(b.price, b.currency)),
-    b.purchase_date ? fmtDate(b.purchase_date) : null, b.purchase_place, b.location,
+    b.purchase_date ? fmtDate(b.purchase_date) : null, b.purchase_place, b.place,
   ].filter(Boolean).join(' · ') || 'Zonder gegevens';
 }
 
