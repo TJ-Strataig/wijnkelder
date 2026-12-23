@@ -361,6 +361,11 @@ export async function updateWine(req, env, { user, params, via }) {
   await env.DB.prepare(
     `UPDATE wines SET ${sets}${labelKey === undefined ? '' : ', label_image_key = ?'}${backKey === undefined ? '' : ', back_image_key = ?'}, updated_at = ? WHERE id = ?`
   ).bind(...cols.map((c) => f[c]), ...(labelKey === undefined ? [] : [labelKey]), ...(backKey === undefined ? [] : [backKey]), nowIso(), params.id).run();
+  // Andere inhoud voor de wijn → de flessen in de kelder met de oude maat gaan mee. Een fles met een afwijkende maat en de historie blijven staan.
+  const oldVolume = existing.volume_ml ?? 750;
+  if (num(body.volume_ml) !== null && f.volume_ml !== oldVolume) {
+    await env.DB.prepare("UPDATE bottles SET size_ml = ? WHERE wine_id = ? AND status = 'in_cellar' AND COALESCE(size_ml, 750) = ?").bind(f.volume_ml, params.id, oldVolume).run();
+  }
   await logActivity(env, user.id, 'wine.updated', 'wine', params.id, { name: f.name, ...(via ? { via } : {}) });
   return getWine(req, env, { params });
 }
@@ -444,6 +449,11 @@ export async function updateBottle(req, env, { user, params }) {
   await env.DB.prepare(
     'UPDATE bottles SET size_ml = ?, price = ?, currency = ?, gifted = ?, gifted_from = ?, purchase_date = ?, purchase_place = ?, location = ?, slot_id = ? WHERE id = ?'
   ).bind(bf.size_ml, bf.price, bf.currency, bf.gifted, bf.gifted_from, bf.purchase_date, bf.purchase_place, bf.location, bf.slot_id, b.id).run();
+  // Maat gewijzigd en alle flessen in de kelder hebben nu die maat → ook de inhoud bij de wijn klopt dan niet meer.
+  if (b.status === 'in_cellar' && bf.size_ml !== (b.size_ml ?? 750)) {
+    await env.DB.prepare("UPDATE wines SET volume_ml = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM bottles WHERE wine_id = wines.id AND status = 'in_cellar' AND COALESCE(size_ml, 750) != ?)")
+      .bind(bf.size_ml, b.wine_id, bf.size_ml).run();
+  }
   await env.DB.prepare('UPDATE wines SET updated_at = ? WHERE id = ?').bind(nowIso(), b.wine_id).run();
   return getWine(req, env, { params: { id: b.wine_id } });
 }
