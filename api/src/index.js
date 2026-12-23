@@ -135,6 +135,7 @@ route('POST',   '/api/ai/price', ai.priceEstimate);
 route('POST',   '/api/ai/pair', ai.pairFromCellar);
 route('POST',   '/api/ai/dishes', ai.dishesForWine);
 route('GET',    '/api/ai/settings', ai.getAiSettings);
+route('GET',    '/api/ai/costs', aiCost.getCosts); // eigen kosten; de hoofdbeheerder ziet iedereen
 
 route('POST',   '/api/import/recognize', importer.recognizeRows); // Excel/CSV: rijen herkennen (max 25 per AI-actie)
 route('GET',    '/api/import/photo-candidates', importer.listPhotoCandidates);
@@ -199,7 +200,6 @@ route('PATCH',  '/api/admin/households/:id', auth.updateHousehold, { admin: true
 route('GET',    '/api/admin/demo', demo.getDemo, { admin: true }); // alleen hoofdbeheerder (in de handler)
 route('POST',   '/api/admin/demo', demo.openDemo, { admin: true });
 route('DELETE', '/api/admin/demo', demo.closeDemo, { admin: true });
-route('GET',    '/api/ai/costs', aiCost.getCosts, { admin: true }); // alleen hoofdbeheerder (in de handler)
 route('PUT',    '/api/ai/budget', aiCost.saveBudget, { admin: true });
 route('PUT',    '/api/ai/settings', ai.saveAiSettings, { admin: true });
 route('DELETE', '/api/ai/settings', ai.deleteAiSettings, { admin: true });
@@ -256,7 +256,7 @@ export default {
       }
 
       // Ingelogd of gekoppeld: env.DB wijst vanaf hier naar de database van het eigen huishouden.
-      const handlerEnv = user ? tenantEnv(env, user.household_id) : env;
+      const handlerEnv = user ? tenantEnv(env, user.household_id, user.id) : env;
       const res = await match.r.handler(req, handlerEnv, { params: match.params, user, ctx });
       const headers = new Headers(res.headers);
       for (const [k, v] of Object.entries(cors)) headers.set(k, v);

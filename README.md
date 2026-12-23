@@ -286,7 +286,7 @@ De uitbreidingen worden in deze vaste volgorde toegepast: `0006_selecties.sql`, 
 ## Kosten
 - GitHub Pages: gratis.
 - Cloudflare Workers/D1/R2: gratis tier is ruim voldoende voor een huishouden.
-- AI: de kosten hangen af van het gekozen model (*Instellingen → AI-sommelier*); Opus is duurder dan Sonnet. In het oorspronkelijke huishouden zijn AI-verzoeken begrensd op 60 per uur en chatberichten op 120 per uur per persoon; voor eigen wijnkelders gelden dag- en weeklimieten. *Instellingen → AI-sommelier → AI-kosten* (alleen de hoofdbeheerder) toont per functie en model wat de AI kostte, en bevat het **dagbudget** in dollars voor alle wijnkelders samen (standaard $ 3). Is het op, dan start er die dag geen nieuwe AI-actie; lopende acties worden afgemaakt, dus een kleine overschrijding is mogelijk. De prijzen staan in `api/src/aiCost.js`.
+- AI: de kosten hangen af van het gekozen model (*Instellingen → AI-sommelier*); Opus is duurder dan Sonnet. In het oorspronkelijke huishouden zijn AI-verzoeken begrensd op 60 per uur en chatberichten op 120 per uur per persoon; voor eigen wijnkelders gelden dag- en weeklimieten. *Instellingen → AI-kosten* toont iedere gebruiker de eigen kosten per functie en model. De hoofdbeheerder ziet daar de kosten van alle gebruikers van alle wijnkelders, en stelt er het **dagbudget** in dollars in, voor alle wijnkelders samen (standaard $ 3). Is het op, dan start er die dag geen nieuwe AI-actie; lopende acties worden afgemaakt, dus een kleine overschrijding is mogelijk. De prijzen staan in `api/src/aiCost.js`.
 - Brave Search API: gratis tier (2.000 zoekopdrachten/maand) — alleen nodig als je prijsindicaties op echte webresultaten wilt baseren.
 
 ## Bijwerken van een bestaande installatie
