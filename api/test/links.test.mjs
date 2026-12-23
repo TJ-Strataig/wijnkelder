@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import worker from '../src/index.js';
 import { makeEnv, seedUser, call, req } from './harness.mjs';
 
-const REDIRECT = 'https://wijnnotities.pages.dev/#/wijnkelder-koppeling';
+const REDIRECT = 'https://wijnproefnotities.app/#/wijnkelder-koppeling';
 const b64url = (bytes) => Buffer.from(bytes).toString('base64url');
 async function pkce() {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -101,7 +101,7 @@ test('koppelen: ongeldige aanvragen worden geweigerd', async () => {
   // Vanuit een browser (andere Origin) kan niet worden ingewisseld.
   a = await authorize(env, tije, { challenge });
   code = new URL(a.json.redirect_url.replace('#/wijnkelder-koppeling?', '?')).searchParams.get('code');
-  assert.equal((await call(worker, env, '/api/links/token', { method: 'POST', origin: 'https://wijnnotities.pages.dev', body: { client: 'wijnnotities', redirect_uri: REDIRECT, code, code_verifier: verifier } })).status, 403);
+  assert.equal((await call(worker, env, '/api/links/token', { method: 'POST', origin: 'https://wijnproefnotities.app', body: { client: 'wijnnotities', redirect_uri: REDIRECT, code, code_verifier: verifier } })).status, 403);
   assert.equal(env.DB.raw.prepare('SELECT COUNT(*) AS n FROM app_links').get().n, 0);
 });
 
