@@ -6,6 +6,7 @@ import { logout } from './auth.js';
 import { COPYRIGHT } from '../config.js';
 import { watchForUpdates } from './update.js';
 import { invalidateWines } from './data.js';
+import { scrollHint } from './tabs.js';
 import { startTour, takeTourPending } from './tour.js';
 import * as login from './views/login.js';
 import * as cellar from './views/cellar.js';
@@ -214,12 +215,8 @@ async function render() {
       href: `#${link}`, class: link === path ? 'active' : '',
       ...(link === path ? { 'aria-current': 'page' } : {}),
     }, label))));
-  if (group) {
-    // Op een smal scherm past niet elk onderdeel; zet het actieve in beeld.
-    const menu = content.querySelector('.section-menu');
-    const current = menu?.querySelector('a.active');
-    if (current && menu.scrollWidth > menu.clientWidth) menu.scrollLeft = current.offsetLeft - (menu.clientWidth - current.offsetWidth) / 2;
-  }
+  // Op een smal scherm past niet elk onderdeel: zet het actieve in beeld en laat zien dat er meer is.
+  if (group) scrollHint(content.querySelector('.section-menu'));
   content.scrollTop = 0; window.scrollTo(0, 0);
   // Na de registratie, of via #/rondleiding (Meer, lege kelder).
   if (loggedIn && path === '/kelder' && (takeTourPending(session.user) || tourRequested)) { tourRequested = false; startTour({ user: session.user }); }

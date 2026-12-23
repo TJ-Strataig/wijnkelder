@@ -1,4 +1,5 @@
 // Voorraaddoelen (aankooplijst met budget), inventarisatie en cadeau-register.
+import { scrollHint } from '../tabs.js';
 import { el, clear, field, input, select, modal, confirmDialog, toast, typeLabel, TYPE_LABELS, TYPE_ICONS, money, fmtDate, fmtDateTime, wineTitle, stars } from '../util.js';
 import { api, photoUrl } from '../api.js';
 import { invalidateWines } from '../data.js';
@@ -13,6 +14,7 @@ export async function render(main, { query }) {
     b.addEventListener('click', () => { mode = key; tabs.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b)); show(); });
     tabs.append(b);
   }
+  scrollHint(tabs);
   async function show() { clear(body); await ({ targets: targetsView, inventory: inventoryView, gifts: giftsView })[mode](body); }
   show();
 }

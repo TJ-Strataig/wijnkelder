@@ -1,4 +1,5 @@
 // "Wat drinken we vanavond?" en restaurant-modus (wijnkaart fotograferen).
+import { scrollHint } from '../tabs.js';
 import { el, clear, field, input, toast, typeLabel, TYPE_ICONS, wineTitle, money, drinkStatus, shrinkImage } from '../util.js';
 import { api } from '../api.js';
 import { loadWines } from '../data.js';
@@ -28,6 +29,7 @@ export async function render(main, { query = new URLSearchParams() } = {}) {
     });
     tabs.append(b);
   }
+  scrollHint(tabs);
   function show() {
     for (const [key, panel] of panels) panel.hidden = key !== mode;
     if (panels.has(mode)) return;
