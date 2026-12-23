@@ -19,7 +19,7 @@ const moduleMock = mock.module('@simplewebauthn/server', {
 const { default: worker } = await import('../src/index.js');
 test.after(() => moduleMock.restore());
 
-const REDIRECT = 'https://wijnnotities.pages.dev/#/wijnkelder-koppeling';
+const REDIRECT = 'https://wijnproefnotities.app/#/wijnkelder-koppeling';
 const b64url = (bytes) => Buffer.from(bytes).toString('base64url');
 
 async function setup() {
@@ -413,7 +413,7 @@ const notesStatus = async (env, user) => (await call(worker, env, '/api/links/no
 const askNotes = (env, user) => call(worker, env, '/api/links/notes-request', { method: 'POST', token: user.token });
 const claimNotes = (env, code, opts = {}) => call(worker, env, '/api/links/notes-request/claim', { method: 'POST', origin: null, body: { code }, ...opts });
 const decideNotes = (env, token, body) => call(worker, env, '/api/link/admin/notes-requests', { method: 'POST', origin: null, token, body });
-const codeOf = (r) => { const m = r.json.url.match(/^https:\/\/wijnnotities\.pages\.dev\/#\/registreren\/([\w-]{43})$/); assert.ok(m, r.json.url); return m[1]; };
+const codeOf = (r) => { const m = r.json.url.match(/^https:\/\/wijnproefnotities\.app\/#\/registreren\/([\w-]{43})$/); assert.ok(m, r.json.url); return m[1]; };
 
 test('proefnotitieomgeving: aanvragen, inwisselen, goedkeuren en koppelen', async () => {
   const { env, tije } = await setup();
@@ -431,7 +431,7 @@ test('proefnotitieomgeving: aanvragen, inwisselen, goedkeuren en koppelen', asyn
   const code = codeOf(await askNotes(env, marieke));
   assert.equal(await notesStatus(env, marieke), 'none', 'pas aangevraagd na registreren');
   assert.equal((await claimNotes(env, eerste)).status, 400, 'een nieuwe link vervangt de vorige');
-  assert.equal((await claimNotes(env, code, { origin: 'https://wijnnotities.pages.dev' })).status, 403, 'niet vanuit een browser');
+  assert.equal((await claimNotes(env, code, { origin: 'https://wijnproefnotities.app' })).status, 403, 'niet vanuit een browser');
   assert.equal((await decideNotes(env, admin, { user_id: marieke.id, ref: 'u_m', approve: true })).status, 409, 'nog niet geregistreerd');
   const claimed = await claimNotes(env, code);
   assert.deepEqual(claimed.json, { user: { id: marieke.id, name: 'Marieke' } });
