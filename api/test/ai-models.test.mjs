@@ -22,12 +22,10 @@ test('Anthropic-modelijst gebruikt actuele modellen en de nieuwe standaard', asy
   assert.equal(response.status, 200);
   assert.deepEqual(Object.keys(response.json.providers), ['anthropic']);
   assert.deepEqual(response.json.providers.anthropic.models.map((model) => model.id), [
-    'claude-sonnet-5-5',
     'claude-sonnet-5-6',
-    'claude-opus-5-5',
     'claude-opus-5-6',
   ]);
-  assert.equal(response.json.active.model, 'claude-sonnet-5-5');
+  assert.equal(response.json.active.model, 'claude-sonnet-5-6');
   const openAi = await call(worker, env, '/api/ai/settings', {
     method: 'PUT',
     token: user.token,
@@ -36,7 +34,7 @@ test('Anthropic-modelijst gebruikt actuele modellen en de nieuwe standaard', asy
   assert.equal(openAi.status, 400);
 });
 
-test('Anthropic 5.5- en 5.6-verzoeken laten temperature weg voor JSON- en tool-calls', async (t) => {
+test('Anthropic 5.6-verzoeken laten temperature weg voor JSON- en tool-calls', async (t) => {
   const env = makeEnv();
   const user = await seedUser(env);
   t.after(() => env.DB.raw.close());
@@ -49,7 +47,7 @@ test('Anthropic 5.5- en 5.6-verzoeken laten temperature weg voor JSON- en tool-c
     return Response.json({ content: [{ type: 'text', text: '{"ok":true}' }] });
   };
 
-  for (const model of ['claude-sonnet-5-5', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-opus-5-6']) {
+  for (const model of ['claude-sonnet-5-6', 'claude-opus-5-6']) {
     const saved = await call(worker, env, '/api/ai/settings', {
       method: 'PUT',
       token: user.token,
@@ -80,7 +78,7 @@ test('Vanavond kan een geldig JSON-advies uit tekst met extra accolades uitlezen
   await call(worker, env, '/api/ai/settings', {
     method: 'PUT',
     token: user.token,
-    body: { provider: 'anthropic', model: 'claude-sonnet-5-5', api_key: `sk-ant-api03-${'A'.repeat(40)}` },
+    body: { provider: 'anthropic', model: 'claude-sonnet-5-6', api_key: `sk-ant-api03-${'A'.repeat(40)}` },
   });
   await call(worker, env, '/api/wines', {
     method: 'POST',
@@ -107,7 +105,7 @@ test('Vanavond vraagt een compact JSON-antwoord opnieuw op als de AI onleesbare 
   await call(worker, env, '/api/ai/settings', {
     method: 'PUT',
     token: user.token,
-    body: { provider: 'anthropic', model: 'claude-sonnet-5-5', api_key: `sk-ant-api03-${'A'.repeat(40)}` },
+    body: { provider: 'anthropic', model: 'claude-sonnet-5-6', api_key: `sk-ant-api03-${'A'.repeat(40)}` },
   });
   await call(worker, env, '/api/wines', {
     method: 'POST',
@@ -127,8 +125,8 @@ test('Vanavond vraagt een compact JSON-antwoord opnieuw op als de AI onleesbare 
   const response = await call(worker, env, '/api/sommelier/tonight', { method: 'POST', token: user.token, body: {} });
   assert.equal(response.status, 200);
   assert.equal(response.json.summary, 'Hersteld advies');
-  // Sonnet 5.5 denkt standaard op effort high: 6000 tokens extra ruimte bovenop 1200 en 2400.
-  assert.deepEqual(tokenLimits, [7200, 8400]);
+  // Sonnet 5.6 denkt standaard op effort medium: 3000 tokens extra ruimte bovenop 1200 en 2400.
+  assert.deepEqual(tokenLimits, [4200, 5400]);
 });
 
 test('uitgebreid wijnadvies herhaalt een AI-antwoord dat geen JSON is', async (t) => {
@@ -140,7 +138,7 @@ test('uitgebreid wijnadvies herhaalt een AI-antwoord dat geen JSON is', async (t
   await call(worker, env, '/api/ai/settings', {
     method: 'PUT',
     token: user.token,
-    body: { provider: 'anthropic', model: 'claude-sonnet-5-5', api_key: `sk-ant-api03-${'A'.repeat(40)}` },
+    body: { provider: 'anthropic', model: 'claude-sonnet-5-6', api_key: `sk-ant-api03-${'A'.repeat(40)}` },
   });
   await call(worker, env, '/api/wines', {
     method: 'POST',
@@ -165,7 +163,7 @@ test('uitgebreid wijnadvies herhaalt een AI-antwoord dat geen JSON is', async (t
   assert.equal(response.status, 200);
   assert.equal(response.json.summary, 'Past goed bij het gerecht');
   assert.deepEqual(response.json.suggestions, []);
-  assert.deepEqual(tokenLimits, [6900, 8000]);
+  assert.deepEqual(tokenLimits, [3900, 5000]);
 });
 
 test('fotoherkenning gebruikt en bewaart handmatige correcties', async (t) => {
@@ -177,7 +175,7 @@ test('fotoherkenning gebruikt en bewaart handmatige correcties', async (t) => {
   await call(worker, env, '/api/ai/settings', {
     method: 'PUT',
     token: user.token,
-    body: { provider: 'anthropic', model: 'claude-sonnet-5-5', api_key: `sk-ant-api03-${'A'.repeat(40)}` },
+    body: { provider: 'anthropic', model: 'claude-sonnet-5-6', api_key: `sk-ant-api03-${'A'.repeat(40)}` },
   });
 
   let sent;
@@ -244,5 +242,27 @@ test('alleen de hoofdbeheerder kiest vrij; anderen krijgen Sonnet 5.6 of Opus 5.
   for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5']) assert.equal((await review(angela, { model })).status, 400);
   assert.equal(seen.length, calls, 'geweigerd zonder AI-aanroep');
 
-  for (const model of ['claude-opus-5-5', 'claude-opus-5-6']) assert.equal((await review(tije, { model, effort: 'xhigh' })).status, 200);
+  for (const model of ['claude-sonnet-5-6', 'claude-opus-5-6']) assert.equal((await review(tije, { model, effort: 'xhigh' })).status, 200);
+});
+
+test('5.5-modellen zijn vervallen: een opgeslagen keuze gaat met effort over naar 5.6, opnieuw kiezen kan niet', async (t) => {
+  const env = makeEnv();
+  const tije = await seedUser(env);
+  t.after(() => env.DB.raw.close());
+  const put = (body) => call(worker, env, '/api/ai/settings', { method: 'PUT', token: tije.token, body: { provider: 'anthropic', ...body } });
+  const store = (change) => {
+    const row = JSON.parse(env.DB.raw.prepare("SELECT value FROM settings WHERE key = 'ai'").get().value);
+    env.DB.raw.prepare("UPDATE settings SET value = ? WHERE key = 'ai'").run(JSON.stringify({ ...row, ...change }));
+  };
+  const active = async () => (await call(worker, env, '/api/ai/settings', { token: tije.token })).json.active;
+  assert.equal((await put({ model: 'claude-sonnet-5-6', api_key: `sk-ant-api03-${'A'.repeat(40)}` })).status, 200);
+
+  store({ model: 'claude-opus-5-5', efforts: { 'claude-opus-5-5': 'xhigh' } });
+  let a = await active();
+  assert.deepEqual([a.model, a.effort, a.efforts], ['claude-opus-5-6', 'xhigh', { 'claude-opus-5-6': 'xhigh' }]);
+  store({ model: 'claude-sonnet-5-5', efforts: { 'claude-sonnet-5-6': 'low', 'claude-sonnet-5-5': 'max' } });
+  a = await active();
+  assert.deepEqual([a.model, a.effort], ['claude-sonnet-5-6', 'low'], 'een eigen keuze voor 5.6 gaat voor');
+
+  for (const model of ['claude-sonnet-5-5', 'claude-opus-5-5']) assert.equal((await put({ model })).status, 400);
 });

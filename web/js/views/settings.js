@@ -208,7 +208,7 @@ async function personalView(main, { navigate }) {
       const own = m?.default_effort && [...effortSel.options].find((o) => o.value === m.default_effort);
       if (own) own.textContent += ' · standaard van het model';
     }
-    const customModel = input({ placeholder: 'Of typ een modelnaam, bijv. claude-sonnet-5-5', maxlength: 80 });
+    const customModel = input({ placeholder: 'Of typ een modelnaam, bijv. claude-sonnet-5-6', maxlength: 80 });
     const keyInput = el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: data.active?.source === 'settings' && data.active.provider === providerSel.value ? 'Leeg laten = huidige sleutel behouden' : 'sk-ant-… of sk-…', maxlength: 300 });
     const showKey = el('button', { class: 'btn ghost sm', type: 'button', text: '👁', title: 'Sleutel tonen/verbergen', onClick: () => { keyInput.type = keyInput.type === 'password' ? 'text' : 'password'; } });
     const keyHelp = el('small', { class: 'muted' });
@@ -273,7 +273,7 @@ async function personalView(main, { navigate }) {
         el('div', { class: 'full' }, el('label', { class: 'field' }, el('span', { text: 'API-sleutel' }), el('div', { class: 'row' }, el('div', { class: 'grow' }, keyInput), showKey), keyHelp))),
       el('div', { class: 'row' }, saveBtn, testBtn, removeBtn),
       status,
-      el('p', { class: 'small muted', style: { marginTop: '0.8rem' }, text: 'Tip: Claude Sonnet 5.5 is een goede balans tussen kwaliteit en kosten. Opus is krachtiger en duurder. De 5.6-modellen kosten per token evenveel als 5.5. Alle gebruikers gebruiken dezelfde sleutel; AI-gebruik is begrensd op 60 verzoeken per uur per persoon.' }));
+      el('p', { class: 'small muted', style: { marginTop: '0.8rem' }, text: 'Tip: Claude Sonnet 5.6 is een goede balans tussen kwaliteit en kosten. Opus is krachtiger en duurder. Alle gebruikers gebruiken dezelfde sleutel; AI-gebruik is begrensd op 60 verzoeken per uur per persoon.' }));
   }
 
   // AI-kosten: ieder ziet de eigen kosten; de hoofdbeheerder ziet alle gebruikers en stelt het dagbudget in.

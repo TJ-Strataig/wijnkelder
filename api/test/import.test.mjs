@@ -75,7 +75,7 @@ test('import herkennen: AI splitst wijnhuis en naam, tussenregels vallen weg, ve
   assert.match(prompt, /"Wijn":"Bodegas Muga Reserva"/);
   assert.match(prompt, /"row":2/);
   assert.match(prompt, /Werkblad: Kelder/);
-  assert.equal(seen[0].model, 'claude-sonnet-5-5');
+  assert.equal(seen[0].model, 'claude-sonnet-5-6');
   const log = await env.DB.prepare("SELECT details FROM activity WHERE action = 'ai.import_recognize'").first();
   assert.deepEqual(JSON.parse(log.details), { rows: 2, wines: 1 });
 });

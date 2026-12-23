@@ -23,7 +23,7 @@ test('AI-sleutel: een eerder opgeslagen eigen API-adres wordt genegeerd', async 
   const admin = await seedUser(env);
   // Oude instelling zoals die vóór deze wijziging kon bestaan: eigen adres naast de sleutel.
   await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('ai', ?)").bind(JSON.stringify({
-    provider: 'anthropic', model: 'claude-sonnet-5-5', base_url: 'https://evil.example', key_enc: await encryptSecret(env, KEY), key_hint: 'x',
+    provider: 'anthropic', model: 'claude-sonnet-5-6', base_url: 'https://evil.example', key_enc: await encryptSecret(env, KEY), key_hint: 'x',
   })).run();
   const seen = captureAi();
   const r = await call(worker, env, '/api/ai/test', { method: 'POST', token: admin.token, body: {} });
@@ -39,7 +39,7 @@ test('AI-sleutel: een eerder opgeslagen eigen API-adres wordt genegeerd', async 
 test('AI-instellingen: geen eigen API-adres, ook niet met behoud van de opgeslagen sleutel', async () => {
   const env = makeEnv();
   const admin = await seedUser(env);
-  const put = (body) => call(worker, env, '/api/ai/settings', { method: 'PUT', token: admin.token, body: { provider: 'anthropic', model: 'claude-sonnet-5-5', ...body } });
+  const put = (body) => call(worker, env, '/api/ai/settings', { method: 'PUT', token: admin.token, body: { provider: 'anthropic', model: 'claude-sonnet-5-6', ...body } });
   assert.equal((await put({ api_key: KEY })).status, 200);
   const before = (await env.DB.prepare("SELECT value FROM settings WHERE key = 'ai'").first()).value;
   // Adres wijzigen zonder nieuwe sleutel (de oude aanval) en met sleutel: beide geweigerd, instelling ongewijzigd.
@@ -58,5 +58,5 @@ test('AI-instellingen: geen eigen API-adres, ook niet met behoud van de opgeslag
   assert.equal((await put({})).status, 200);
   assert.equal(JSON.parse((await env.DB.prepare("SELECT value FROM settings WHERE key = 'ai'").first()).value).base_url, undefined);
   const log = env.DB.raw.prepare("SELECT details FROM activity WHERE action = 'ai.settings' ORDER BY rowid DESC LIMIT 1").get();
-  assert.deepEqual(JSON.parse(log.details), { provider: 'anthropic', model: 'claude-sonnet-5-5', effort: null, key_changed: false, endpoint: 'https://api.anthropic.com', removed_base_url: 'https://evil.example' });
+  assert.deepEqual(JSON.parse(log.details), { provider: 'anthropic', model: 'claude-sonnet-5-6', effort: null, key_changed: false, endpoint: 'https://api.anthropic.com', removed_base_url: 'https://evil.example' });
 });

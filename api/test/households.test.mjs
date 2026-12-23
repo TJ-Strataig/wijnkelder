@@ -250,10 +250,10 @@ test('AI: één sleutel van de hoofdbeheerder voor iedereen, onzichtbaar voor an
   const marieke = await ownCellarUser(env, tije);
   const key = `sk-ant-api03-${'K'.repeat(40)}`;
   // Alleen de hoofdbeheerder beheert de sleutel.
-  assert.equal((await call(worker, env, '/api/ai/settings', { method: 'PUT', token: marieke.token, body: { provider: 'anthropic', model: 'claude-opus-5-5', api_key: key } })).status, 403);
+  assert.equal((await call(worker, env, '/api/ai/settings', { method: 'PUT', token: marieke.token, body: { provider: 'anthropic', model: 'claude-opus-5-6', api_key: key } })).status, 403);
   assert.equal((await call(worker, env, '/api/ai/settings', { method: 'DELETE', token: marieke.token })).status, 403);
   assert.equal((await call(worker, env, '/api/ai/test', { method: 'POST', token: marieke.token })).status, 403);
-  const put = await call(worker, env, '/api/ai/settings', { method: 'PUT', token: tije.token, body: { provider: 'anthropic', model: 'claude-opus-5-5', api_key: key } });
+  const put = await call(worker, env, '/api/ai/settings', { method: 'PUT', token: tije.token, body: { provider: 'anthropic', model: 'claude-opus-5-6', api_key: key } });
   assert.equal(put.status, 200, put.text);
   assert.equal(put.json.can_edit, true);
   assert.ok(put.json.active.key_hint);
@@ -309,7 +309,7 @@ test('AI: één sleutel van de hoofdbeheerder voor iedereen, onzichtbaar voor an
     const tw = await addWine(env, tije, { name: 'Barolo van Tije' });
     r = await review(tije.token, tw.id);
     assert.equal(r.status, 200, r.text);
-    assert.equal(seen[2].body.model, 'claude-opus-5-5');
+    assert.equal(seen[2].body.model, 'claude-opus-5-6');
     assert.equal((await env.DB.prepare(`SELECT COUNT(*) AS n FROM rate_limits WHERE key LIKE ?`).bind(`q:%:${tije.id}:%`).first()).n, 0);
 
     // De dagelijkse opschoning laat lopende weektellers staan.
@@ -359,7 +359,7 @@ test('Excel-import en foto koppelen in een eigen wijnkelder: eigen kandidaten, t
   const { env, tije } = await setup();
   const marieke = await ownCellarUser(env, tije);
   const key = `sk-ant-api03-${'K'.repeat(40)}`;
-  assert.equal((await call(worker, env, '/api/ai/settings', { method: 'PUT', token: tije.token, body: { provider: 'anthropic', model: 'claude-opus-5-5', api_key: key } })).status, 200);
+  assert.equal((await call(worker, env, '/api/ai/settings', { method: 'PUT', token: tije.token, body: { provider: 'anthropic', model: 'claude-opus-5-6', api_key: key } })).status, 200);
   await addWine(env, tije, { name: 'Wijn van Tije' });
   const own = await addWine(env, marieke, { name: 'Rioja van Marieke' });
   const seen = [];

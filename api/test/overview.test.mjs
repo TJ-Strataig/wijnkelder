@@ -27,9 +27,9 @@ await mock.module('../../web/js/api.js', { namedExports: {
   api: {
     get: async (path) => {
       calls.push({ method: 'GET', path });
-      if (path === '/api/ai/settings') return { active: { provider: 'anthropic', model: 'claude-sonnet-5-5', efforts: { 'claude-opus-5-5': 'xhigh' } }, models: [
-        { id: 'claude-sonnet-5-5', label: 'Sonnet', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], default_effort: 'high' },
-        { id: 'claude-opus-5-5', label: 'Opus', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], default_effort: 'medium' },
+      if (path === '/api/ai/settings') return { active: { provider: 'anthropic', model: 'claude-sonnet-5-6', efforts: { 'claude-opus-5-6': 'xhigh' } }, models: [
+        { id: 'claude-sonnet-5-6', label: 'Sonnet', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], default_effort: 'high' },
+        { id: 'claude-opus-5-6', label: 'Opus', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], default_effort: 'medium' },
         { id: 'claude-haiku-4-5', label: 'Haiku' }] };
       const id = path.split('/').pop();
       return { wine: { ...db.get(id), label_image_key: 'labels/x.jpg' } };
@@ -104,17 +104,17 @@ test('overzicht: AI-check voor de selectie met gekozen model en effort; voorstel
   await render(main, { query: new URLSearchParams() });
   await flush();
   const [modelSel, effortSel] = main.querySelector('.overview-bulk').querySelectorAll('select');
-  assert.equal(modelSel.value, 'claude-sonnet-5-5', 'standaard het model uit Instellingen');
-  assert.equal(effortSel.value, 'high', 'standaard-effort van Sonnet 5.5');
+  assert.equal(modelSel.value, 'claude-sonnet-5-6', 'standaard het model uit Instellingen');
+  assert.equal(effortSel.value, 'high', 'standaard-effort van Sonnet');
   modelSel.value = 'claude-haiku-4-5'; await modelSel.fire('change');
   assert.equal(effortSel.disabled, true, 'Haiku 4.5 heeft geen effort');
-  modelSel.value = 'claude-opus-5-5'; await modelSel.fire('change');
+  modelSel.value = 'claude-opus-5-6'; await modelSel.fire('change');
   assert.equal(effortSel.value, 'xhigh', 'de in Instellingen bewaarde effort voor Opus');
   effortSel.value = 'low';
   await tick(main, 'a'); await tick(main, 'c');
   await button(main, 'AI-check').click(); await flush();
   const reviews = calls.filter((c) => c.path === '/api/ai/review');
-  assert.deepEqual(reviews.map((c) => [c.body.wine_id, c.body.model, c.body.effort]).sort(), [['a', 'claude-opus-5-5', 'low'], ['c', 'claude-opus-5-5', 'low']]);
+  assert.deepEqual(reviews.map((c) => [c.body.wine_id, c.body.model, c.body.effort]).sort(), [['a', 'claude-opus-5-6', 'low'], ['c', 'claude-opus-5-6', 'low']]);
   const results = main.querySelector('.overview-results');
   assert.match(results.textContent, /2 wijzigingen/);
   assert.match(results.textContent, /Geen wijzigingen/);

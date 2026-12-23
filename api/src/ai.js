@@ -42,8 +42,8 @@ const WINE_SCHEMA_HINT = `{
 
 // ---- AI-provider: Anthropic (Claude) of OpenAI-compatibel, instelbaar door de beheerder ----------
 
-// Effort (output_config.effort): hoe grondig het model nadenkt. Sonnet en Opus 5.5 en 5.6 kennen alle vijf niveaus;
-// zonder keuze geldt de standaard van de API (Sonnet 5.5: high; Sonnet 5.6, Opus 5.5 en Opus 5.6: medium).
+// Effort (output_config.effort): hoe grondig het model nadenkt. Sonnet en Opus 5.6 kennen alle vijf niveaus;
+// zonder keuze geldt de standaard van de API (medium).
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 // Nadenken telt mee in max_tokens; extra ruimte per niveau voorkomt een afgebroken antwoord. Je betaalt alleen wat
 // het model echt gebruikt, dus een hogere bovengrens kost niets extra.
@@ -55,10 +55,8 @@ export const PROVIDERS = {
     baseUrl: 'https://api.anthropic.com',
     keyPattern: /^sk-ant-[A-Za-z0-9_-]{20,}$/,
     models: [
-      { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 — aanbevolen (snel en sterk met foto\'s)', efforts: EFFORT_LEVELS, default_effort: 'high' },
-      { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6 — nieuwste Sonnet, zelfde tarief als 5.5', efforts: EFFORT_LEVELS, default_effort: 'medium' },
-      { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 — krachtiger, hogere kosten', efforts: EFFORT_LEVELS, default_effort: 'medium' },
-      { id: 'claude-opus-5-6', label: 'Claude Opus 5.6 — nieuwste Opus, zelfde tarief als 5.5', efforts: EFFORT_LEVELS, default_effort: 'medium' },
+      { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6 — aanbevolen (snel en sterk met foto\'s)', efforts: EFFORT_LEVELS, default_effort: 'medium' },
+      { id: 'claude-opus-5-6', label: 'Claude Opus 5.6 — krachtiger, hogere kosten', efforts: EFFORT_LEVELS, default_effort: 'medium' },
     ],
   },
   openai: {
@@ -77,16 +75,15 @@ export const PROVIDERS = {
 // Anthropic bewaart tekst tot hier vijf minuten; dezelfde tekst opnieuw meesturen kost dan 5% van de gewone invoerprijs.
 const REUSE = { type: 'ephemeral' };
 
-const DEFAULT_MODEL = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-4o-mini' };
+const DEFAULT_MODEL = { anthropic: 'claude-sonnet-5-6', openai: 'gpt-4o-mini' };
+// Vervallen modellen: een eerder opgeslagen keuze gaat vanzelf over naar de opvolger.
+const REPLACED = { 'claude-sonnet-5-5': 'claude-sonnet-5-6', 'claude-opus-5-5': 'claude-opus-5-6' };
+const currentModel = (id) => REPLACED[id] || id;
 const CONFIGURABLE_PROVIDERS = ['anthropic'];
 
 // Alleen de hoofdbeheerder kiest vrij. Alle andere gebruikers, ook in het oorspronkelijke huishouden, werken standaard met
 // Sonnet 5.6 en mogen per actie naar Opus 5.6, met effort tot en met medium.
-const USER_DEFAULT_MODEL = { ...DEFAULT_MODEL, anthropic: 'claude-sonnet-5-6' };
-export const USER_MODELS = [
-  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6 — snel en sterk met foto\'s', efforts: EFFORT_LEVELS, default_effort: 'medium' },
-  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6 — krachtiger, hogere kosten', efforts: ['low', 'medium'], default_effort: 'medium' },
-];
+export const USER_MODELS = PROVIDERS.anthropic.models.map((m) => (m.id === 'claude-opus-5-6' ? { ...m, efforts: ['low', 'medium'] } : m));
 const modelsFor = (provider, limited) => (limited && provider === 'anthropic' ? USER_MODELS : PROVIDERS[provider].models);
 // Automatisch werk (zonder gebruiker) volgt in het oorspronkelijke huishouden de instelling van de hoofdbeheerder.
 const isLimited = (env) => !!householdOf(env) || (!!env.AI_USER_ID && !env.AI_OWNER);
@@ -118,9 +115,9 @@ function anthropicEffortParams(cfg, maxTokens) {
   return { max_tokens: maxTokens + (level ? EFFORT_HEADROOM[level] : 0), ...(effort ? { output_config: { effort } } : {}) };
 }
 
-// Sonnet en Opus 5.5 en 5.6 weigeren een eigen temperature (fout 400).
+// Sonnet en Opus 5.6 weigeren een eigen temperature (fout 400).
 function anthropicSamplingParams(model, temperature) {
-  if (/^claude-(?:sonnet|opus)-5-[56]$/.test(model || '')) return {};
+  if (/^claude-(?:sonnet|opus)-5-6$/.test(model || '')) return {};
   return { temperature };
 }
 
@@ -139,12 +136,12 @@ async function aiConfig(env) {
     if (!Object.hasOwn(PROVIDERS, saved.provider)) throw new HttpError(500, 'Onbekende AI-aanbieder in de instellingen. Sla de AI-instellingen opnieuw op.');
     let apiKey;
     try { apiKey = await decryptSecret(env, saved.key_enc); } catch { throw new HttpError(500, 'De opgeslagen AI-sleutel kan niet worden ontsleuteld. Sla de sleutel opnieuw op in Instellingen.'); }
-    const model = limited ? USER_DEFAULT_MODEL[saved.provider] : saved.model || DEFAULT_MODEL[saved.provider];
+    const model = (!limited && currentModel(saved.model)) || DEFAULT_MODEL[saved.provider];
     return { provider: saved.provider, apiKey, model, limited, models: modelsFor(saved.provider, limited), efforts: limited ? {} : cleanEfforts(saved.provider, saved.efforts), baseUrl: PROVIDERS[saved.provider].baseUrl, source: 'settings' };
   }
   if (env.AI_API_KEY) {
     const provider = env.AI_PROVIDER === 'anthropic' || /^sk-ant-/.test(env.AI_API_KEY) ? 'anthropic' : 'openai';
-    const model = limited ? USER_DEFAULT_MODEL[provider] : (env.AI_MODEL || DEFAULT_MODEL[provider]);
+    const model = (!limited && currentModel(env.AI_MODEL)) || DEFAULT_MODEL[provider];
     return { provider, apiKey: env.AI_API_KEY, model, limited, models: modelsFor(provider, limited), baseUrl: env.AI_BASE_URL || PROVIDERS[provider].baseUrl, source: 'env' };
   }
   throw new HttpError(503, 'AI is nog niet ingesteld. De hoofdbeheerder kan onder Instellingen → AI-sommelier een API-sleutel invoeren.');
@@ -154,7 +151,9 @@ async function aiConfig(env) {
 function cleanEfforts(provider, efforts) {
   const out = {};
   if (!efforts || typeof efforts !== 'object') return out;
-  for (const [model, level] of Object.entries(efforts)) {
+  for (const [saved, level] of Object.entries(efforts)) {
+    const model = currentModel(saved);
+    if (model !== saved && efforts[model]) continue; // een eigen keuze voor de opvolger gaat voor
     if (modelInfo(provider, model)?.efforts?.includes(level)) out[model] = level;
   }
   return out;
@@ -426,6 +425,7 @@ export async function saveAiSettings(req, env, { user }) {
   const provider = oneOf(body.provider, CONFIGURABLE_PROVIDERS, { name: 'Aanbieder', required: true });
   const model = str(body.model, { max: 80, required: true, name: 'Model' });
   if (!/^[A-Za-z0-9._:-]+$/.test(model)) throw new HttpError(400, 'Ongeldige modelnaam.');
+  if (REPLACED[model]) throw new HttpError(400, 'Dit model is vervallen. Kies Sonnet 5.6 of Opus 5.6.');
   const baseUrl = str(body.base_url, { max: 200 });
   if (baseUrl && baseUrl.replace(/\/+$/, '') !== PROVIDERS[provider].baseUrl) {
     throw new HttpError(400, `Een eigen API-adres is niet toegestaan; de sleutel wordt alleen naar ${PROVIDERS[provider].baseUrl} gestuurd.`);

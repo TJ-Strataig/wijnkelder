@@ -57,7 +57,7 @@ async function chatTool(env, token, name, input) {
 test('Sommelier: echte aantallen boven de 40, filters, en dezelfde status als statistieken', async (t) => {
   const env = makeEnv(); const u = await seedUser(env);
   t.after(() => env.DB.raw.close());
-  await call(worker, env, '/api/ai/settings', { method: 'PUT', token: u.token, body: { provider: 'anthropic', model: 'claude-sonnet-5-5', api_key: 'sk-ant-api03-' + 'A'.repeat(40) } });
+  await call(worker, env, '/api/ai/settings', { method: 'PUT', token: u.token, body: { provider: 'anthropic', model: 'claude-sonnet-5-6', api_key: 'sk-ant-api03-' + 'A'.repeat(40) } });
   const y = currentYear();
   const add = async (body) => { const r = await call(worker, env, '/api/wines', { method: 'POST', token: u.token, body: { quantity: 1, ...body } }); assert.ok(r.status < 300, JSON.stringify(r.json)); };
   for (let i = 0; i < 45; i++) await add({ name: `Cuvée ${i}`, producer: `Huis ${i}`, type: 'rood', country: 'Frankrijk', region: 'Rhône', vintage: 2000 + (i % 20), quantity: i === 0 ? 2 : 1, drink_from: y - 2, drink_until: y + 5, peak_from: y, peak_until: y + 2, bottle: { price: 10 + i } });

@@ -16,9 +16,7 @@ const BUDGET = { min: 0.5, max: 100 };
 // Dollar per miljoen tokens (platform.claude.com/docs/en/about-claude/pricing, 23-12-2026).
 // cache_read = hergebruikte tekst; tekst bewaren voor hergebruik (5 minuten) kost 1,25 keer de gewone invoer.
 const PRICES = {
-  'claude-sonnet-5-5': { input: 2, output: 10, cache_read: 0.1 },
   'claude-sonnet-5-6': { input: 2, output: 10, cache_read: 0.1 },
-  'claude-opus-5-5': { input: 4, output: 20, cache_read: 0.2 },
   'claude-opus-5-6': { input: 4, output: 20, cache_read: 0.2 },
 };
 // Een zelf ingevuld model staat niet in de lijst: liever te hoog geschat dan een budget dat niet werkt.
