@@ -10,6 +10,7 @@ import { zoomable } from '../lightbox.js';
 import { shareDialog } from '../share.js';
 import { placePicker } from '../cellarPlace.js';
 import { windowSourceText, windowYears } from '../drinkWindow.js';
+import { sizeSelect } from '../bottleSize.js';
 
 // Proefnotities maak je in Wijnnotities; deze link opent daar de wijn uit de kelder.
 export function wijnnotitiesUrl(wineId) {
@@ -313,7 +314,7 @@ export function bottleForm(defaults = {}) {
   const date = el('input', { type: 'date', value: defaults.purchase_date || new Date().toISOString().slice(0, 10) });
   const place = input({ placeholder: 'Winkel / wijnhandel', value: defaults.purchase_place || '', maxlength: 150 });
   const spot = placePicker(defaults);
-  const size = select([[750, '750 ml (standaard)'], [375, '375 ml (halve fles)'], [500, '500 ml'], [1500, '1,5 l (magnum)'], [3000, '3 l (dubbele magnum)'], [187, '187 ml (piccolo)']], { value: defaults.size_ml ?? 750 });
+  const size = sizeSelect(defaults.size_ml);
   const giftWrap = field('Gekregen van', giftedFrom);
   giftWrap.hidden = !gifted.input.checked;
   const priceField = field(gifted.input.checked ? 'Prijs (optioneel, voor waarde kelder)' : 'Prijs per fles (€)', price);
@@ -323,7 +324,7 @@ export function bottleForm(defaults = {}) {
     el('div', { class: 'field' }, gifted.wrap), giftWrap,
     field('Aankoop-/ontvangstdatum', date), field('Gekocht bij', place), spot.node);
   return {
-    node,
+    node, size,
     values: () => ({
       quantity: Number(qty.value) || 1, size_ml: Number(size.value), price: price.value === '' ? null : Number(price.value), gifted: gifted.input.checked,
       gifted_from: giftedFrom.value.trim() || null, purchase_date: date.value || null, purchase_place: place.value.trim() || null, ...spot.values(),
@@ -333,7 +334,7 @@ export function bottleForm(defaults = {}) {
 
 // near = een fles van deze wijn die al in de kelder ligt; nieuwe flessen komen standaard op dezelfde plek.
 function addBottlesDialog(w, reload, near) {
-  const form = bottleForm({ slot_id: near?.slot_id, location: near?.location, place: near?.place });
+  const form = bottleForm({ size_ml: w.volume_ml, slot_id: near?.slot_id, location: near?.location, place: near?.place });
   const dest = destinationForm({ compact: true });
   modal({
     title: `Flessen toevoegen — ${w.name}`,

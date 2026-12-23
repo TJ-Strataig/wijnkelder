@@ -11,6 +11,7 @@ import { destinationForm, duplicateDialog } from './wine.js';
 import { renderTabs } from '../tabs.js';
 import { zoomable } from '../lightbox.js';
 import { placePicker } from '../cellarPlace.js';
+import { sizeSelect } from '../bottleSize.js';
 import { labelPhotoPicker, recognizeLabel, loadStoredPhoto } from '../photos.js';
 
 const STATUS_LABEL = { wachten: 'In de wachtrij', herkennen: 'Herkennen…', uploaden: 'Opslaan in wachtrij…', snel: 'Herkend', toevoegen: 'Toevoegen…', controleren: 'Controleren', fout: 'Herkenning mislukt', goedgekeurd: 'Toegevoegd', overgeslagen: 'Overgeslagen', opgeslagen: 'In wachtrij voor later' };
@@ -47,7 +48,7 @@ function batchForm() {
 function bottleFields(defaults = {}) {
   const qty = el('input', { type: 'number', min: 1, max: 500, value: defaults.quantity ?? 1, 'aria-label': 'Aantal', style: { width: '5rem' } });
   const price = el('input', { type: 'number', min: 0, step: '0.01', placeholder: 'onbekend', value: defaults.price ?? '', 'aria-label': 'Prijs per fles', style: { width: '7rem' } });
-  const size = select([[750, '750 ml'], [375, '375 ml'], [500, '500 ml'], [1500, 'Magnum 1,5 l'], [3000, '3 l']], { value: defaults.size_ml ?? 750, style: { width: 'auto' } });
+  const size = sizeSelect(defaults.size_ml, { 'aria-label': 'Inhoud', style: { width: 'auto' } });
   const date = el('input', { type: 'date', value: defaults.purchase_date || '' });
   const place = input({ value: defaults.purchase_place || '', placeholder: 'Winkel', maxlength: 150 });
   const spot = placePicker(defaults, { label: 'Locatie' });
