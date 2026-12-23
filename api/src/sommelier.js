@@ -177,7 +177,7 @@ async function sendPush(env, sub, payload) {
   return res.status;
 }
 
-async function broadcast(env, payload, { kind, onlyUsersWith } = {}) {
+export async function broadcast(env, payload, { kind, onlyUsersWith } = {}) {
   await addNotification(env, kind, payload.title, payload.body, payload.link);
   if (!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY)) return { sent: 0 };
   let subs = (await gdb(env).prepare('SELECT s.* FROM push_subscriptions s JOIN users u ON u.id = s.user_id WHERE u.disabled = 0 AND s.failures < 5 AND u.household_id IS ?').bind(householdOf(env)).all()).results;
