@@ -18,11 +18,11 @@ const costs = async (env, u) => (await call(worker, env, '/api/ai/costs', { toke
 const enrich = (env, u) => call(worker, env, '/api/ai/enrich', { method: 'POST', token: u.token, body: { name: 'Barolo' } });
 
 test('kosten: invoer, uitvoer, hergebruik en webzoekopdrachten tegen het tarief van het model', () => {
-  assert.equal(costOf('claude-sonnet-5-5', { input_tokens: 1e6, output_tokens: 1e6 }), 12e6);
+  assert.equal(costOf('claude-sonnet-5-6', { input_tokens: 1e6, output_tokens: 1e6 }), 12e6);
   assert.equal(costOf('claude-opus-5-6', { input_tokens: 1000, cache_creation_input_tokens: 1000, cache_read_input_tokens: 1000, output_tokens: 100 }), 4000 + 5000 + 200 + 2000);
   assert.equal(costOf('claude-sonnet-5-6', { server_tool_use: { web_search_requests: 3 } }), 30_000);
   assert.ok(costOf('onbekend-model', { input_tokens: 1000 }) > costOf('claude-opus-5-6', { input_tokens: 1000 }), 'onbekend model telt niet als gratis');
-  assert.equal(costOf('claude-sonnet-5-5', undefined), 0);
+  assert.equal(costOf('claude-sonnet-5-6', undefined), 0);
 });
 
 test('elke AI-actie telt mee; een herhaalpoging kost wel geld maar is geen extra keer', async (t) => {
@@ -30,14 +30,14 @@ test('elke AI-actie telt mee; een herhaalpoging kost wel geld maar is geen extra
   mock(text('onzin', { input_tokens: 1000, output_tokens: 100 }), text('{"name":"Barolo"}', { input_tokens: 1000, output_tokens: 100 }));
   assert.equal((await enrich(env, owner)).status, 200);
   const c = await costs(env, owner);
-  assert.deepEqual(c.own.items, [{ action: 'aanvullen', model: 'claude-sonnet-5-5', usd: 0.006, times: 1 }]);
+  assert.deepEqual(c.own.items, [{ action: 'aanvullen', model: 'claude-sonnet-5-6', usd: 0.006, times: 1 }]);
   assert.equal(c.own.today, 0.006); assert.equal(c.all.budget, DEFAULT_BUDGET);
 });
 
 test('dagbudget op: geen nieuwe AI-actie, tot de hoofdbeheerder het verhoogt; gisteren telt niet mee', async (t) => {
   const { env, owner } = await setup(t);
   const sent = mock(text('{"name":"Barolo"}', { input_tokens: 10, output_tokens: 10 }));
-  await recordCost(env, { action: 'check', model: 'claude-opus-5-5', usage: { output_tokens: 150_000 } }); // $ 3
+  await recordCost(env, { action: 'check', model: 'claude-opus-5-6', usage: { output_tokens: 150_000 } }); // $ 3
   const r = await enrich(env, owner);
   assert.equal(r.status, 429); assert.match(r.json.error, /AI-budget van vandaag is op/);
   assert.equal(sent.length, 0, 'er gaat niets naar Anthropic');
@@ -57,7 +57,7 @@ test('ieder ziet alleen de eigen kosten; de hoofdbeheerder ziet alle gebruikers,
   env.DB.raw.prepare('UPDATE users SET household_id = ? WHERE id = ?').run(hid, guest.id);
   mock(text('{"name":"Barolo"}', { input_tokens: 1000 }));
   for (const u of [angela, angela, guest]) assert.equal((await enrich(env, u)).status, 200);
-  await recordCost(env, { action: 'vanavond', model: 'claude-sonnet-5-5', usage: { input_tokens: 500 } }); // cron: geen gebruiker
+  await recordCost(env, { action: 'vanavond', model: 'claude-sonnet-5-6', usage: { input_tokens: 500 } }); // cron: geen gebruiker
 
   for (const [u, total] of [[angela, 0.004], [guest, 0.002]]) {
     const c = await costs(env, u);
@@ -73,7 +73,7 @@ test('ieder ziet alleen de eigen kosten; de hoofdbeheerder ziet alle gebruikers,
 
 test('de cron bewaart kosten van de laatste weken en ruimt oude op', async (t) => {
   const { env } = await setup(t);
-  await recordCost(env, { action: 'chat', model: 'claude-sonnet-5-5', usage: { output_tokens: 10 } });
+  await recordCost(env, { action: 'chat', model: 'claude-sonnet-5-6', usage: { output_tokens: 10 } });
   const count = () => env.DB.raw.prepare("SELECT COUNT(*) AS n FROM rate_limits WHERE key LIKE 'k:%'").get().n;
   const age = (days) => env.DB.raw.prepare("UPDATE rate_limits SET window_start = ? WHERE key LIKE 'k:%'").run(Math.floor(Date.now() / 1000) - days * 86400);
   globalThis.fetch = async () => new Response('', { status: 503 });

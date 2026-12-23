@@ -40,7 +40,7 @@ test('alleen wijnen van een echt geopende productpagina; onbevestigde gegevens b
 async function setup(t) {
   const env = makeEnv(); const u = await seedUser(env);
   t.after(() => env.DB.raw.close());
-  await call(worker, env, '/api/ai/settings', { method: 'PUT', token: u.token, body: { provider: 'anthropic', model: 'claude-sonnet-5-5', api_key: 'sk-ant-api03-' + 'A'.repeat(40) } });
+  await call(worker, env, '/api/ai/settings', { method: 'PUT', token: u.token, body: { provider: 'anthropic', model: 'claude-sonnet-5-6', api_key: 'sk-ant-api03-' + 'A'.repeat(40) } });
   return { env, u };
 }
 // Eerst vraagt de Sommelier om zoek_te_koop, dan volgen de webrondes, dan zijn antwoord.

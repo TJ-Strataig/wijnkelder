@@ -1,6 +1,6 @@
 // AI-testset: stelt vaste vragen over een testkelder aan de echte AI, via dezelfde code als de app, en vergelijkt de
 // antwoorden met vooraf bepaalde goede antwoorden. Kost AI-tegoed en draait daarom niet mee met `npm test`.
-//   AI_API_KEY=… [AI_MODEL=claude-sonnet-5-5] node --no-warnings evals/run.mjs [vraag-id …]
+//   AI_API_KEY=… [AI_MODEL=claude-sonnet-5-6] node --no-warnings evals/run.mjs [vraag-id …]
 // Raakt de echte kelder niet: elke vraag krijgt een eigen database in het geheugen, met verzonnen wijnhuizen.
 import { appendFileSync } from 'node:fs';
 import worker from '../src/index.js';

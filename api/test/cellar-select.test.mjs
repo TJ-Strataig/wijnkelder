@@ -28,9 +28,9 @@ await mock.module('../../web/js/api.js', { namedExports: {
   api: {
     get: async (path) => {
       calls.push({ method: 'GET', path });
-      if (path === '/api/ai/settings') return { active: { provider: 'anthropic', model: 'claude-sonnet-5-5', efforts: {} }, models: [
-        { id: 'claude-sonnet-5-5', label: 'Sonnet', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], default_effort: 'high' },
-        { id: 'claude-opus-5-5', label: 'Opus', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], default_effort: 'medium' }] };
+      if (path === '/api/ai/settings') return { active: { provider: 'anthropic', model: 'claude-sonnet-5-6', efforts: {} }, models: [
+        { id: 'claude-sonnet-5-6', label: 'Sonnet', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], default_effort: 'high' },
+        { id: 'claude-opus-5-6', label: 'Opus', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], default_effort: 'medium' }] };
       const id = path.split('/').pop();
       return { wine: { ...db.get(id) } };
     },
@@ -76,11 +76,11 @@ test('kelder: selecteren, AI-check met gekozen model en effort, voorstel opslaan
   assert.equal(cardOf(main, 'a').attrs['aria-checked'], 'true');
 
   const [modelSel, effortSel] = bar.querySelectorAll('select');
-  modelSel.value = 'claude-opus-5-5'; await modelSel.fire('change');
+  modelSel.value = 'claude-opus-5-6'; await modelSel.fire('change');
   effortSel.value = 'low';
   await button(main, 'AI-check').click(); await flush();
   const reviews = calls.filter((c) => c.path === '/api/ai/review').map((c) => [c.body.wine_id, c.body.model, c.body.effort]).sort();
-  assert.deepEqual(reviews, [['a', 'claude-opus-5-5', 'low'], ['c', 'claude-opus-5-5', 'low']]);
+  assert.deepEqual(reviews, [['a', 'claude-opus-5-6', 'low'], ['c', 'claude-opus-5-6', 'low']]);
   const results = main.querySelector('.overview-results');
   assert.match(results.textContent, /Alle 2 voorstellen opslaan/);
   await button(results, 'Alle 2 voorstellen opslaan').click(); await flush();

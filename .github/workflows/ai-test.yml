@@ -8,8 +8,8 @@ on:
       model:
         description: Model
         type: choice
-        default: claude-sonnet-5-5
-        options: [claude-sonnet-5-5, claude-sonnet-5-6, claude-opus-5-5, claude-opus-5-6]
+        default: claude-sonnet-5-6
+        options: [claude-sonnet-5-6, claude-opus-5-6]
   pull_request:
     types: [labeled]
 
@@ -41,4 +41,4 @@ jobs:
       - run: node --no-warnings evals/run.mjs
         env:
           AI_API_KEY: ${{ secrets.AI_TEST_KEY }}
-          AI_MODEL: ${{ inputs.model || 'claude-sonnet-5-5' }}
+          AI_MODEL: ${{ inputs.model || 'claude-sonnet-5-6' }}

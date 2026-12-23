@@ -178,7 +178,7 @@ async function personalView(main, { navigate }) {
       const model = pv?.models.find((m) => m.id === data.active.model);
       ai.append(el('p', {}, el('span', { class: 'badge ok', text: 'Actief' }), ` ${pv?.label || data.active.provider} · `, el('code', { text: data.active.model }), data.active.effort ? ` · effort ${effortName(data.active.effort)}` : '', model ? el('span', { class: 'muted small', text: ` — ${model.label.split(' — ')[1] || ''}` }) : null));
       if (data.quota) {
-        ai.append(el('p', { class: 'small muted', text: 'De AI wordt voor je verzorgd door de beheerder. Standaard gebruikt de app Sonnet 5.5; bij sommige acties kun je Sonnet 5.6, Opus 5.5 of Opus 5.6 kiezen.' }));
+        ai.append(el('p', { class: 'small muted', text: 'De AI wordt voor je verzorgd door de beheerder.' }));
         const row = (q, label) => `${label}: vandaag ${q.day} van ${q.day_limit}, deze week ${q.week} van ${q.week_limit}`;
         ai.append(el('p', { class: 'small', text: row(data.quota.ai, 'AI-acties') }), el('p', { class: 'small', text: row(data.quota.chat, 'Chatberichten met de Sommelier') }));
       } else {
@@ -186,7 +186,10 @@ async function personalView(main, { navigate }) {
           ? `Sleutel ${data.active.key_hint || ''} · ingesteld door ${data.active.updated_by || 'beheerder'} op ${fmtDateTime(data.active.updated_at)}`
           : 'Gebruikt de sleutel die op de server is geconfigureerd. De hoofdbeheerder kan hieronder een eigen sleutel instellen; die krijgt voorrang.' }));
       }
-      if (canEdit) ai.append(el('p', { class: 'small muted', text: 'Deze sleutel geldt ook voor de eigen wijnkelders van genodigden (zij zien hem nooit), met Sonnet 5.5 als standaard en een limiet van 60 AI-acties en 120 chatberichten per dag, 180 en 300 per week.' }));
+      ai.append(el('p', { class: 'small muted', text: canEdit
+        ? 'Het model en de effort hieronder gelden alleen voor jou als hoofdbeheerder. Alle andere gebruikers werken met Sonnet 5.6 en kunnen bij de AI-check ook Opus 5.6 kiezen, met effort laag of gemiddeld.'
+        : 'De app gebruikt voor jou Sonnet 5.6. Bij de AI-check kun je ook Opus 5.6 kiezen, met effort laag of gemiddeld.' }));
+      if (canEdit) ai.append(el('p', { class: 'small muted', text: 'Deze sleutel geldt ook voor de eigen wijnkelders van genodigden (zij zien hem nooit), met een limiet van 60 AI-acties en 120 chatberichten per dag, 180 en 300 per week.' }));
     } else {
       ai.append(el('p', {}, el('span', { class: 'badge warn', text: 'Niet ingesteld' }), ' Zonder AI-sleutel werken etiketherkenning, prijsindicaties en de AI-sommelier niet.'));
     }
@@ -205,7 +208,7 @@ async function personalView(main, { navigate }) {
       const own = m?.default_effort && [...effortSel.options].find((o) => o.value === m.default_effort);
       if (own) own.textContent += ' · standaard van het model';
     }
-    const customModel = input({ placeholder: 'Of typ een modelnaam, bijv. claude-sonnet-5-5', maxlength: 80 });
+    const customModel = input({ placeholder: 'Of typ een modelnaam, bijv. claude-sonnet-5-6', maxlength: 80 });
     const keyInput = el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: data.active?.source === 'settings' && data.active.provider === providerSel.value ? 'Leeg laten = huidige sleutel behouden' : 'sk-ant-… of sk-…', maxlength: 300 });
     const showKey = el('button', { class: 'btn ghost sm', type: 'button', text: '👁', title: 'Sleutel tonen/verbergen', onClick: () => { keyInput.type = keyInput.type === 'password' ? 'text' : 'password'; } });
     const keyHelp = el('small', { class: 'muted' });
@@ -265,12 +268,12 @@ async function personalView(main, { navigate }) {
       el('div', { class: 'form-grid', style: { marginTop: '0.8rem' } },
         field('Aanbieder', providerSel),
         field('Model', modelSel, { hint: 'Vision (foto-herkenning) vereist een model dat afbeeldingen begrijpt; alle bovenstaande modellen kunnen dat.' }),
-        field('Effort', effortSel, { hint: `${EFFORT_HINT} Wordt per model bewaard en geldt voor alle AI-functies; bij de AI-check kies je hem per keer.` }),
+        field('Effort', effortSel, { hint: `${EFFORT_HINT} Wordt per model bewaard en geldt voor al jouw AI-functies; bij de AI-check kies je hem per keer.` }),
         el('div', { class: 'full' }, customModel),
         el('div', { class: 'full' }, el('label', { class: 'field' }, el('span', { text: 'API-sleutel' }), el('div', { class: 'row' }, el('div', { class: 'grow' }, keyInput), showKey), keyHelp))),
       el('div', { class: 'row' }, saveBtn, testBtn, removeBtn),
       status,
-      el('p', { class: 'small muted', style: { marginTop: '0.8rem' }, text: 'Tip: Claude Sonnet 5.5 is een goede balans tussen kwaliteit en kosten. Opus is krachtiger en duurder. De 5.6-modellen kosten per token evenveel als 5.5. Alle leden gebruiken dezelfde sleutel; AI-gebruik is begrensd op 60 verzoeken per uur per persoon.' }));
+      el('p', { class: 'small muted', style: { marginTop: '0.8rem' }, text: 'Tip: Claude Sonnet 5.6 is een goede balans tussen kwaliteit en kosten. Opus is krachtiger en duurder. Alle gebruikers gebruiken dezelfde sleutel; AI-gebruik is begrensd op 60 verzoeken per uur per persoon.' }));
   }
 
   // AI-kosten: ieder ziet de eigen kosten; de hoofdbeheerder ziet alle gebruikers en stelt het dagbudget in.

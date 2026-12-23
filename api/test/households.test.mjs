@@ -250,10 +250,10 @@ test('AI: één sleutel van de hoofdbeheerder voor iedereen, onzichtbaar voor an
   const marieke = await ownCellarUser(env, tije);
   const key = `sk-ant-api03-${'K'.repeat(40)}`;
   // Alleen de hoofdbeheerder beheert de sleutel.
-  assert.equal((await call(worker, env, '/api/ai/settings', { method: 'PUT', token: marieke.token, body: { provider: 'anthropic', model: 'claude-opus-5-5', api_key: key } })).status, 403);
+  assert.equal((await call(worker, env, '/api/ai/settings', { method: 'PUT', token: marieke.token, body: { provider: 'anthropic', model: 'claude-opus-5-6', api_key: key } })).status, 403);
   assert.equal((await call(worker, env, '/api/ai/settings', { method: 'DELETE', token: marieke.token })).status, 403);
   assert.equal((await call(worker, env, '/api/ai/test', { method: 'POST', token: marieke.token })).status, 403);
-  const put = await call(worker, env, '/api/ai/settings', { method: 'PUT', token: tije.token, body: { provider: 'anthropic', model: 'claude-opus-5-5', api_key: key } });
+  const put = await call(worker, env, '/api/ai/settings', { method: 'PUT', token: tije.token, body: { provider: 'anthropic', model: 'claude-opus-5-6', api_key: key } });
   assert.equal(put.status, 200, put.text);
   assert.equal(put.json.can_edit, true);
   assert.ok(put.json.active.key_hint);
@@ -261,10 +261,10 @@ test('AI: één sleutel van de hoofdbeheerder voor iedereen, onzichtbaar voor an
   const s = await call(worker, env, '/api/ai/settings', { token: marieke.token });
   assert.equal(s.status, 200);
   assert.equal(s.json.can_edit, false);
-  assert.equal(s.json.active.model, 'claude-sonnet-5-5', 'genodigden standaard op Sonnet, ook als de hoofdbeheerder Opus koos');
+  assert.equal(s.json.active.model, 'claude-sonnet-5-6', 'genodigden standaard op Sonnet, ook als de hoofdbeheerder Opus koos');
   assert.equal(s.json.active.key_hint, null);
   assert.doesNotMatch(s.text, /sk-ant|KKKK/);
-  assert.deepEqual(s.json.models.map((m) => m.id), ['claude-sonnet-5-5', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-opus-5-6']);
+  assert.deepEqual(s.json.models.map((m) => m.id), ['claude-sonnet-5-6', 'claude-opus-5-6']);
   assert.deepEqual(s.json.quota.ai, { day: 0, day_limit: 60, week: 0, week_limit: 180 });
   assert.deepEqual(s.json.quota.chat, { day: 0, day_limit: 120, week: 0, week_limit: 300 });
 
@@ -281,10 +281,10 @@ test('AI: één sleutel van de hoofdbeheerder voor iedereen, onzichtbaar voor an
     let r = await review(marieke.token, w.id);
     assert.equal(r.status, 200, r.text);
     assert.equal(seen[0].key, key, 'de sleutel van de hoofdbeheerder');
-    assert.equal(seen[0].body.model, 'claude-sonnet-5-5');
-    r = await review(marieke.token, w.id, { model: 'claude-opus-5-5' });
+    assert.equal(seen[0].body.model, 'claude-sonnet-5-6');
+    r = await review(marieke.token, w.id, { model: 'claude-opus-5-6' });
     assert.equal(r.status, 200, r.text);
-    assert.equal(seen[1].body.model, 'claude-opus-5-5');
+    assert.equal(seen[1].body.model, 'claude-opus-5-6');
     assert.equal((await review(marieke.token, w.id, { model: 'claude-haiku-4-5' })).status, 400);
 
     // Daglimiet: na 60 AI-acties vandaag niet meer (de geweigerde telt niet mee).
@@ -309,7 +309,7 @@ test('AI: één sleutel van de hoofdbeheerder voor iedereen, onzichtbaar voor an
     const tw = await addWine(env, tije, { name: 'Barolo van Tije' });
     r = await review(tije.token, tw.id);
     assert.equal(r.status, 200, r.text);
-    assert.equal(seen[2].body.model, 'claude-opus-5-5');
+    assert.equal(seen[2].body.model, 'claude-opus-5-6');
     assert.equal((await env.DB.prepare(`SELECT COUNT(*) AS n FROM rate_limits WHERE key LIKE ?`).bind(`q:%:${tije.id}:%`).first()).n, 0);
 
     // De dagelijkse opschoning laat lopende weektellers staan.
@@ -359,7 +359,7 @@ test('Excel-import en foto koppelen in een eigen wijnkelder: eigen kandidaten, t
   const { env, tije } = await setup();
   const marieke = await ownCellarUser(env, tije);
   const key = `sk-ant-api03-${'K'.repeat(40)}`;
-  assert.equal((await call(worker, env, '/api/ai/settings', { method: 'PUT', token: tije.token, body: { provider: 'anthropic', model: 'claude-opus-5-5', api_key: key } })).status, 200);
+  assert.equal((await call(worker, env, '/api/ai/settings', { method: 'PUT', token: tije.token, body: { provider: 'anthropic', model: 'claude-opus-5-6', api_key: key } })).status, 200);
   await addWine(env, tije, { name: 'Wijn van Tije' });
   const own = await addWine(env, marieke, { name: 'Rioja van Marieke' });
   const seen = [];
@@ -374,7 +374,7 @@ test('Excel-import en foto koppelen in een eigen wijnkelder: eigen kandidaten, t
     const r = await call(worker, env, '/api/import/recognize', { method: 'POST', token: marieke.token, body: { columns: ['Wijn', 'Aantal'], rows: [{ row: 2, cells: ['Muga Reserva', '3'] }] } });
     assert.equal(r.status, 200, r.text);
     assert.equal(r.json.rows[0].quantity, 3);
-    assert.equal(seen[0].model, 'claude-sonnet-5-5');
+    assert.equal(seen[0].model, 'claude-sonnet-5-6');
     const c = await call(worker, env, '/api/import/photo-candidates', { token: marieke.token });
     assert.deepEqual(c.json.wines.map((w) => w.name), ['Rioja van Marieke'], 'alleen de eigen kelder');
     const m = await call(worker, env, '/api/import/match-photo', { method: 'POST', token: marieke.token, body: { image: 'data:image/jpeg;base64,AAAA' } });

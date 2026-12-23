@@ -1,6 +1,6 @@
 // Voorbeeldantwoorden voor de AI-functies in de demo. Er gaat niets naar een AI en foto's van bezoekers worden niet gelezen.
 import { HttpError, json, readJson, str, num } from './util.js';
-import { PROVIDERS, sanitizeRecognition } from './ai.js';
+import { PROVIDERS, USER_MODELS, sanitizeRecognition } from './ai.js';
 import { cellarContext, GLASSES_PER_BOTTLE } from './sommelier.js';
 import { cellarContext as scanContext } from './scan.js';
 import { drinkStatus, currentYear } from './drinkStatus.js';
@@ -147,7 +147,7 @@ export async function review(req, env) {
   if (!w) throw new HttpError(404, 'Wijn niet gevonden.');
   const food = list(w.food_pairings);
   return json({
-    wine_id: w.id, model: 'claude-sonnet-5-5', effort: 'high', photos: 1, confidence: 0.95,
+    wine_id: w.id, model: 'claude-sonnet-5-6', effort: 'medium', photos: 1, confidence: 0.95,
     note: 'Voorbeeld van een AI-check in de demo: de gegevens kloppen, met twee kleine aanvullingen.',
     changes: [
       { field: 'food_pairings', from: food, to: [...food, 'Kaasplank'] },
@@ -158,7 +158,7 @@ export async function review(req, env) {
 }
 
 export function aiSettings() {
-  const { label, models } = PROVIDERS.anthropic;
+  const { label } = PROVIDERS.anthropic, models = USER_MODELS;
   return json({
     providers: { anthropic: { label, models } }, models, env_fallback: false, can_edit: false,
     active: { provider: 'anthropic', model: models[0].id, effort: models[0].default_effort, efforts: {}, source: 'server', key_hint: null, updated_at: null, updated_by: null },
