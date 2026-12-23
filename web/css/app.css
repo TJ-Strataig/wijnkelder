@@ -1006,6 +1006,17 @@ body.design-gallery .g-note + .g-note { padding-top: 0.9rem; border-top: 1px sol
 body.design-gallery .suggestion { grid-template-columns: 84px minmax(0, 1fr); gap: 1rem; }
 .suggestion-score { float: right; margin-left: 0.8rem; }
 
+/* Kurkjes: één per afgeboekte fles (web/js/corks.js) */
+.corks { margin: 0.8rem 0 0.4rem; }
+.cork-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.35rem; margin-bottom: 0.35rem; }
+.cork { width: 13px; height: 27px; border-radius: 3px; border: 1px solid #a77b49;
+  background:
+    radial-gradient(circle at 30% 22%, #9c6f3f 0 1px, transparent 1.5px), radial-gradient(circle at 70% 38%, #9c6f3f 0 1px, transparent 1.5px),
+    radial-gradient(circle at 38% 58%, #9c6f3f 0 1px, transparent 1.5px),
+    linear-gradient(to top, var(--tint) 0 24%, transparent 24%), linear-gradient(to right, #c99d68, #e3c092 45%, #c4965f); }
+.cork-other { background: none; border: 1.5px dashed var(--muted); }
+.cork-rest { font-weight: 600; margin-left: 0.2rem; }
+
 /* Meer en nieuws */
 body.design-gallery .more-ico { flex: none; width: 26px; height: 26px; font-size: 0 !important; background: var(--bordeaux-light); -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
 body.design-gallery .stack > a.card.row { gap: 1.1rem; }
