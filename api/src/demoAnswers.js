@@ -95,6 +95,7 @@ export async function chat(req, env) {
   if (!body || body.image) return answer('In de echte app lees ik je foto: een etiket herken ik en zet ik klaar voor de kelder, en van een wijnkaart kies ik wat bij je past. Je foto is nu niet bewaard.');
   if (/snel|opdrinken|over.*hoogtepunt|drinkvenster/i.test(text)) return answer(`Deze flessen gaan voor:\n${ranked(wines).filter((w) => ['snel_drinken', 'over_hoogtepunt'].includes(drinkStatus(w))).slice(0, 5).map(line).join('\n')}`, 'drinkvensters');
   if (/wachtrij/i.test(text)) return answer('Er staat één wijn klaar om te beoordelen: **Vin de Démonstration**. Je vindt hem onder Toevoegen → Bulk → Beoordelen.', 'wachtrij_status');
+  if (/\b(kopen|te koop|koop)\b/i.test(text)) return answer('In de echte app zoek ik dan een passende wijn bij wijnwinkels, met de prijs en een link naar de winkel. In de demo zoek ik niet op internet.');
   const found = wines.filter((w) => [w.name, w.producer, w.region, w.type, ...list(w.grapes)].some((v) => v && v.length > 3 && text.toLowerCase().includes(v.toLowerCase())));
   if (found.length) return answer(`Ja, die ligt er. Dit vond ik in de kelder:\n${found.slice(0, 5).map(line).join('\n')}`, 'zoek_kelder');
   return answer(`Voor vanavond zou ik hieruit kiezen:\n${ranked(wines, stylesFor(text)).filter((w) => drinkStatus(w) === 'op_zijn_best').slice(0, 3).map(line).join('\n')}`, 'kies_vanavond');

@@ -59,6 +59,7 @@ async function request(method, path, body, { raw = false, contentType } = {}) {
   }
   const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
   if (data.demo && !res.ok) window.dispatchEvent(new CustomEvent('wk:readonly', { detail: data.error }));
+  if (data.late_status) throw new ApiError(data.late_status, data.error, data); // fout in een antwoord dat al begonnen was (keepAlive op de server)
   if (!res.ok) throw new ApiError(res.status, data.error || `Fout ${res.status}`, data);
   return data;
 }

@@ -9,15 +9,29 @@ const QUICK = [
   ['🍷 Wat drinken we vanavond?', 'Wat drinken we vanavond?'],
   ['⏳ Wat moet er snel op?', 'Welke wijnen moeten snel gedronken worden?'],
   ['📸 In de winkel', 'goto:/winkel'],
+  ['🛒 Wijn kopen', 'Zoek een wijn om te kopen: '],
   ['📷 Etiket', null],
   ['➕ Wijn toevoegen via foto', 'stage_photo'],
   ['🔎 Hebben we nog…', 'Hebben we nog '],
   ['🗂️ Wachtrij', 'Wat staat er in de beoordelingswachtrij?'],
 ];
 
-const TOOL_LABEL = { zoek_kelder: 'kelder doorzocht', wijn_details: 'wijn bekeken', herken_etiket: 'etiket herkend', lees_wijnkaart: 'wijnkaart gelezen', zet_in_wachtrij: 'in wachtrij gezet', voeg_toe_aan_kelder: 'toegevoegd', fles_afboeken: 'fles afgeboekt', kies_vanavond: 'suggesties gekozen', verlanglijst: 'verlanglijst', drinkvensters: 'drinkvensters bekeken', wachtrij_status: 'wachtrij bekeken', onderwerpbewaking: 'onderwerp geweigerd', voorstel: 'voorstel gemaakt' };
+const TOOL_LABEL = { zoek_kelder: 'kelder doorzocht', wijn_details: 'wijn bekeken', herken_etiket: 'etiket herkend', lees_wijnkaart: 'wijnkaart gelezen', zet_in_wachtrij: 'in wachtrij gezet', voeg_toe_aan_kelder: 'toegevoegd', fles_afboeken: 'fles afgeboekt', kies_vanavond: 'suggesties gekozen', verlanglijst: 'verlanglijst', zoek_te_koop: 'bij wijnwinkels gezocht', drinkvensters: 'drinkvensters bekeken', wachtrij_status: 'wachtrij bekeken', onderwerpbewaking: 'onderwerp geweigerd', voorstel: 'voorstel gemaakt' };
 
 const PROPOSAL_STATE = { bezig: 'Wordt uitgevoerd. Ververs de pagina voor de uitkomst.', geannuleerd: 'Geannuleerd, er is niets gewijzigd', vervangen: 'Vervangen door een nieuwer voorstel', verlopen: 'Verlopen. Vraag het opnieuw als je dit nog wilt.' };
+
+const STOCK_LABEL = { op_voorraad: 'op voorraad volgens de winkel', onbekend: 'voorraad niet vermeld' };
+
+// Een wijn die te koop is. De server heeft gecontroleerd dat de pagina bestaat en dat prijs en voorraad daar staan.
+function shopCard(w) {
+  const price = w.price === null ? 'prijs niet gevonden' : `€ ${w.price.toFixed(2).replace('.', ',')}`;
+  const name = [w.producer && !w.name.toLowerCase().includes(w.producer.toLowerCase()) && w.producer, w.name, w.vintage && !w.name.includes(w.vintage) && w.vintage].filter(Boolean).join(' ');
+  return el('div', { class: 'chat-shop' },
+    el('strong', { text: name }),
+    el('div', { class: 'small', text: [price, w.region, STOCK_LABEL[w.stock]].filter(Boolean).join(' · ') }),
+    w.why && el('div', { class: 'small muted', text: w.why }),
+    /^https:\/\//.test(w.url) && el('a', { class: 'btn ghost sm', href: w.url, target: '_blank', rel: 'noopener noreferrer', text: `Bekijk bij ${w.shop} ↗` }));
+}
 
 export async function render(main) {
   main.classList.add('chat-main');
@@ -64,6 +78,7 @@ export async function render(main) {
     if (m.content && !['📷 (foto)', '📷 (voor- en achterkant)'].includes(m.content)) b.append(...renderText(m.content));
     if (m.actions?.length) b.append(el('div', { class: 'chat-actions', text: m.actions.map((a) => a.staged_intake_id ? 'etiket herkend · klaar om toe te voegen' : TOOL_LABEL[a.tool] || a.tool).filter((v, i, a) => a.indexOf(v) === i).join(' · ') }));
     if (m.actions?.some((a) => a.staged_intake_id)) b.append(el('a', { class: 'btn ghost sm', href: '#/toevoegen?tab=bulk&bulkTab=queue', text: 'Controleer en voeg toe →' }));
+    for (const a of m.actions || []) if (a.shop_wines) b.append(...a.shop_wines.map(shopCard));
     for (const a of m.actions || []) if (a.proposal) b.append(proposalCard(a.proposal));
     if (m.created_at) b.append(el('div', { class: 'chat-time', text: fmtDateTime(m.created_at) }));
     return b;
@@ -122,7 +137,7 @@ export async function render(main) {
     clear(log);
     try {
       const { messages } = await api.get('/api/sommelier/chat');
-      if (!messages.length) log.append(el('div', { class: 'chat-msg som' }, ...renderText(`Goedendag ${session.user?.name || ''}! Ik ben jullie huissommelier. Ik ken de kelder en help met:\n- **wat je vanavond opent** (evt. bij een gerecht)\n- **etiketten toevoegen**: kies "Wijn toevoegen via foto" om een wijn te herkennen en als concept klaar te zetten\n- **wijnkaarten** in een restaurant: foto + wat je eet\n- **voorraad, drinkvensters, verlanglijst** en het toevoegen of afboeken van flessen: ik doe een voorstel, jij bevestigt met een knop\n\nIk praat alleen over wijn. Waarmee kan ik helpen? 🍷`)));
+      if (!messages.length) log.append(el('div', { class: 'chat-msg som' }, ...renderText(`Goedendag ${session.user?.name || ''}! Ik ben jullie huissommelier. Ik ken de kelder en help met:\n- **wat je vanavond opent** (evt. bij een gerecht)\n- **etiketten toevoegen**: kies "Wijn toevoegen via foto" om een wijn te herkennen en als concept klaar te zetten\n- **wijnkaarten** in een restaurant: foto + wat je eet\n- **een wijn om te kopen** als de kelder niets passends heeft: eerst bij Hein Post, Barrel en Henri Bloem, anders verder. Dat kan een paar minuten duren\n- **voorraad, drinkvensters, verlanglijst** en het toevoegen of afboeken van flessen: ik doe een voorstel, jij bevestigt met een knop\n\nIk praat alleen over wijn. Waarmee kan ik helpen? 🍷`)));
       for (const m of messages) log.append(bubble(m));
     } catch (e) { log.append(el('p', { class: 'badge bad', text: e.message })); }
     scroll();

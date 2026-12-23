@@ -56,3 +56,13 @@ test('spraak komt in het invoerveld, zonder dubbele tekst en zonder te versturen
   assert.equal(area().value, 'Vraag: boek een fles muga af');
   assert.equal(posts.length, 0);
 });
+
+test('wijn die te koop is: kaart met prijs, voorraad en veilige link naar de winkel', async () => {
+  const wine = { name: 'Langhe Nebbiolo 2023', producer: 'Alberto Voerzio', vintage: 2023, region: 'Piemonte', price: 27.95, stock: 'op_voorraad', shop: 'Henri Bloem', url: 'https://henribloem.nl/product/x/', why: 'Past bij wild.' };
+  messages = [{ role: 'assistant', content: 'Gevonden.', actions: [{ tool: 'zoek_te_koop', shop_wines: [wine, { ...wine, price: null, stock: 'onbekend', url: 'javascript:alert(1)' }] }] }];
+  const { main } = await open();
+  assert.match(main.textContent, /Alberto Voerzio Langhe Nebbiolo 2023 € 27,95 · Piemonte · op voorraad volgens de winkel/);
+  assert.match(main.textContent, /prijs niet gevonden · Piemonte · voorraad niet vermeld/);
+  const links = main.querySelectorAll('a').filter((a) => /Bekijk bij/.test(a.textContent));
+  assert.equal(links.length, 1); assert.equal(links[0].attrs.href, wine.url); assert.equal(links[0].attrs.rel, 'noopener noreferrer');
+});
