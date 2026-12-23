@@ -33,6 +33,8 @@ test('Gedronken: elk gegeven staat bij de fles', async () => {
   assert.equal(main.querySelectorAll('.g-item').length, 3);
   assert.equal(main.querySelectorAll('img').length, 1);
   assert.equal(main.querySelectorAll('.no-photo').length, 2);
+  assert.equal(main.querySelector('.cork-number').textContent, '2');
+  assert.ok(main.textContent.includes('en 1 weggegeven'));
   const toggle = main.querySelector('.bottle-note');
   await toggle.click();
   assert.equal(toggle.attrs['aria-expanded'], 'true');

@@ -7,6 +7,7 @@ import { tastingNote, wijnnotitiesLink } from './wine.js';
 import { WIJNNOTITIES_URL } from '../../config.js';
 import { loadWines } from '../data.js';
 import { bottleThumb } from '../thumb.js';
+import { corkCount } from '../corks.js';
 
 const ACTION_LABELS = {
   'wine.created': 'voegde een wijn toe', 'wine.updated': 'bewerkte een wijn', 'wine.checked': 'controleerde een wijn', 'wine.window_confirmed': 'bevestigde een drinkvenster', 'wine.window_unconfirmed': 'trok de bevestiging van een drinkvenster in', 'wine.needs_check': 'markeerde een wijn als te controleren', 'wine.deleted': 'verwijderde een wijn', 'wine.shared': 'zette een deellink aan', 'wine.unshared': 'zette een deellink uit', 'bottles.added': 'voegde flessen toe',
@@ -47,16 +48,19 @@ async function renderBottles(body, hist) {
   const yearSel = select([['', 'Alle jaren'], ...[...new Set(bottles.map((b) => (b.removed_at || '').slice(0, 4)).filter(Boolean))].sort().reverse().map((y) => [y, y])]);
   const search = el('input', { type: 'search', placeholder: 'Zoek in historie…' });
   body.append(el('div', { class: 'toolbar' }, search, reason, yearSel));
+  const corks = el('div');
   const summary = el('div', { class: 'muted small', style: { marginBottom: '0.5rem' } });
   const list = el('div', { class: 'card' });
-  body.append(summary, list);
+  body.append(corks, summary, list);
   function update() {
     const q = search.value.toLowerCase();
     const rows = bottles.filter((b) => (!reason.value || b.status === reason.value) && (!yearSel.value || (b.removed_at || '').startsWith(yearSel.value)) &&
       (!q || [b.name, b.producer, b.country, b.region, b.vintage, b.removed_note, b.removed_by_name, ...(b.tastings || []).flatMap((t) => [t.notes, t.nose, t.palate, t.user_name])].join(' ').toLowerCase().includes(q)));
     clear(list);
     const spent = rows.reduce((s, b) => s + (b.price || 0), 0);
-    summary.textContent = `${rows.length} flessen · ${rows.filter((b) => b.status === 'consumed').length} gedronken${spent ? ` · aankoopwaarde ${money(spent)}` : ''}`;
+    clear(corks);
+    if (rows.length) corks.append(corkCount(rows));
+    summary.textContent = `${rows.length} ${rows.length === 1 ? 'fles' : 'flessen'}${spent ? ` · aankoopwaarde ${money(spent)}` : ''}`;
     for (const b of rows) list.append(bottleItem(b));
     if (!rows.length) list.append(el('p', { class: 'muted center', text: 'Niets gevonden.' }));
   }

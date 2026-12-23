@@ -8,6 +8,7 @@ import { WIJNNOTITIES_URL } from '../../config.js';
 import { reviewDialog } from '../aiReview.js';
 import { zoomable } from '../lightbox.js';
 import { shareDialog } from '../share.js';
+import { corkCount } from '../corks.js';
 import { windowSourceText, windowYears } from '../drinkWindow.js';
 
 // Proefnotities maak je in Wijnnotities; deze link opent daar de wijn uit de kelder.
@@ -195,6 +196,8 @@ export async function render(main, { params, navigate }) {
     const bCard = el('div', { class: 'card' });
     bCard.append(el('div', { class: 'row between' }, el('h2', { style: { margin: 0 }, text: `Flessen (${inCellar.length} in de kelder)` }),
       el('button', { class: 'btn gold sm', type: 'button', text: '＋ Flessen toevoegen', onClick: () => addBottlesDialog(w, reload) })));
+    const corks = corkCount(bottles, { type: w.type });
+    if (corks) bCard.append(corks);
     if (bottles.length) {
       const tbl = el('table', { class: 'table bottles-table' });
       tbl.append(el('thead', {}, el('tr', {}, ['Status', 'Locatie', 'Prijs', 'Gekocht', 'Toegevoegd door', ''].map((h) => el('th', { text: h })))));
