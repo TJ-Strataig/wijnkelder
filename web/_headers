@@ -1,0 +1,8 @@
+# Alleen voor het adres bij Cloudflare (api/wrangler.web.toml); GitHub Pages kent geen eigen headers.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+  Strict-Transport-Security: max-age=31536000
+  Permissions-Policy: geolocation=(), microphone=()
+  Cache-Control: no-cache

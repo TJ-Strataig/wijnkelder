@@ -17,7 +17,10 @@ const SESSION_ABSOLUTE_MS = 90 * 24 * 3600 * 1000;
 
 function rp(env) {
   if (!env.RP_ID || !env.ORIGIN) throw new HttpError(500, 'Server is niet volledig geconfigureerd (RP_ID/ORIGIN).');
-  return { rpID: env.RP_ID, rpName: env.RP_NAME || 'Wijnkelder', origin: env.ORIGIN.split(',').map((s) => s.trim()) };
+  const origins = env.ORIGIN.split(',').map((s) => s.trim());
+  // Tijdens een verhuizing werkt de app op twee adressen. Een passkey hoort bij de hostnaam waarop hij is gemaakt.
+  const origin = origins.includes(env.SITE_ORIGIN) ? env.SITE_ORIGIN : origins[0];
+  return { rpID: origin === origins[0] ? env.RP_ID : new URL(origin).hostname, rpName: env.RP_NAME || 'Wijnkelder', origin: [origin] };
 }
 
 async function storeChallenge(env, kind, challenge, { userId = null, inviteId = null, payload = null } = {}) {
@@ -202,6 +205,69 @@ export async function loginVerify(req, env) {
   return json({ token, user: { id: user.id, name: user.name, role: user.role } });
 }
 
+// ---- verhuizing naar een ander adres ---------------------------------------------------------------------------
+// Een passkey werkt alleen op het adres waar hij is gemaakt. Wie op het oude adres een passkey gebruikt, krijgt een
+// eenmalige code en maakt daarmee op het nieuwe adres een nieuwe passkey voor hetzelfde account. De code is geen sessie:
+// zonder nieuwe passkey geeft hij nergens toegang toe. Oude passkeys blijven op het oude adres werken (terugvaloptie).
+
+const MOVE_TTL_MS = 10 * 60 * 1000;
+const MOVE_PREFS_MAX = 20_000;
+const MOVE_USER_SQL = `SELECT u.id, u.name, u.role, u.disabled, u.household_id, COALESCE(h.disabled, 0) AS household_disabled
+  FROM users u LEFT JOIN households h ON h.id = u.household_id WHERE u.id = ?`;
+
+async function movingUser(env, userId) {
+  const user = await gdb(env).prepare(MOVE_USER_SQL).bind(userId).first();
+  if (!user || user.disabled || user.household_disabled) throw new HttpError(403, 'Dit account is uitgeschakeld.');
+  return user;
+}
+
+// Op het oude adres, met een antwoord op /api/auth/login/options. `prefs`: voorkeuren van dit apparaat (thema en dergelijke).
+export async function startMove(req, env) {
+  await rateLimit(env, `login:${clientIp(req)}`, 30, 600);
+  const body = await readJson(req, 50_000 + MOVE_PREFS_MAX);
+  const prefs = {};
+  for (const [k, v] of Object.entries(body.prefs && typeof body.prefs === 'object' ? body.prefs : {})) {
+    if (/^wijnkelder\.[a-z.-]{1,40}$/.test(k) && typeof v === 'string') prefs[k] = v;
+  }
+  const payload = JSON.stringify(prefs);
+  const ch = await consumeChallenge(env, body.challengeId, 'login');
+  const cred = await verifyPasskey(env, body.response, ch.challenge);
+  await movingUser(env, cred.user_id);
+  const code = randomToken(32);
+  await gdb(env).prepare('INSERT INTO challenges (id, kind, challenge, user_id, payload, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(await sha256Hex(code), 'move', '', cred.user_id, payload.length <= MOVE_PREFS_MAX ? payload : '{}', plusIso(MOVE_TTL_MS)).run();
+  return json({ code });
+}
+
+const MOVE_EXPIRED = 'Deze overstap is verlopen of al gebruikt. Begin opnieuw op het oude adres.';
+
+// Op het nieuwe adres. De code blijft geldig tot de passkey is gemaakt, zodat afbreken en opnieuw proberen kan.
+export async function moveOptions(req, env) {
+  await rateLimit(env, `reg:${clientIp(req)}`, 10, 600);
+  const body = await readJson(req, 10_000);
+  const row = await gdb(env).prepare("SELECT user_id FROM challenges WHERE id = ? AND kind = 'move' AND expires_at > ?")
+    .bind(await sha256Hex(String(body.code || '')), nowIso()).first();
+  if (!row) throw new HttpError(400, MOVE_EXPIRED);
+  const user = await movingUser(env, row.user_id);
+  const { options, challengeId } = await registrationForUser(env, user, 'move-passkey');
+  return json({ challengeId, options, name: user.name });
+}
+
+export async function finishMove(req, env) {
+  await rateLimit(env, `reg:${clientIp(req)}`, 10, 600);
+  const body = await readJson(req, 50_000);
+  const ch = await consumeChallenge(env, body.challengeId, 'move-passkey');
+  const verified = await verifyNewPasskey(env, body.response, ch.challenge);
+  const user = await movingUser(env, ch.user_id);
+  const move = await gdb(env).prepare("DELETE FROM challenges WHERE id = ? AND kind = 'move' AND user_id = ? AND expires_at > ? RETURNING payload")
+    .bind(await sha256Hex(String(body.code || '')), user.id, nowIso()).first();
+  if (!move) throw new HttpError(400, MOVE_EXPIRED);
+  await savePasskey(env, user.id, verified, body.label);
+  await logActivity(tenantEnv(env, user.household_id), user.id, 'passkey.added', 'credential', verified.credential.id);
+  const token = await createSession(env, req, user.id);
+  return json({ token, user: { id: user.id, name: user.name, role: user.role }, prefs: JSON.parse(move.payload || '{}') }, 201);
+}
+
 // Controleert het antwoord van een passkey op een challenge en geeft de bijbehorende rij uit credentials.
 async function verifyPasskey(env, response, expectedChallenge) {
   const { rpID, origin } = rp(env);
@@ -267,6 +333,10 @@ export async function requirePasskey(env, user, confirm) {
 
 export async function addPasskeyOptions(req, env, { user }) {
   await requirePasskey(env, user, (await readJson(req, 20_000)).confirm);
+  return json(await registrationForUser(env, user, 'add-passkey'));
+}
+
+async function registrationForUser(env, user, kind) {
   const { rpID, rpName } = rp(env);
   const existing = (await gdb(env).prepare('SELECT id, transports FROM credentials WHERE user_id = ?').bind(user.id).all()).results;
   const options = await generateRegistrationOptions({
@@ -279,30 +349,35 @@ export async function addPasskeyOptions(req, env, { user }) {
     excludeCredentials: existing.map(credentialRowToDescriptor),
     authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
   });
-  const challengeId = await storeChallenge(env, 'add-passkey', options.challenge, { userId: user.id });
-  return json({ challengeId, options });
+  return { challengeId: await storeChallenge(env, kind, options.challenge, { userId: user.id }), options };
+}
+
+async function verifyNewPasskey(env, response, expectedChallenge) {
+  const { rpID, origin } = rp(env);
+  let verification;
+  try {
+    verification = await verifyRegistrationResponse({ response, expectedChallenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true });
+  } catch {
+    throw new HttpError(400, 'Passkey kon niet worden geverifieerd.');
+  }
+  if (!verification.verified) throw new HttpError(400, 'Passkey kon niet worden geverifieerd.');
+  return verification.registrationInfo;
+}
+
+async function savePasskey(env, userId, { credential, credentialDeviceType, credentialBackedUp }, label) {
+  await gdb(env).prepare(
+    'INSERT INTO credentials (id, user_id, public_key, counter, transports, device_type, backed_up, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  ).bind(credential.id, userId, b64url(credential.publicKey), credential.counter, JSON.stringify(credential.transports || []),
+    credentialDeviceType, credentialBackedUp ? 1 : 0, str(label, { max: 60 }) || 'Passkey').run();
 }
 
 export async function addPasskeyVerify(req, env, { user }) {
   const body = await readJson(req, 50_000);
   const ch = await consumeChallenge(env, body.challengeId, 'add-passkey');
   if (ch.user_id !== user.id) throw new HttpError(403, 'Challenge hoort niet bij deze gebruiker.');
-  const { rpID, origin } = rp(env);
-  let verification;
-  try {
-    verification = await verifyRegistrationResponse({
-      response: body.response, expectedChallenge: ch.challenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true,
-    });
-  } catch {
-    throw new HttpError(400, 'Passkey kon niet worden geverifieerd.');
-  }
-  if (!verification.verified) throw new HttpError(400, 'Passkey kon niet worden geverifieerd.');
-  const { credential, credentialDeviceType, credentialBackedUp } = verification.registrationInfo;
-  await gdb(env).prepare(
-    'INSERT INTO credentials (id, user_id, public_key, counter, transports, device_type, backed_up, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).bind(credential.id, user.id, b64url(credential.publicKey), credential.counter, JSON.stringify(credential.transports || []),
-    credentialDeviceType, credentialBackedUp ? 1 : 0, str(body.label, { max: 60 }) || 'Passkey').run();
-  await logActivity(env, user.id, 'passkey.added', 'credential', credential.id);
+  const verified = await verifyNewPasskey(env, body.response, ch.challenge);
+  await savePasskey(env, user.id, verified, body.label);
+  await logActivity(env, user.id, 'passkey.added', 'credential', verified.credential.id);
   return json({ ok: true }, 201);
 }
 

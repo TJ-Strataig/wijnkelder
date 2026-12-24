@@ -6,3 +6,6 @@ export const COPYRIGHT = '© 2026 Tije Rotman. Alle rechten voorbehouden.';
 export const CURRENCY = 'EUR';
 // Adres van de app Wijnnotities (proefnotities); gebruikt voor links vanuit de historie en de wijnpagina.
 export const WIJNNOTITIES_URL = 'https://wijnproefnotities.app/';
+// Verhuizing naar een eigen adres (js/views/move.js). Zolang `active` false is, werkt het oude adres gewoon door en is
+// #/verhuizen daar alleen met de hand te openen. Op true stuurt het oude adres iedereen via de overstap naar het nieuwe.
+export const MOVE = { from: 'tj-strataig.github.io', to: 'https://wijnkelder.wijnproefnotities.app/', active: false };

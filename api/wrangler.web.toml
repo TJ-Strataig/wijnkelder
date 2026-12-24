@@ -1,0 +1,12 @@
+# De webapp (../web) op het eigen adres, als statische bestanden bij Cloudflare. De API blijft een aparte Worker (wrangler.toml).
+# Het adres wijnkelder.wijnproefnotities.app hangt aan deze Worker; zie README, "Verhuizing naar een eigen adres".
+name = "wijnkelder-app"
+compatibility_date = "2025-06-01"
+workers_dev = false
+preview_urls = false
+
+[assets]
+directory = "../web"
+# Geen doorsturen van /index.html: de service worker bewaart dat bestand onder precies dit adres.
+html_handling = "none"
+not_found_handling = "none"

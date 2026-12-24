@@ -213,7 +213,17 @@ Het script slaat sommige bestaande resources over, maar voert ook configuratie-,
 2. Ga naar **Settings → Pages** en kies bij *Source*: **GitHub Actions**.
 3. Richt Cloudflare en de Actions-secrets hieronder in voordat je publiceert. De workflow *Wijnkelder publiceren* controleert de code en publiceert eerst de API, daarna de website. Het adres wordt `https://<gebruikersnaam>.github.io/wijnkelder/`.
 
-> **Belangrijk voor passkeys:** het adres van de webapp bepaalt de *RP ID*. Voor `https://tije.github.io/wijnkelder/` is dat `tije.github.io`. Verhuis je later naar een eigen domein, dan moeten alle passkeys opnieuw worden aangemaakt.
+> **Belangrijk voor passkeys:** het adres van de webapp bepaalt de *RP ID*. Voor `https://tije.github.io/wijnkelder/` is dat `tije.github.io`. Verhuis je later naar een eigen domein, dan heeft iedereen een nieuwe passkey nodig; de app begeleidt dat (zie *Verhuizing naar een eigen adres*).
+
+### Verhuizing naar een eigen adres
+Het nieuwe adres is `https://wijnkelder.wijnproefnotities.app/`. De webapp staat daar als statische bestanden bij Cloudflare (`api/wrangler.web.toml`); de API, database, foto's, deellinks en koppelsleutels blijven waar ze zijn. Zet bij GitHub Pages **geen** eigen domein in: dan stuurt GitHub het oude adres mogelijk zelf door en kan niemand daar nog met de oude passkey overstappen.
+
+1. **Naast elkaar** (`MOVE.active` is `false` in `web/config.js`): beide adressen werken. De publicatie koppelt het adres zelf als het Cloudflare-token het recht *Zone → Workers Routes → Edit* op `wijnproefnotities.app` heeft. Anders één keer met de hand: *Workers & Pages → wijnkelder-app → Domains*, en voeg het adres toe.
+2. **Proef**: open op het oude adres `#/verhuizen` en stap zelf over.
+3. **Omzetten**: `MOVE.active` op `true`, en in Wijnproefnotities `CELLAR_APP_URL` op het nieuwe adres. Het oude adres toont dan de overstap; uitnodigingen, demolinks en koppelaanvragen gaan direct door.
+4. **Terugdraaien**: `MOVE.active` weer op `false`. Oude passkeys blijven op het oude adres werken. Wie zich alleen op het nieuwe adres heeft geregistreerd, blijft dat adres gebruiken.
+
+De overstap: de oude passkey geeft een code (eenmalig, 10 minuten), en daarmee maakt het lid op het nieuwe adres een nieuwe passkey voor hetzelfde account. Laat het oude adres staan zolang er nog leden moeten overstappen.
 
 ### 2. Cloudflare (API, database, foto-opslag)
 Maak een gratis account op cloudflare.com en installeer Node.js 24+.

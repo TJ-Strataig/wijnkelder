@@ -28,6 +28,7 @@ import * as news from './views/news.js';
 import * as plan from './views/plan.js';
 import * as scan from './views/scan.js';
 import * as demo from './views/demo.js';
+import * as move from './views/move.js';
 
 // Vijf onderdelen, op de telefoon en op een groot scherm hetzelfde; de rest staat onder Meer.
 const NAV = [
@@ -51,6 +52,8 @@ const ROUTES = [
   { pattern: /^\/login$/, view: login, public: true },
   { pattern: /^\/registreren$/, view: login, public: true, mode: 'register' },
   { pattern: /^\/demo$/, view: demo, public: true },
+  { pattern: /^\/verhuizen$/, view: move, public: true },
+  { pattern: /^\/welkom$/, view: move, public: true, mode: 'welcome' },
   { pattern: /^\/kelder$/, view: cellar },
   { pattern: /^\/overzicht$/, view: overview },
   { pattern: /^\/nieuws$/, view: news },
@@ -166,6 +169,8 @@ async function render() {
   if (FRAMED) return;
   const version = ++renderVersion;
   const { path, query } = parseHash();
+  const elsewhere = move.moveRedirect(path);
+  if (elsewhere) return location.replace(elsewhere);
   const main = document.getElementById('main');
   const route = ROUTES.find((r) => r.pattern.test(path));
   const loggedIn = !!session.token;
@@ -190,7 +195,7 @@ async function render() {
     return location.replace(`#/${path === '/beheer' ? 'instellingen' : 'inzichten'}?${query}`);
   }
 
-  const showNav = loggedIn && path !== '/demo'; // ook wie al is ingelogd, ziet bij de demo alleen het pincodescherm
+  const showNav = loggedIn && !/^\/(demo|verhuizen|welkom)$/.test(path); // ook wie al is ingelogd, ziet hier alleen het eigen scherm
   document.getElementById('topbar').hidden = !showNav;
   document.getElementById('bottomnav').hidden = !showNav;
   const navWrap = document.getElementById('bottomnav-wrap');

@@ -7,7 +7,7 @@ export function selectTargets(paths) {
   const infrastructure = paths.some((path) => path.startsWith('.github/workflows/'));
   return {
     api: infrastructure || paths.some((path) => path.startsWith('api/')),
-    web: infrastructure || paths.some((path) => path.startsWith('web/')),
+    web: infrastructure || paths.some((path) => path.startsWith('web/') || path === 'api/wrangler.web.toml'),
   };
 }
 
