@@ -21,6 +21,7 @@ import * as scan from './scan.js';
 import * as importer from './importer.js';
 import * as demo from './demo.js';
 import * as aiCost from './aiCost.js';
+import * as members from './memberRequests.js';
 import { tenantEnv, HouseholdDB } from './tenant.js';
 
 export { HouseholdDB };
@@ -195,6 +196,12 @@ route('PATCH',  '/api/producers/:id', origin.updateProducer);
 route('GET',    '/api/admin/users', auth.listUsers, { admin: true });
 route('POST',   '/api/admin/invites', auth.createInvite, { admin: true });
 route('DELETE', '/api/admin/invites/:id', auth.revokeInvite, { admin: true });
+// Leden aanvragen vanuit een eigen wijnkelder; beoordelen kan alleen de hoofdbeheerder (in de handler).
+route('GET',    '/api/admin/member-requests', members.listMemberRequests, { admin: true });
+route('POST',   '/api/admin/member-requests', members.createMemberRequest, { admin: true });
+route('PATCH',  '/api/admin/member-requests/:id', members.decideMemberRequest, { admin: true });
+route('POST',   '/api/admin/member-requests/:id/link', members.createMemberLink, { admin: true });
+route('DELETE', '/api/admin/member-requests/:id', members.withdrawMemberRequest, { admin: true });
 route('PATCH',  '/api/admin/users/:id', auth.updateUser, { admin: true });
 route('DELETE', '/api/admin/users/:id', auth.deleteUser, { admin: true });
 route('GET',    '/api/admin/households', auth.listHouseholds, { admin: true }); // alleen hoofdbeheerder (in de handler)

@@ -2,6 +2,7 @@
 import { HttpError, json, readJson, uuid, nowIso, str, num, oneOf, bool, WINE_TYPES, logActivity, quantity } from './util.js';
 import { mutation } from './mutation.js';
 import { parseDetails } from './tastingSync.js';
+import { PLACE_SQL } from './locations.js';
 
 const parse = (v, fb) => { try { return v ? JSON.parse(v) : fb; } catch { return fb; } };
 const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
@@ -255,8 +256,8 @@ export async function startInventory(req, env, { user }) {
   const id = uuid();
   const wines = (await env.DB.prepare(
     `SELECT w.id, w.name, w.producer, w.vintage, w.type, w.label_image_key,
-            GROUP_CONCAT(b.id) AS bottle_ids, COUNT(b.id) AS expected, GROUP_CONCAT(DISTINCT b.location) AS locations
-     FROM wines w JOIN bottles b ON b.wine_id = w.id AND b.status = 'in_cellar' GROUP BY w.id ORDER BY b.location, w.name`
+            GROUP_CONCAT(b.id) AS bottle_ids, COUNT(b.id) AS expected, GROUP_CONCAT(DISTINCT ${PLACE_SQL}) AS locations
+     FROM wines w JOIN bottles b ON b.wine_id = w.id AND b.status = 'in_cellar' GROUP BY w.id ORDER BY ${PLACE_SQL}, w.name`
   ).all()).results.map((w) => ({ ...w, bottle_ids: (w.bottle_ids || '').split(',').filter(Boolean) }));
   const bottles = wines.flatMap((w) => w.bottle_ids.map((id) => ({ id, wine_id: w.id })));
   const expected = bottles.length;

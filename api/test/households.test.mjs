@@ -19,7 +19,7 @@ const moduleMock = mock.module('@simplewebauthn/server', {
 const { default: worker } = await import('../src/index.js');
 test.after(() => moduleMock.restore());
 
-const REDIRECT = 'https://wijnnotities.pages.dev/#/wijnkelder-koppeling';
+const REDIRECT = 'https://wijnproefnotities.app/#/wijnkelder-koppeling';
 const b64url = (bytes) => Buffer.from(bytes).toString('base64url');
 
 async function setup() {
@@ -413,7 +413,7 @@ const notesStatus = async (env, user) => (await call(worker, env, '/api/links/no
 const askNotes = (env, user) => call(worker, env, '/api/links/notes-request', { method: 'POST', token: user.token });
 const claimNotes = (env, code, opts = {}) => call(worker, env, '/api/links/notes-request/claim', { method: 'POST', origin: null, body: { code }, ...opts });
 const decideNotes = (env, token, body) => call(worker, env, '/api/link/admin/notes-requests', { method: 'POST', origin: null, token, body });
-const codeOf = (r) => { const m = r.json.url.match(/^https:\/\/wijnnotities\.pages\.dev\/#\/registreren\/([\w-]{43})$/); assert.ok(m, r.json.url); return m[1]; };
+const codeOf = (r) => { const m = r.json.url.match(/^https:\/\/wijnproefnotities\.app\/#\/registreren\/([\w-]{43})$/); assert.ok(m, r.json.url); return m[1]; };
 
 test('proefnotitieomgeving: aanvragen, inwisselen, goedkeuren en koppelen', async () => {
   const { env, tije } = await setup();
@@ -431,7 +431,7 @@ test('proefnotitieomgeving: aanvragen, inwisselen, goedkeuren en koppelen', asyn
   const code = codeOf(await askNotes(env, marieke));
   assert.equal(await notesStatus(env, marieke), 'none', 'pas aangevraagd na registreren');
   assert.equal((await claimNotes(env, eerste)).status, 400, 'een nieuwe link vervangt de vorige');
-  assert.equal((await claimNotes(env, code, { origin: 'https://wijnnotities.pages.dev' })).status, 403, 'niet vanuit een browser');
+  assert.equal((await claimNotes(env, code, { origin: 'https://wijnproefnotities.app' })).status, 403, 'niet vanuit een browser');
   assert.equal((await decideNotes(env, admin, { user_id: marieke.id, ref: 'u_m', approve: true })).status, 409, 'nog niet geregistreerd');
   const claimed = await claimNotes(env, code);
   assert.deepEqual(claimed.json, { user: { id: marieke.id, name: 'Marieke' } });
@@ -476,4 +476,116 @@ test('proefnotitieomgeving: alleen de hoofdbeheerder beslist; afwijzen, verlopen
   assert.equal((await claimNotes(env, code)).status, 400);
   env.DB.raw.exec("UPDATE households SET disabled = 1 WHERE name = 'Wijnkelder van Marieke'");
   assert.equal((await decideNotes(env, admin, { user_id: marieke.id, ref: 'u_m', approve: true })).status, 404);
+});
+
+// ---- leden aanvragen voor een eigen wijnkelder ----
+
+const MR = '/api/admin/member-requests';
+const requestMember = (env, user, name) => call(worker, env, MR, { method: 'POST', token: user.token, body: { name } });
+const decideMember = (env, user, id, approve) => call(worker, env, `${MR}/${id}`, { method: 'PATCH', token: user.token, body: { approve } });
+const memberLink = async (env, user, id) => call(worker, env, `${MR}/${id}/link`, { method: 'POST', token: user.token, body: { confirm: await confirmFor(worker, env, user) } });
+const memberRequests = async (env, user) => (await call(worker, env, MR, { token: user.token })).json;
+const householdIdOf = async (env, user) => (await env.DB.prepare('SELECT household_id FROM users WHERE id = ?').bind(user.id).first()).household_id;
+const tryInvite = async (env, token) => (await call(worker, env, '/api/auth/register/options', { method: 'POST', body: { invite: token } })).status;
+
+test('lid aanvragen: goedkeuren door de hoofdbeheerder, link door de aanvrager, lid komt in dat huishouden', async () => {
+  const { env, tije } = await setup();
+  const marieke = await ownCellarUser(env, tije);
+  const kees = await ownCellarUser(env, tije, 'Kees');
+  await addWine(env, marieke, { name: 'Rioja van Marieke' });
+  const asked = await requestMember(env, marieke, 'Sanne');
+  assert.equal(asked.status, 201, asked.text);
+  const { id } = asked.json;
+
+  // De hoofdbeheerder ziet de aanvraag met huishouden en krijgt een melding; een andere wijnkelder ziet niets.
+  const seen = await memberRequests(env, tije);
+  assert.equal(seen.can_decide, true);
+  assert.deepEqual(seen.requests.map((r) => [r.name, r.household, r.requested_by, r.status]), [['Sanne', 'Wijnkelder van Marieke', 'Marieke', 'pending']]);
+  assert.match((await call(worker, env, '/api/notifications', { token: tije.token })).text, /Marieke wil Sanne toevoegen/);
+  assert.deepEqual(await memberRequests(env, kees), { can_decide: false, requests: [] });
+  assert.deepEqual((await call(worker, env, '/api/admin/users', { token: tije.token })).json.invites, [], 'geen gewone open uitnodiging');
+
+  // Zonder goedkeuring geen link, en niemand anders dan de hoofdbeheerder keurt goed.
+  assert.equal((await memberLink(env, marieke, id)).status, 409);
+  assert.equal((await decideMember(env, marieke, id, true)).status, 403);
+  assert.equal(await tryInvite(env, `aanvraag:${id}`), 400);
+  assert.equal((await decideMember(env, tije, id, true)).status, 200);
+  assert.equal(await tryInvite(env, `akkoord:${id}`), 400);
+  assert.equal((await decideMember(env, tije, id, false)).status, 409, 'al beoordeeld');
+  assert.match((await call(worker, env, '/api/notifications', { token: marieke.token })).text, /Sanne mag erbij/);
+  assert.doesNotMatch((await call(worker, env, '/api/notifications', { token: kees.token })).text, /Sanne/);
+
+  // Alleen de aanvragende wijnkelder maakt de link; een nieuwe link vervangt de vorige.
+  assert.equal((await memberLink(env, kees, id)).status, 409);
+  assert.equal((await memberLink(env, tije, id)).status, 403);
+  // Een sessie alleen is niet genoeg: de link vraagt een passkey van de aanvrager zelf, en zonder die blijft alles zoals het was.
+  const linkWith = (confirm) => call(worker, env, `${MR}/${id}/link`, { method: 'POST', token: marieke.token, body: { confirm } });
+  assert.equal((await linkWith(undefined)).status, 403);
+  assert.equal((await linkWith(await confirmFor(worker, env, kees))).status, 403);
+  assert.equal((await memberRequests(env, marieke)).requests[0].status, 'approved');
+  const first = await memberLink(env, marieke, id);
+  assert.equal(first.status, 201, first.text);
+  const second = await memberLink(env, marieke, id);
+  assert.doesNotMatch((await call(worker, env, MR, { token: marieke.token })).text, /token/);
+  assert.equal(await tryInvite(env, first.json.token), 400);
+  const sanne = await register(env, second.json.token, 'cred-sanne');
+
+  assert.equal(sanne.role, 'member');
+  assert.equal(await householdIdOf(env, sanne), await householdIdOf(env, marieke));
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM households').first()).n, 2, 'geen nieuw huishouden');
+  assert.deepEqual(await wineNames(env, sanne), ['Rioja van Marieke']);
+  await addWine(env, sanne, { name: 'Cava van Sanne' });
+  assert.deepEqual(await wineNames(env, marieke), ['Cava van Sanne', 'Rioja van Marieke']);
+  assert.deepEqual(await wineNames(env, tije), []);
+  assert.deepEqual((await call(worker, env, '/api/admin/users', { token: marieke.token })).json.users.map((u) => u.name).sort(), ['Marieke', 'Sanne']);
+  assert.deepEqual((await memberRequests(env, marieke)).requests, [], 'afgehandeld');
+  assert.equal(await tryInvite(env, second.json.token), 400, 'eenmalig');
+  assert.equal((await memberLink(env, marieke, id)).status, 409, 'na gebruik geen nieuwe link');
+  assert.equal((await requestMember(env, sanne, 'Vriend')).status, 403, 'een gewoon lid vraagt niets aan');
+});
+
+test('lid aanvragen: afwijzen, intrekken, dubbel, maximum, verlopen en uitgeschakelde wijnkelder', async () => {
+  const { env, tije } = await setup();
+  const marieke = await ownCellarUser(env, tije);
+  const kees = await ownCellarUser(env, tije, 'Kees');
+  assert.equal((await requestMember(env, tije, 'X')).status, 403, 'de hoofdbeheerder nodigt gewoon uit');
+  assert.equal((await requestMember(env, marieke, '  ')).status, 400);
+
+  // Rol en huishouden uit de invoer tellen niet.
+  const forged = await call(worker, env, MR, { method: 'POST', token: marieke.token, body: { name: 'Bob', role: 'admin', household_id: null, new_household: 'Y' } });
+  const row = await env.DB.prepare('SELECT role, household_id, new_household FROM invites WHERE id = ?').bind(forged.json.id).first();
+  assert.deepEqual({ ...row }, { role: 'member', household_id: await householdIdOf(env, marieke), new_household: null });
+  assert.equal((await requestMember(env, marieke, 'bob')).status, 409, 'dubbel');
+  assert.equal((await decideMember(env, tije, forged.json.id, false)).status, 200);
+  assert.deepEqual((await memberRequests(env, marieke)).requests, []);
+  assert.match((await call(worker, env, '/api/notifications', { token: marieke.token })).text, /niet goedgekeurd/);
+
+  // Intrekken: alleen de eigen aanvraag; een link die al verstuurd is, werkt dan niet meer.
+  const approvedLink = async (name) => {
+    const { id } = (await requestMember(env, marieke, name)).json;
+    assert.equal((await decideMember(env, tije, id, true)).status, 200);
+    return { id, token: (await memberLink(env, marieke, id)).json.token };
+  };
+  const a = await approvedLink('Anna');
+  assert.equal((await call(worker, env, `${MR}/${a.id}`, { method: 'DELETE', token: kees.token })).status, 404);
+  assert.equal(await tryInvite(env, a.token), 200);
+  assert.equal((await call(worker, env, `${MR}/${a.id}`, { method: 'DELETE', token: marieke.token })).status, 200);
+  assert.equal(await tryInvite(env, a.token), 400);
+
+  // Uitgeschakelde wijnkelder: ook een al begonnen registratie gaat niet door.
+  const b = await approvedLink('Bram');
+  const o = await call(worker, env, '/api/auth/register/options', { method: 'POST', body: { invite: b.token } });
+  challenges.set('cred-bram', o.json.options.challenge);
+  await env.DB.prepare('UPDATE households SET disabled = 1 WHERE id = ?').bind(await householdIdOf(env, marieke)).run();
+  assert.equal(await tryInvite(env, b.token), 400);
+  assert.equal((await call(worker, env, '/api/auth/register/verify', { method: 'POST', body: { challengeId: o.json.challengeId, response: { id: 'cred-bram' } } })).status, 400);
+  assert.equal(await env.DB.prepare("SELECT 1 FROM users WHERE name = 'Bram'").first(), null);
+
+  // Hooguit tien open; verlopen aanvragen tellen niet mee en zijn niet meer goed te keuren.
+  for (let i = 0; i < 10; i++) assert.equal((await requestMember(env, kees, `Gast ${i}`)).status, 201);
+  assert.equal((await requestMember(env, kees, 'Gast 11')).status, 409);
+  const { requests } = await memberRequests(env, kees);
+  await env.DB.prepare("UPDATE invites SET expires_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").bind(requests[0].id).run();
+  assert.equal((await decideMember(env, tije, requests[0].id, true)).status, 409);
+  assert.equal((await requestMember(env, kees, 'Gast 11')).status, 201);
 });

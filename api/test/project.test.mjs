@@ -52,3 +52,12 @@ test('project: teksten die genodigden en buitenstaanders zien, noemen het oorspr
     assert.doesNotMatch(read(file), /Angela/, file);
   }
 });
+
+// Wijnproefnotities stuurt zijn eigen adres mee bij het koppelen. Loopt dat uiteen met het adres hieronder,
+// dan mislukt elke koppeling met "Ongeldig terugkeeradres".
+test('project: terugkeeradres en links wijzen naar het huidige adres van Wijnproefnotities', () => {
+  const redirect = read('api/wrangler.toml').match(/^WIJNNOTITIES_REDIRECT = "([^"]+)"/m)?.[1];
+  const url = read('web/config.js').match(/WIJNNOTITIES_URL = '([^']+)'/)?.[1];
+  assert.equal(redirect, 'https://wijnproefnotities.app/#/wijnkelder-koppeling');
+  assert.equal(url, 'https://wijnproefnotities.app/');
+});

@@ -15,7 +15,7 @@ let confirmPasskey;
 await mock.module('../../web/js/auth.js', { namedExports: { confirmPasskey: () => confirmPasskey() } });
 const { render } = await import('../../web/js/views/connect.js');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
-const REDIRECT = 'https://wijnnotities.pages.dev/#/wijnkelder-koppeling';
+const REDIRECT = 'https://wijnproefnotities.app/#/wijnkelder-koppeling';
 const query = (over = {}) => new URLSearchParams({ client: 'wijnnotities', redirect_uri: REDIRECT, state: 'state-1234567890abcdef', code_challenge: 'c'.repeat(43), code_challenge_method: 'S256', ...over });
 
 let navigated;
@@ -32,7 +32,7 @@ test('koppelpagina: toont wat er gedeeld wordt en stuurt na toestemming terug', 
   assert.match(main.textContent, /Wijnnotities wil koppelen/);
   assert.match(main.textContent, /ingelogd als Tije/);
   assert.match(main.textContent, /Aankoopprijzen/);
-  assert.match(main.textContent, /wijnnotities\.pages\.dev/);
+  assert.match(main.textContent, /wijnproefnotities\.app/);
   await button(main, 'Wijnnotities toestaan').click();
   await flush();
   assert.deepEqual(calls, [{ path: '/api/links/authorize', payload: { client: 'wijnnotities', redirect_uri: REDIRECT, state: 'state-1234567890abcdef', code_challenge: 'c'.repeat(43), code_challenge_method: 'S256', confirm } }]);

@@ -7,6 +7,7 @@ import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, photoMeta
 import { chatJson, chatWithTools, PAIRING_RULES, TOOL_RESULT_MAX } from './ai.js';
 import { findDuplicateWine, WINE_LIST_SQL } from './wines.js';
 import { drinkStatus, currentYear, DRINK_STATUSES, DRINK_STATUS_LABELS } from './drinkStatus.js';
+import { PLACE_SQL } from './locations.js';
 import { searchCellar, identityText, bottlePrice, SORTS } from './cellarSearch.js';
 import { findForSale, SHOPS } from './shop.js';
 import { windowAi } from './drinkWindow.js';
@@ -196,7 +197,7 @@ async function runTool(env, user, name, input, ctx) {
     case 'wijn_details': {
       const id = str(i.wine_id, { max: 60 }); if (!id) return { fout: 'wine_id ontbreekt' };
       const w = await env.DB.prepare('SELECT * FROM wines WHERE id = ?').bind(id).first(); if (!w) return { fout: 'Wijn niet gevonden' };
-      const bottles = (await env.DB.prepare('SELECT status, price, location, purchase_date, purchase_place, gifted, gifted_from, removed_at, removed_note FROM bottles WHERE wine_id = ? ORDER BY added_at').bind(id).all()).results;
+      const bottles = (await env.DB.prepare(`SELECT b.status, b.price, ${PLACE_SQL} AS location, b.purchase_date, b.purchase_place, b.gifted, b.gifted_from, b.removed_at, b.removed_note FROM bottles b WHERE b.wine_id = ? ORDER BY b.added_at`).bind(id).all()).results;
       const tastings = (await env.DB.prepare('SELECT t.rating, t.tasted_at, t.notes, t.nose, t.palate, t.paired_with, u.name AS door FROM tasting_notes t JOIN users u ON u.id = t.user_id WHERE t.wine_id = ? ORDER BY t.tasted_at DESC LIMIT 10').bind(id).all()).results;
       const prod = w.producer ? await env.DB.prepare('SELECT description, founded, owner, philosophy FROM producers WHERE lower(name) = lower(?)').bind(w.producer).first() : null;
       return { wijn: { ...w, grapes: parse(w.grapes, []), food_pairings: parse(w.food_pairings, []), tasting_profile: parse(w.tasting_profile, null), estimated_price_source: undefined, label_image_key: undefined }, flessen: bottles, proefnotities: tastings, wijnhuis: prod };
@@ -259,7 +260,7 @@ async function runTool(env, user, name, input, ctx) {
     case 'fles_afboeken': {
       const id = str(i.wine_id, { max: 60 }); if (!id) return { fout: 'wine_id ontbreekt' };
       const aantal = num(i.aantal, { min: 1, max: 12, int: true }) ?? 1;
-      const list = (await env.DB.prepare(`SELECT b.id, b.location, b.purchase_date, w.name, w.producer, w.vintage, (SELECT COUNT(*) FROM bottles x WHERE x.wine_id = b.wine_id AND x.status = 'in_cellar') AS n
+      const list = (await env.DB.prepare(`SELECT b.id, ${PLACE_SQL} AS location, b.purchase_date, w.name, w.producer, w.vintage, (SELECT COUNT(*) FROM bottles x WHERE x.wine_id = b.wine_id AND x.status = 'in_cellar') AS n
         FROM bottles b JOIN wines w ON w.id = b.wine_id WHERE b.wine_id = ? AND b.status = 'in_cellar' ORDER BY b.added_at LIMIT 12`).bind(id).all()).results;
       if (!list.length) return { fout: 'Geen fles van deze wijn meer in de kelder.' };
       const b = list[0];

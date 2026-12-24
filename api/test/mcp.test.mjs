@@ -7,7 +7,7 @@ import { makeEnv, seedUser, call, confirmFor } from './harness.mjs';
 const WEB = 'https://tj-strataig.github.io';
 
 async function setup() {
-  const env = makeEnv({ WIJNNOTITIES_REDIRECT: 'https://wijnnotities.pages.dev/#/k' });
+  const env = makeEnv({ WIJNNOTITIES_REDIRECT: 'https://wijnproefnotities.app/#/k' });
   const tije = await seedUser(env, { name: 'Tije' });
   return { env, tije };
 }

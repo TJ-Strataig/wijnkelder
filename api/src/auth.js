@@ -85,8 +85,10 @@ export async function registerOptions(req, env) {
   let name, role, inviteId = null;
   if (body.invite) {
     const hash = await sha256Hex(String(body.invite));
-    const inv = await gdb(env).prepare('SELECT * FROM invites WHERE token_hash = ?').bind(hash).first();
-    if (!inv || inv.used_at || inv.expires_at < nowIso()) throw new HttpError(400, 'Deze uitnodiging is ongeldig of verlopen.');
+    const inv = await gdb(env).prepare(
+      'SELECT i.*, COALESCE(h.disabled, 0) AS household_disabled FROM invites i LEFT JOIN households h ON h.id = i.household_id WHERE i.token_hash = ?'
+    ).bind(hash).first();
+    if (!inv || inv.used_at || inv.household_disabled || inv.expires_at < nowIso()) throw new HttpError(400, 'Deze uitnodiging is ongeldig of verlopen.');
     if (inv.new_household && !env.HOUSEHOLDS) throw new HttpError(503, 'Eigen wijnkelders zijn nog niet ingesteld op de server.');
     name = inv.name;
     role = inv.role;
@@ -143,7 +145,9 @@ export async function registerVerify(req, env) {
 
   if (ch.invite_id) {
     // Uitnodiging atomisch afboeken: voorkomt dubbel gebruik.
-    const upd = await gdb(env).prepare('UPDATE invites SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?')
+    const upd = await gdb(env).prepare(
+      `UPDATE invites SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?
+       AND NOT EXISTS (SELECT 1 FROM households h WHERE h.id = invites.household_id AND h.disabled = 1)`)
       .bind(nowIso(), ch.invite_id, nowIso()).run();
     if (!upd.meta.changes) throw new HttpError(400, 'Deze uitnodiging is al gebruikt of verlopen.');
   } else {
@@ -351,7 +355,8 @@ export async function bootstrapStatus(req, env) {
 
 // ---- beheer van huishoudleden (alleen admin, alleen binnen het eigen huishouden) ----------------------------
 // Uitnodigen (en eigen wijnkelders aanmaken) kan alleen de beheerder van het oorspronkelijke huishouden: geen vrije
-// registratie. Een beheerder van een eigen wijnkelder beheert de leden en instellingen van alleen die wijnkelder.
+// registratie. Een beheerder van een eigen wijnkelder beheert de leden en instellingen van alleen die wijnkelder, en kan
+// een nieuw lid aanvragen (memberRequests.js).
 
 export function isOwner(user) {
   return user?.role === 'admin' && !user.household_id;
@@ -376,7 +381,7 @@ export async function listUsers(req, env, { user }) {
   ).bind(user.household_id || null).all()).results;
   const invites = isOwner(user) ? (await gdb(env).prepare(
     `SELECT id, name, role, new_household, created_at, expires_at, used_at FROM invites
-     WHERE used_at IS NULL AND expires_at > ? ORDER BY created_at DESC`
+     WHERE used_at IS NULL AND household_id IS NULL AND expires_at > ? ORDER BY created_at DESC`
   ).bind(nowIso()).all()).results : [];
   const households = isOwner(user) ? await listHouseholdRows(env) : undefined;
   return json({ users, invites, can_invite: isOwner(user), ...(households ? { households } : {}) });

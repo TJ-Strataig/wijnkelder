@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
+import { WINE_LIST_SQL } from '../src/wines.js';
 
 // D1 heeft zonder ANALYZE geen statistieken; dan koos SQLite voor "flessen in de kelder van deze wijn" de index op alleen
 // status en las het per wijn alle kelderflessen. Migratie 0014 (en schema.sql) geven een index op (wine_id, status).
-const wineListSql = readFileSync(new URL('../src/wines.js', import.meta.url), 'utf8').match(/const WINE_LIST_SQL = `([\s\S]*?)`;/)[1];
 
 function bottleSearches(db) {
-  return db.prepare(`EXPLAIN QUERY PLAN ${wineListSql} ORDER BY w.updated_at DESC`).all().map((r) => r.detail).filter((d) => /^SEARCH b /.test(d));
+  return db.prepare(`EXPLAIN QUERY PLAN ${WINE_LIST_SQL} ORDER BY w.updated_at DESC`).all().map((r) => r.detail).filter((d) => /^SEARCH b /.test(d));
 }
 
 test('wijnlijst: elke deelvraag op flessen zoekt via de wijn, nooit via alleen de status', () => {

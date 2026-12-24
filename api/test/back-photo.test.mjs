@@ -128,7 +128,7 @@ test('Sommelier-chat: voor- en achterkant samen herkennen, bewaren en in de wach
 });
 
 test('koppel-API: Wijnnotities kan de achterkant ophalen', async () => {
-  const env = makeEnv({ WIJNNOTITIES_REDIRECT: 'https://wijnnotities.pages.dev/#/wijnkelder-koppeling' });
+  const env = makeEnv({ WIJNNOTITIES_REDIRECT: 'https://wijnproefnotities.app/#/wijnkelder-koppeling' });
   const u = await seedUser(env);
   const front = await upload(env, u, 1), back = await upload(env, u, 9);
   const w = (await call(worker, env, '/api/wines', { method: 'POST', token: u.token, body: { name: 'Reserva', type: 'rood', label_image_key: front, back_image_key: back, quantity: 1 } })).json.wine;

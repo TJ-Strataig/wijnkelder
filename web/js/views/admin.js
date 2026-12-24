@@ -12,13 +12,14 @@ export async function render(main) {
 
   async function load() {
     clear(root);
-    const { users, invites, households, can_invite: canInvite } = await api.get('/api/admin/users');
+    const [{ users, invites, households, can_invite: canInvite }, { requests }] = await Promise.all([api.get('/api/admin/users'), api.get('/api/admin/member-requests')]);
     intro.textContent = canInvite
       ? 'Alleen jij kunt mensen uitnodigen. Een nieuw lid of een nieuwe eigen wijnkelder krijgt een uitnodigingslink (48 uur geldig, eenmalig te gebruiken) en maakt daarmee een eigen passkey aan.'
-      : 'Dit is je eigen wijnkelder. Nieuwe mensen kunnen alleen worden uitgenodigd door de hoofdbeheerder.';
+      : 'Dit is je eigen wijnkelder. Wil je iemand toevoegen, vraag dan een lid aan. Na goedkeuring door de hoofdbeheerder maak je hier de uitnodigingslink.';
     const uCard = el('div', { class: 'card' });
     uCard.append(el('div', { class: 'row between' }, el('h2', { style: { margin: 0 }, text: 'Leden' }),
-      canInvite ? el('button', { class: 'btn gold sm', type: 'button', text: '＋ Uitnodigen', onClick: () => inviteDialog(load) }) : null));
+      canInvite ? el('button', { class: 'btn gold sm', type: 'button', text: '＋ Uitnodigen', onClick: () => inviteDialog(load) })
+        : el('button', { class: 'btn gold sm', type: 'button', text: '＋ Lid aanvragen', onClick: () => requestDialog(load) })));
     const tbl = el('table', { class: 'table' });
     tbl.append(el('thead', {}, el('tr', {}, ['Naam', 'Rol', 'Passkeys', 'Laatst ingelogd', 'Status', ''].map((h) => el('th', { text: h })))));
     const tb = el('tbody');
@@ -39,8 +40,15 @@ export async function render(main) {
     }
     tbl.append(tb);
     uCard.append(el('div', { class: 'table-wrap' }, tbl));
-    root.append(uCard);
-    if (!canInvite) return;
+    if (canInvite) {
+      // Wat op een besluit wacht, staat bovenaan.
+      if (requests.length) root.append(ownerRequestsCard(requests, load));
+      root.append(uCard);
+    } else {
+      root.append(uCard);
+      if (requests.length) root.append(ownRequestsCard(requests, load));
+      return;
+    }
 
     const iCard = el('div', { class: 'card' });
     iCard.append(el('h2', { style: { marginTop: 0 }, text: 'Open uitnodigingen' }));
@@ -77,6 +85,80 @@ function householdsCard(households, reload) {
   return card;
 }
 
+const REQUEST_STATUS = { pending: ['', 'Wacht op goedkeuring'], approved: ['ok', 'Goedgekeurd'], invited: ['ok', 'Link gemaakt'] };
+
+function requestRow(r, detail, buttons) {
+  const [cls, label] = REQUEST_STATUS[r.status];
+  return el('div', { class: 'row between', style: { padding: '0.4rem 0', borderBottom: '1px solid var(--line)' } },
+    el('div', {}, el('strong', { text: r.name }), ' ', el('span', { class: `badge ${cls}`, text: label }), el('div', { class: 'muted small', text: detail })),
+    el('div', { class: 'row' }, buttons));
+}
+
+function actionButton(text, cls, action, done, reload) {
+  const btn = el('button', { class: `btn ${cls} sm`, type: 'button', text });
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try { if (await action() !== false && done) toast(done, 'ok'); } catch (e) { toast(e.message, 'error'); }
+    btn.disabled = false;
+    reload?.();
+  });
+  return btn;
+}
+
+// Hoofdbeheerder: aanvragen uit alle eigen wijnkelders.
+function ownerRequestsCard(requests, reload) {
+  const card = el('div', { class: 'card' });
+  card.append(el('h2', { style: { marginTop: 0 }, text: 'Aangevraagde leden' }),
+    el('p', { class: 'small muted', text: 'Aanvragen van gebruikers met een eigen wijnkelder die daar iemand aan willen toevoegen. Na goedkeuring stuurt de aanvrager zelf de uitnodiging. Het nieuwe lid ziet alleen die wijnkelder en heeft een eigen AI-limiet op jouw sleutel.' }));
+  for (const r of requests) {
+    const decide = (approve) => () => api.patch(`/api/admin/member-requests/${r.id}`, { approve });
+    card.append(requestRow(r, `voor ${r.household} · aangevraagd door ${r.requested_by || '—'} op ${fmtDate(r.created_at)}`, r.status === 'pending'
+      ? [actionButton('Goedkeuren', 'gold', decide(true), `${r.name} goedgekeurd`, reload), actionButton('Afwijzen', 'ghost', decide(false), 'Aanvraag afgewezen', reload)]
+      : [withdrawButton(r, reload)]));
+  }
+  return card;
+}
+
+// Beheerder van een eigen wijnkelder: de eigen aanvragen.
+function ownRequestsCard(requests, reload) {
+  const card = el('div', { class: 'card' });
+  card.append(el('h2', { style: { marginTop: 0 }, text: 'Aangevraagde leden' }));
+  for (const r of requests) {
+    const detail = r.status === 'pending' ? `aangevraagd op ${fmtDate(r.created_at)}`
+      : r.status === 'approved' ? 'Maak de uitnodigingslink (je bevestigt met je passkey) en stuur die door.' : `De link werkt tot ${fmtDateTime(r.expires_at)}.`;
+    const link = r.status === 'pending' ? null : actionButton(r.status === 'approved' ? 'Link maken' : 'Nieuwe link', r.status === 'approved' ? 'gold' : 'secondary', async () => {
+      const confirm = await confirmPasskey();
+      const inv = await api.post(`/api/admin/member-requests/${r.id}/link`, { confirm });
+      showLink(inv.name, inviteLink(inv.token), reload); // herlaadt na het sluiten
+    });
+    card.append(requestRow(r, detail, [link, withdrawButton(r, reload)]));
+  }
+  return card;
+}
+
+function withdrawButton(r, reload) {
+  return actionButton('Intrekken', 'ghost', async () => {
+    if (r.status !== 'pending' && !(await confirmDialog('Intrekken', `De goedkeuring voor ${r.name} intrekken? Een verstuurde link werkt dan niet meer.`, { okLabel: 'Intrekken', danger: true }))) return false;
+    await api.del(`/api/admin/member-requests/${r.id}`);
+  }, 'Ingetrokken', reload);
+}
+
+function requestDialog(reload) {
+  const name = input({ placeholder: 'Bijv. Sanne', maxlength: 60 });
+  modal({
+    title: 'Lid aanvragen',
+    body: el('div', {}, field('Naam', name), el('p', { class: 'small muted', text: 'De hoofdbeheerder beoordeelt je aanvraag. Je krijgt een melding onder 🔔. Een lid ziet jouw hele wijnkelder en kan alles daarin aanpassen.' })),
+    actions: [{ label: 'Annuleren', class: 'ghost' }, { label: 'Aanvragen', class: 'gold', onClick: async () => {
+      if (!name.value.trim()) { toast('Vul een naam in', 'error'); return true; }
+      await api.post('/api/admin/member-requests', { name: name.value });
+      toast('Aanvraag verstuurd', 'ok');
+      reload();
+    } }],
+  });
+}
+
+const inviteLink = (token) => `${location.origin}${location.pathname}#/registreren?invite=${encodeURIComponent(token)}`;
+
 function inviteDialog(reload) {
   const name = input({ placeholder: 'Bijv. Angela', maxlength: 60 });
   const kind = select([['own', 'Eigen wijnkelder (volledig eigen omgeving, zelf beheerder)'], ['member', 'Lid van dit huishouden (kan alles in de kelder aanpassen)'], ['admin', 'Beheerder van dit huishouden']]);
@@ -87,8 +169,7 @@ function inviteDialog(reload) {
       if (!name.value.trim()) { toast('Vul een naam in', 'error'); return true; }
       const confirm = await confirmPasskey();
       const inv = await api.post('/api/admin/invites', { name: name.value, confirm, ...(kind.value === 'own' ? { own_cellar: true } : { role: kind.value }) });
-      const link = `${location.origin}${location.pathname}#/registreren?invite=${encodeURIComponent(inv.token)}`;
-      showLink(inv.name, link, reload);
+      showLink(inv.name, inviteLink(inv.token), reload);
     } }],
   });
 }

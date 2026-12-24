@@ -5,6 +5,7 @@ import { loadWines, invalidateWines } from '../data.js';
 import { bottleForm, destinationForm, duplicateDialog } from './wine.js';
 import { labelPhotoPicker, recognizeLabel } from '../photos.js';
 import { renderTabs } from '../tabs.js';
+import { sizeSelect, setSize } from '../bottleSize.js';
 import { render as renderBulk } from './bulk.js';
 import { render as renderImport } from './import.js';
 
@@ -97,7 +98,7 @@ async function friendsView(main, { navigate }) {
         if (e.status !== 409 || !e.data?.duplicate) throw e;
         const choice = await duplicateDialog(e.data.duplicate, { quantity: 1 });
         if (!choice) { save.disabled = false; return; }
-        if (choice === 'merge') result = await api.post(`/api/wines/${e.data.duplicate.id}/bottles`, { quantity: 1, bottle: { size_ml: wine.volume_ml || 750, price: null, gifted: false }, consumed });
+        if (choice === 'merge') result = await api.post(`/api/wines/${e.data.duplicate.id}/bottles`, { quantity: 1, size_ml: wine.volume_ml || 750, price: null, gifted: false, consumed });
         else result = await api.post('/api/wines', { ...wine, quantity: 1, bottle: { size_ml: wine.volume_ml || 750, price: null, gifted: false }, consumed, allow_duplicate: true });
       }
       invalidateWines();
@@ -189,6 +190,8 @@ async function singleView(main, { params, mode, navigate }) {
   mkSel('type', Object.entries(TYPE_LABELS));
   mkNum('vintage', { min: 1800, max: 2100, placeholder: 'Leeg = non-vintage' });
   mk('grapes', { placeholder: 'Cabernet Sauvignon, Merlot (komma-gescheiden)', maxlength: 500 });
+  // Bij een nieuwe wijn kies je de inhoud bij de flessen (stap 3); hier staat hij alleen bij het aanpassen.
+  const wineSize = editing ? sizeSelect(existing.volume_ml) : null;
   mkNum('alcohol', { min: 0, max: 30, step: '0.1', placeholder: '13.5' });
   mkSel('sweetness', optional(['droog', 'halfdroog', 'halfzoet', 'zoet', 'brut', 'extra brut', 'demi-sec']));
   mkSel('body', optional(['licht', 'medium', 'vol']));
@@ -225,7 +228,7 @@ async function singleView(main, { params, mode, navigate }) {
       el('div', { class: 'full' }, field('Naam van de wijn *', F.name)), field('Producent', F.producer), field('Type *', F.type), field('Jaargang', F.vintage),
       el('div', { class: 'full' }, prodNotice),
       field('Land', F.country), field('Streek', F.region), field('Appellatie / classificatie', F.appellation),
-      el('div', { class: 'full' }, field('Druiven', F.grapes)), field('Alcohol %', F.alcohol), field('Zoetheid', F.sweetness), field('Body', F.body), field('Tannine', F.tannin), field('Zuren', F.acidity)),
+      el('div', { class: 'full' }, field('Druiven', F.grapes)), field('Alcohol %', F.alcohol), wineSize ? field('Inhoud per fles', wineSize) : null, field('Zoetheid', F.sweetness), field('Body', F.body), field('Tannine', F.tannin), field('Zuren', F.acidity)),
     dupNotice,
     el('div', { class: 'row', style: { margin: '0.5rem 0 1rem' } }, enrichBtn),
     el('fieldset', {}, el('legend', { text: 'Rijping & drinkvenster' }),
@@ -297,7 +300,9 @@ async function singleView(main, { params, mode, navigate }) {
     } catch (e) { toast(e.message, 'error'); saveBtn.disabled = false; }
   });
 
+  function sizeField() { return wineSize || bottles?.size; }
   function fillForm() {
+    if (sizeField()) setSize(sizeField(), draft.volume_ml);
     for (const [k, node] of Object.entries(F)) {
       if (k === 'aging_wine') node.checked = !!draft.aging_wine;
       else if (k === 'grapes' || k === 'food_pairings') node.value = (draft[k] || []).join(', ');
@@ -305,6 +310,7 @@ async function singleView(main, { params, mode, navigate }) {
     }
   }
   function readForm() {
+    if (sizeField()) draft.volume_ml = Number(sizeField().value) || 750;
     for (const [k, node] of Object.entries(F)) {
       if (k === 'aging_wine') draft.aging_wine = node.checked;
       else if (k === 'grapes' || k === 'food_pairings') draft[k] = node.value.split(',').map((s) => s.trim()).filter(Boolean);
@@ -347,5 +353,6 @@ async function singleView(main, { params, mode, navigate }) {
   }
   F.producer.addEventListener('change', checkProducer);
   for (const k of ['name', 'producer', 'vintage', 'type']) F[k].addEventListener('change', () => { readForm(); checkDuplicate(); });
+  bottles?.size?.addEventListener('change', () => { readForm(); checkDuplicate(); });
   fillForm();
 }
