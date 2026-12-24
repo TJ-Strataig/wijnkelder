@@ -28,6 +28,7 @@ test('late navigation renders are detached, disposed and cannot redirect the cur
       return { destroy() { currentDisposed++; } };
     } } });
   }
+  await mock.module('../../web/js/views/move.js', { namedExports: { moveRedirect: () => null, render() {} } });
   await import('../../web/js/app.js');
   location.hash = '#/instellingen';
   await listeners.hashchange();

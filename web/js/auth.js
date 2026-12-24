@@ -104,6 +104,29 @@ export async function loginWithPasskey() {
   return result.user;
 }
 
+// Verhuizing: op het oude adres de code halen, op het nieuwe daarmee een passkey maken (zie views/move.js).
+// `prefs` pas opvragen als de passkey is gebruikt; wie afbreekt, verandert niets.
+export async function startMove(prefs) {
+  const answer = await askPasskey(await api.post('/api/auth/login/options'));
+  return api.post('/api/auth/move', { ...answer, prefs: await prefs() });
+}
+
+export async function moveOptions(code) {
+  return api.post('/api/auth/move/options', { code });
+}
+
+export async function finishMove(code, { challengeId, options }) {
+  let cred;
+  try {
+    cred = await navigator.credentials.create({ publicKey: toCreationOptions(options) });
+  } catch (e) {
+    throw friendlyError(e);
+  }
+  const result = await api.post('/api/auth/move/verify', { code, challengeId, response: credentialToJSON(cred), label: deviceLabel() });
+  session.set(result);
+  return result;
+}
+
 // Verse bevestiging voor stappen die blijvende toegang geven; het resultaat gaat als `confirm` mee met dat verzoek.
 export async function confirmPasskey() {
   return askPasskey(await api.post('/api/auth/confirm/options'));

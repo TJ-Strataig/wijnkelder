@@ -3,7 +3,7 @@ import { el, field, input, toast } from '../util.js';
 import { api } from '../api.js';
 import { passkeysSupported, loginWithPasskey, registerPasskey } from '../auth.js';
 import { markTourPending } from '../tour.js';
-import { COPYRIGHT } from '../../config.js';
+import { COPYRIGHT, MOVE } from '../../config.js';
 
 // Na inloggen: terug naar een openstaande koppelaanvraag (alleen #/koppelen), anders naar de kelder.
 function afterLogin() {
@@ -80,4 +80,5 @@ export async function render(main, { query, mode, navigate }) {
     } catch (e) { toast(e.message, 'error'); } finally { btn.disabled = false; }
   });
   card.append(btn);
+  if (location.origin === new URL(MOVE.to).origin) card.append(el('p', { class: 'small' }, 'Kom je van het oude adres? ', el('a', { href: `https://${MOVE.from}/wijnkelder/#/verhuizen`, text: 'Stap eerst over' }), '.'));
 }

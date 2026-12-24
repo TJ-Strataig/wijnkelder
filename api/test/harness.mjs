@@ -132,13 +132,25 @@ export async function seedPasskey(env, user) {
   env.DB.raw.prepare('INSERT INTO credentials (id, user_id, public_key, counter, transports, label) VALUES (?, ?, ?, 0, ?, ?)').run(id, user.id, b64u(cose), '[]', 'Test');
   return {
     id,
-    answer({ challengeId, options }, { origin = env.ORIGIN } = {}) {
+    answer({ challengeId, options }, { origin = env.ORIGIN, rpId = env.RP_ID } = {}) {
       const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: options.challenge, origin, crossOrigin: false }));
-      const authenticatorData = Buffer.concat([createHash('sha256').update(env.RP_ID).digest(), Buffer.from([0x05, 0, 0, 0, 0])]);
+      const authenticatorData = Buffer.concat([createHash('sha256').update(rpId).digest(), Buffer.from([0x05, 0, 0, 0, 0])]);
       const signature = sign('sha256', Buffer.concat([authenticatorData, createHash('sha256').update(clientDataJSON).digest()]), privateKey);
       return { challengeId, response: { id, rawId: id, type: 'public-key', clientExtensionResults: {}, response: { clientDataJSON: b64u(clientDataJSON), authenticatorData: b64u(authenticatorData), signature: b64u(signature) } } };
     },
   };
+}
+
+// Een nieuwe passkey maken (attestation "none") op de opties van een registratie; geeft het antwoord voor de server.
+export function createPasskey({ challengeId, options }, origin) {
+  const { x, y } = generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
+  const cose = Buffer.concat([Buffer.from([0xa5, 1, 2, 3, 0x26, 0x20, 1, 0x21, 0x58, 32]), Buffer.from(x, 'base64url'), Buffer.from([0x22, 0x58, 32]), Buffer.from(y, 'base64url')]);
+  const id = randomBytes(16);
+  const authData = Buffer.concat([createHash('sha256').update(options.rp.id).digest(), Buffer.from([0x45, 0, 0, 0, 0]), Buffer.alloc(16), Buffer.from([0, 16]), id, cose]);
+  // CBOR: { fmt: "none", attStmt: {}, authData: bytes }
+  const attestationObject = Buffer.concat([Buffer.from([0xa3, 0x63]), Buffer.from('fmt'), Buffer.from([0x64]), Buffer.from('none'), Buffer.from([0x67]), Buffer.from('attStmt'), Buffer.from([0xa0, 0x68]), Buffer.from('authData'), Buffer.from([0x58, authData.length]), authData]);
+  const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.create', challenge: options.challenge, origin, crossOrigin: false }));
+  return { challengeId, response: { id: b64u(id), rawId: b64u(id), type: 'public-key', clientExtensionResults: {}, response: { clientDataJSON: b64u(clientDataJSON), attestationObject: b64u(attestationObject), transports: ['internal'] } } };
 }
 
 // Verse passkey-bevestiging (`confirm`) voor stappen die blijvende toegang geven.

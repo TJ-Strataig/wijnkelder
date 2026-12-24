@@ -39,6 +39,9 @@ route('POST', '/api/auth/register/options', auth.registerOptions, { auth: false 
 route('POST', '/api/auth/register/verify', auth.registerVerify, { auth: false });
 route('POST', '/api/auth/login/options', auth.loginOptions, { auth: false });
 route('POST', '/api/auth/login/verify', auth.loginVerify, { auth: false });
+route('POST', '/api/auth/move', auth.startMove, { auth: false });
+route('POST', '/api/auth/move/options', auth.moveOptions, { auth: false });
+route('POST', '/api/auth/move/verify', auth.finishMove, { auth: false });
 route('GET',  '/api/photos/:key+', wines.getPhoto, { auth: false }); // beveiligd met ondertekende, verlopende link
 route('GET',  '/api/news/image', news.newsImage, { auth: false }); // idem: alleen foto's uit de nieuwsfeeds, ondertekend
 route('POST', '/api/links/token', links.token, { auth: false }); // server-naar-server: eenmalige code + PKCE
@@ -234,6 +237,7 @@ export default {
       if (origin && !cors['Access-Control-Allow-Origin'] && !url.pathname.startsWith('/api/photos/') && url.pathname !== '/api/news/image') {
         throw new HttpError(403, 'Oorsprong niet toegestaan.');
       }
+      if (origin) env = { ...env, SITE_ORIGIN: origin }; // bepaalt bij welk adres een passkey hoort (auth.js)
 
       let match = null;
       let methodMismatch = false;

@@ -124,3 +124,43 @@ jobs:
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
+
+  # De webapp op het eigen adres (Cloudflare). Los van GitHub Pages: mislukt dit, dan blijft het bestaande adres gewoon werken.
+  web-eigen-adres:
+    needs: [changes, checks, api]
+    if: >-
+      ${{ !cancelled() && needs.checks.result == 'success' &&
+          needs.changes.outputs.web == 'true' &&
+          (needs.api.result == 'success' ||
+           (needs.changes.outputs.api == 'false' && needs.api.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+        working-directory: api
+      # Zelfde stappen als bij GitHub Pages hierboven.
+      - name: Versie en controlegetallen in de service worker zetten
+        run: |
+          sed -i -E "s/(wijnkelder-shell-v[0-9]+)'/\1-${GITHUB_SHA::7}'/" web/sw.js
+          grep -q -- "-${GITHUB_SHA::7}'" web/sw.js
+          node api/scripts/sw-integrity.mjs
+      # Het adres koppelen vraagt het recht "Workers Routes" op het domein. Heeft het token dat niet, dan gaan alleen de
+      # bestanden live en koppel je het adres één keer in het dashboard (README, "Verhuizing naar een eigen adres").
+      - name: Webapp publiceren
+        working-directory: api
+        run: |
+          npx wrangler deploy -c wrangler.web.toml --domain wijnkelder.wijnproefnotities.app && exit 0
+          echo "::warning::Het adres kon niet worden gekoppeld; alleen de bestanden worden gepubliceerd."
+          npx wrangler deploy -c wrangler.web.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
