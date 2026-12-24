@@ -72,7 +72,12 @@ function renderOld(main, query) {
   const box = card(main, 'Wijnkelder is verhuisd');
   const error = el('p', { class: 'small badge bad', role: 'alert', hidden: true });
   box.append(el('p', {}, 'Het nieuwe adres is ', el('strong', { text: newHost() }), '. Je wijnen, foto’s en koppelingen blijven zoals ze zijn.'),
-    el('p', { class: 'small muted', text: 'Overstappen kan in een minuut: bevestig hier met je passkey en maak daarna op het nieuwe adres een nieuwe.' }));
+    el('p', { text: 'Zo stap je over, in ongeveer een minuut:' }),
+    el('ol', { style: { textAlign: 'left', paddingLeft: '1.4rem', margin: '0 0 1rem' } }, [
+      'Tik op Overstappen en bevestig met je passkey, zoals je gewend bent bij het inloggen.',
+      'Maak op het nieuwe adres een nieuwe passkey. Daarmee log je voortaan in.',
+      'Staat de app op je beginscherm? Verwijder dan daarna het oude pictogram, open het nieuwe adres in je browser en kies “Zet op beginscherm”.',
+    ].map((text) => el('li', { style: { marginBottom: '0.4rem' }, text }))));
   if (!passkeysSupported()) {
     box.append(el('p', { class: 'badge bad', text: 'Deze browser ondersteunt geen passkeys. Open deze pagina in Safari of Chrome.' }));
     return;
