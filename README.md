@@ -303,7 +303,7 @@ De uitbreidingen worden in deze vaste volgorde toegepast: `0006_selecties.sql`, 
 - Brave Search API: gratis tier (2.000 zoekopdrachten/maand) — alleen nodig als je prijsindicaties op echte webresultaten wilt baseren.
 
 ## Bijwerken van een bestaande installatie
-Ontwikkelen op een werkbranch publiceert geen wijzigingen aan de live app. De hierboven beschreven, afzonderlijk goedgekeurde publicatieproef kan wel een tijdelijke testworker maken en verwijderen. Pas een relevante push/merge naar `main` of een bewuste handmatige release start de productiepublicatieroute. Zolang repository, Pages-instellingen, Worker-naam en configuratie gelijk blijven, blijft het adres `https://tj-strataig.github.io/wijnkelder/` hetzelfde.
+Ontwikkelen op een werkbranch publiceert geen wijzigingen aan de live app. De hierboven beschreven, afzonderlijk goedgekeurde publicatieproef kan wel een tijdelijke testworker maken en verwijderen. Pas een relevante push/merge naar `main` of een bewuste handmatige release start de productiepublicatieroute. Zolang repository, Pages-instellingen, Worker-naam en configuratie gelijk blijven, blijft het adres `https://wijnkelder.wijnproefnotities.app/` hetzelfde.
 
 Bewaar alle installatiegebonden waarden in `api/wrangler.toml` en heel `web/config.js`; neem deze bestanden niet automatisch over uit een zip of andere sessie. Het TOML-bestand moet UTF-8 **zonder BOM** blijven, ook bij opslaan vanuit Windows PowerShell.
 
