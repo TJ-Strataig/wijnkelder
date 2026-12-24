@@ -198,15 +198,15 @@ export function isoDate(v, { name = 'datum' } = {}) {
 
 export async function rateLimit(env, key, limit, windowSeconds) {
   const now = Math.floor(Date.now() / 1000);
-  const row = await gdb(env).prepare('SELECT window_start, count FROM rate_limits WHERE key = ?').bind(key).first();
-  if (!row || now - row.window_start >= windowSeconds) {
-    await gdb(env).prepare(
-      'INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET window_start = excluded.window_start, count = 1'
-    ).bind(key, now).run();
-    return;
-  }
-  if (row.count >= limit) throw new HttpError(429, 'Te veel verzoeken. Probeer het later opnieuw.');
-  await gdb(env).prepare('UPDATE rate_limits SET count = count + 1 WHERE key = ?').bind(key).run();
+  // Controleren en ophogen in één opdracht, zodat gelijktijdige verzoeken niet samen boven de limiet komen.
+  const res = await gdb(env).prepare(
+    `INSERT INTO rate_limits (key, window_start, count) VALUES (?1, ?2, 1)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN ?2 - window_start >= ?3 THEN 1 ELSE count + 1 END,
+       window_start = CASE WHEN ?2 - window_start >= ?3 THEN ?2 ELSE window_start END
+     WHERE ?2 - window_start >= ?3 OR count < ?4`
+  ).bind(key, now, windowSeconds, limit).run();
+  if (!res.meta.changes) throw new HttpError(429, 'Te veel verzoeken. Probeer het later opnieuw.');
 }
 
 // ---- AI-gebruik ----------------------------------------------------------------------------
@@ -297,6 +297,32 @@ export async function getOwnPhoto(env, key) {
   return photoBelongs(env, obj) ? obj : null;
 }
 
+// Kleine versie voor lijsten; staat naast het origineel in dezelfde bucket en wordt er altijd samen mee verwijderd.
+export function thumbKey(key) {
+  return key.replace(/^labels\//, 'thumbs/').replace(/\.[a-z]+$/, '.jpg');
+}
+
+export async function deletePhotoFiles(env, keys) {
+  for (const key of keys) await env.FOTOS.delete([key, thumbKey(key)]);
+}
+
+// Verwijdert foto's waar geen wijn, wachtrij-item of chatbericht (meer) naar verwijst. Aanroepen nadat de rijen weg zijn.
+export async function deleteUnusedPhotos(env, keys) {
+  const unused = new Set(keys.filter(isValidPhotoKey));
+  const all = [...unused];
+  for (let i = 0; i < all.length; i += 90) {
+    const part = all.slice(i, i + 90);
+    const marks = part.map((_, n) => `?${n + 1}`).join(', ');
+    for (const [table, front] of [['wines', 'label_image_key'], ['intake_queue', 'label_image_key'], ['chat_messages', 'image_key']]) {
+      const rows = (await env.DB.prepare(`SELECT ${front} AS front, back_image_key AS back FROM ${table} WHERE ${front} IN (${marks}) OR back_image_key IN (${marks})`).bind(...part).all()).results;
+      for (const r of rows) { unused.delete(r.front); unused.delete(r.back); }
+    }
+  }
+  const files = [...unused].flatMap((key) => [key, thumbKey(key)]);
+  for (let i = 0; i < files.length; i += 1000) await env.FOTOS.delete(files.slice(i, i + 1000)); // R2: hoogstens 1000 per keer
+  return unused.size;
+}
+
 export function isValidPhotoKey(key) {
   return typeof key === 'string' && PHOTO_KEY_RE.test(key);
 }
@@ -306,9 +332,13 @@ function photoMessage(key, exp) {
   return new TextEncoder().encode(`${exp}\n${key}`);
 }
 
-export async function signPhotoUrl(env, key, ttlSeconds = 3600) {
+// De verlooptijd is afgerond op blokken van 6 uur: binnen een blok krijgt een foto steeds dezelfde link, zodat de
+// browser zijn bewaarde kopie herkent. Een link werkt daardoor minstens 6 en hoogstens 12 uur.
+export const PHOTO_BLOCK_SECONDS = 6 * 3600;
+
+export async function signPhotoUrl(env, key, now = Date.now()) {
   if (!isValidPhotoKey(key)) return null;
-  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const exp = (Math.floor(now / 1000 / PHOTO_BLOCK_SECONDS) + 2) * PHOTO_BLOCK_SECONDS;
   const k = await hmacKey(env.SESSION_SECRET);
   const sig = await crypto.subtle.sign('HMAC', k, photoMessage(key, exp));
   return `/api/photos/${encodeURIComponent(key)}?exp=${exp}&sig=${b64url(new Uint8Array(sig))}`;

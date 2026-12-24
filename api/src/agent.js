@@ -3,7 +3,7 @@
 //  1. Onderwerpcontrole VOOR het antwoord (aparte, goedkope classificatie) → off-topic wordt beleefd afgewezen zonder de agent te raadplegen.
 //  2. Systeeminstructie die alleen wijn toestaat en elk ander verzoek laat afwijzen.
 //  3. Gereedschappen die uitsluitend wijngegevens kunnen lezen/schrijven — de agent kán niets anders.
-import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, photoMeta, isValidPhotoKey, signPhotoUrl, logActivity, WINE_TYPES, BOTTLE_REMOVE_REASONS, jsonObject, aiLimit, keepAlive } from './util.js';
+import { HttpError, json, readJson, uuid, nowIso, str, num, rateLimit, photoMeta, isValidPhotoKey, deleteUnusedPhotos, signPhotoUrl, logActivity, WINE_TYPES, BOTTLE_REMOVE_REASONS, jsonObject, aiLimit, keepAlive } from './util.js';
 import { chatJson, chatWithTools, PAIRING_RULES, TOOL_RESULT_MAX } from './ai.js';
 import { findDuplicateWine, WINE_LIST_SQL } from './wines.js';
 import { drinkStatus, currentYear, DRINK_STATUSES, DRINK_STATUS_LABELS } from './drinkStatus.js';
@@ -328,7 +328,9 @@ export async function history(req, env, { user }) {
 }
 
 export async function clearHistory(req, env, { user }) {
-  await env.DB.prepare('DELETE FROM chat_messages WHERE user_id = ?').bind(user.id).run();
+  const rows = (await env.DB.prepare('DELETE FROM chat_messages WHERE user_id = ? RETURNING image_key, back_image_key').bind(user.id).all()).results;
+  // Foto's die inmiddels bij een wijn of in de wachtrij horen, blijven staan.
+  await deleteUnusedPhotos(env, rows.flatMap((r) => [r.image_key, r.back_image_key])).catch((e) => console.error('chatfoto\'s opruimen', e));
   return json({ ok: true });
 }
 

@@ -16,8 +16,8 @@ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 export function backupContext(env) {
   if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_REPOSITORY !== 'TJ-Strataig/wijnkelder' ||
-      env.GITHUB_REF !== 'refs/heads/main' || env.GITHUB_EVENT_NAME !== 'workflow_dispatch') {
-    throw new Error('De back-up draait alleen handmatig vanaf main in GitHub Actions.');
+      env.GITHUB_REF !== 'refs/heads/main' || !['schedule', 'workflow_dispatch'].includes(env.GITHUB_EVENT_NAME)) {
+    throw new Error('De back-up draait alleen gepland of handmatig vanaf main in GitHub Actions.');
   }
   if (!/^[1-9]\d{0,19}$/.test(env.GITHUB_RUN_ID || '') || !/^[1-9]\d{0,5}$/.test(env.GITHUB_RUN_ATTEMPT || '')) throw new Error('Ongeldige GitHub-runidentiteit.');
   if (!/^[a-f0-9]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID || '') || !env.CLOUDFLARE_API_TOKEN) throw new Error('Cloudflare-instellingen ontbreken of zijn ongeldig.');

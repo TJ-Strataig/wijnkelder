@@ -24,7 +24,7 @@ await mock.module('../../web/js/util.js', { namedExports: {
   modal() {},
 } });
 await mock.module('../../web/js/api.js', { namedExports: {
-  photoUrl: (url) => url,
+  session: {}, photoUrl: (url) => url,
   api: {
     get: async (path) => {
       calls.push({ method: 'GET', path });

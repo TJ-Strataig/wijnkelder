@@ -103,6 +103,10 @@ export async function linkSyncTastings(req, env, { user }) {
   const existing = (await env.DB.prepare(
     'SELECT id, external_id, external_updated_at, wine_id FROM tasting_notes WHERE user_id = ? AND source = ?'
   ).bind(user.id, SOURCE).all()).results;
+  // Een lege lijst (of een met alleen onleesbare notities) zou alles wissen. Dat mag alleen als Wijnnotities uitdrukkelijk zegt dat er geen notities meer zijn.
+  if (!incoming.size && existing.length && (invalid || body.confirm_empty !== true)) {
+    throw new HttpError(409, 'Lege lijst geweigerd: er staan nog proefnotities. Stuur confirm_empty mee als ze echt weg mogen.');
+  }
   const byExt = new Map(existing.map((r) => [r.external_id, r]));
   // Oude wijnkeldernotities van dit lid die naar Wijnnotities zijn overgezet (zie hieronder), in één keer opgezocht.
   const oldIds = [...new Set([...incoming.values()]

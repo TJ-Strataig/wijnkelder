@@ -5,7 +5,7 @@ import { gdb } from './tenant.js';
 import { removeShare } from './share.js';
 import {
   HttpError, json, noContent, readJson, uuid, nowIso, str, num, bool, strArray, oneOf, isoDate, quantity,
-  WINE_TYPES, BOTTLE_REMOVE_REASONS, signPhotoUrl, verifyPhotoSig, isValidPhotoKey, photoMeta, getOwnPhoto, safeHttpsUrl, logActivity, SECURITY_HEADERS, hasAiConfidence,
+  WINE_TYPES, BOTTLE_REMOVE_REASONS, signPhotoUrl, verifyPhotoSig, isValidPhotoKey, photoMeta, getOwnPhoto, thumbKey, deletePhotoFiles, PHOTO_BLOCK_SECONDS, rateLimit, safeHttpsUrl, logActivity, SECURITY_HEADERS, hasAiConfidence,
 } from './util.js';
 import { validateSlot, PLACE_SQL } from './locations.js';
 import { attachTastingsToBottles, detachTastingsFromBottle, parseDetails, SOURCE as WIJNNOTITIES } from './tastingSync.js';
@@ -378,7 +378,7 @@ export async function deleteWine(req, env, { user, params }) {
   if (consumed > 0) {
     throw new HttpError(409, 'Deze wijn heeft historie. Verwijder de flessen via "fles verwijderen" zodat de historie behouden blijft.');
   }
-  for (const key of [w.label_image_key, w.back_image_key]) if (key) await env.FOTOS.delete(key).catch(() => {});
+  await deletePhotoFiles(env, [w.label_image_key, w.back_image_key].filter(Boolean)).catch(() => {});
   await env.DB.prepare('DELETE FROM wines WHERE id = ?').bind(params.id).run();
   await removeShare(env, params.id);
   await logActivity(env, user.id, 'wine.deleted', 'wine', params.id, { name: w.name });
@@ -668,6 +668,25 @@ export async function uploadPhoto(req, env, { user }) {
   return json({ key, url: await signPhotoUrl(env, key) }, 201);
 }
 
+// POST /api/thumbs/:key — kleine versie (JPEG) van een bestaande foto. De webapp maakt die zodra een lijst nog het
+// origineel krijgt. Bestaat hij al, dan verandert er niets.
+const MAX_THUMB_BYTES = 200_000;
+export async function uploadThumb(req, env, { user, params }) {
+  const key = decodeURIComponent(params.key);
+  if (!isValidPhotoKey(key)) throw new HttpError(400, 'Ongeldige sleutel.');
+  await rateLimit(env, `thumb:${user.id}`, 1000, 3600);
+  if (Number(req.headers.get('Content-Length') || 0) > MAX_THUMB_BYTES) throw new HttpError(413, 'Kleine foto is te groot.');
+  const buf = await req.arrayBuffer();
+  if (buf.byteLength > MAX_THUMB_BYTES) throw new HttpError(413, 'Kleine foto is te groot.');
+  const start = new Uint8Array(buf.slice(0, 3));
+  if (start[0] !== 0xff || start[1] !== 0xd8 || start[2] !== 0xff) throw new HttpError(415, 'Alleen JPEG is toegestaan.');
+  if (!(await getOwnPhoto(env, key))) throw new HttpError(404, 'Foto niet gevonden.');
+  if (!(await env.FOTOS.get(thumbKey(key)))) {
+    await env.FOTOS.put(thumbKey(key), buf, { httpMetadata: { contentType: 'image/jpeg' }, customMetadata: photoMeta(env, user) });
+  }
+  return noContent();
+}
+
 export async function getPhoto(req, env, { params }) {
   const url = new URL(req.url);
   const key = decodeURIComponent(params.key);
@@ -675,12 +694,15 @@ export async function getPhoto(req, env, { params }) {
   const ok = await verifyPhotoSig(env, key, url.searchParams.get('exp'), url.searchParams.get('sig'));
   if (!ok) throw new HttpError(403, 'Link verlopen.');
   const demoSvg = demoLabelSvg(key); // de verzonnen flessen van de demo staan niet in de opslag
-  const obj = demoSvg ? { body: demoSvg, httpMetadata: { contentType: 'image/svg+xml' } } : await env.FOTOS.get(key);
+  const small = !demoSvg && url.searchParams.get('size') === 'thumb';
+  const thumb = small ? await env.FOTOS.get(thumbKey(key)) : null;
+  const obj = demoSvg ? { body: demoSvg, httpMetadata: { contentType: 'image/svg+xml' } } : thumb || await env.FOTOS.get(key);
   if (!obj) throw new HttpError(404, 'Foto niet gevonden.');
   return new Response(obj.body, {
     headers: {
       'Content-Type': obj.httpMetadata?.contentType || 'image/jpeg',
-      'Cache-Control': 'private, max-age=3000',
+      // Foto's veranderen nooit onder dezelfde sleutel. Nog geen kleine versie: kort bewaren, zodat die er snel voor in de plaats komt.
+      'Cache-Control': `private, max-age=${small && !thumb ? 300 : PHOTO_BLOCK_SECONDS}`,
       'X-Content-Type-Options': 'nosniff',
       'Cross-Origin-Resource-Policy': 'cross-origin',
       'Content-Security-Policy': "default-src 'none'",
@@ -698,6 +720,6 @@ export async function deletePhoto(req, env, { params, user }) {
   const chat = await env.DB.prepare('SELECT user_id FROM chat_messages WHERE image_key = ?1 OR back_image_key = ?1').bind(key).first();
   if (chat && chat.user_id !== user.id) throw new HttpError(403, 'Deze foto hoort bij het gesprek van iemand anders.');
   if (!(await getOwnPhoto(env, key))) return noContent(); // niet (meer) aanwezig, of van een ander huishouden
-  await env.FOTOS.delete(key);
+  await deletePhotoFiles(env, [key]);
   return noContent();
 }

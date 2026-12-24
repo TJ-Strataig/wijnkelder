@@ -9,7 +9,7 @@
 // verlopen aanvragen verdwijnen met de bestaande opschoning.
 import { HttpError, json, readJson, uuid, randomToken, sha256Hex, nowIso, plusIso, str, rateLimit, logActivity } from './util.js';
 import { gdb, tenantEnv } from './tenant.js';
-import { isOwner } from './auth.js';
+import { isOwner, requirePasskey } from './auth.js';
 import { broadcast } from './sommelier.js';
 
 const PENDING = 'aanvraag:';
@@ -88,6 +88,7 @@ export async function decideMemberRequest(req, env, { user, params, ctx }) {
 // Na goedkeuring: de link maken, of een nieuwe als de vorige kwijt is (de oude werkt dan niet meer).
 export async function createMemberLink(req, env, { user, params }) {
   requireOwnCellar(user);
+  await requirePasskey(env, user, (await readJson(req, 20_000)).confirm); // de link geeft blijvende toegang
   const token = randomToken(32);
   const row = await gdb(env).prepare(
     `UPDATE invites SET token_hash = ?, expires_at = ?

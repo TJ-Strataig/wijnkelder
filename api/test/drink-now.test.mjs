@@ -40,7 +40,7 @@ test('startscherm: Openen gaat via de gewone afboekdialoog en daarna klopt de vo
   globalThis.sessionStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
   await mock.module('../../web/js/util.js', { namedExports: { ...util, el, clear, toast() {}, debounce: (fn) => fn, modal: (d) => dialogs.push(d),
     field: (label, node) => el('label', {}, label, node), input: (a) => el('input', a), select: (_o, a) => el('select', a), checkbox: (l, a) => { const input = el('input', a); return { input, wrap: el('label', {}, input, l) }; } } });
-  await mock.module('../../web/js/api.js', { namedExports: { photoUrl: (u) => u, api: {
+  await mock.module('../../web/js/api.js', { namedExports: { session: {}, photoUrl: (u) => u, api: {
     get: async (path) => { const w = db.get(path.split('/').pop()); return { wine: w, bottles: Array.from({ length: w.bottles_in_cellar }, (_, i) => ({ id: `${w.id}${i}`, status: 'in_cellar' })), tastings: [] }; },
     post: async (path, body) => { posts.push([path, body.reason]); db.get(path.split('/')[3]).bottles_in_cellar--; return {}; },
   } } });

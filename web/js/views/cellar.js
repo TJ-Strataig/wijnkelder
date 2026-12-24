@@ -1,7 +1,7 @@
 // Overzicht van de kelder met zoeken, filters en sorteren. Met "Selecteren" kies je tegels om ze in één keer te
 // verwijderen of door de AI te laten controleren (dezelfde acties als in het Wijnoverzicht).
 import { el, clear, select, checkbox, typeLabel, TYPE_LABELS, TYPE_ICONS, stars, drinkStatus, uniqSorted, debounce } from '../util.js';
-import { photoUrl } from '../api.js';
+import { thumbImg } from '../thumb.js';
 import { loadWines, invalidateWines } from '../data.js';
 import { bulkActions, MAX_AI_BATCH } from '../bulkActions.js';
 import { drinkNowGroups } from '../drinkNow.js';
@@ -86,7 +86,7 @@ export function wineCard(w, { select: sel } = {}) {
     ? el('div', { class: `wine-card selectable${sel.checked ? ' selected' : ''}`, role: 'checkbox', 'aria-checked': String(!!sel.checked), tabindex: '0', dataset: { id: w.id } })
     : el('a', { class: 'wine-card', href: `#/wijn/${w.id}` });
   const thumb = el('div', { class: 'thumb' });
-  if (w.label_image_url) thumb.append(el('img', { src: photoUrl(w.label_image_url), alt: '', loading: 'lazy' }));
+  if (w.label_image_url) thumb.append(thumbImg(w.label_image_url));
   else thumb.append(el('span', { class: 'placeholder', text: TYPE_ICONS[w.type] || '🍇' }));
   thumb.append(el('span', { class: `type-stripe type-${w.type}` }));
   thumb.append(el('span', { class: 'count-badge', text: `${w.bottles_in_cellar} ×` }));
@@ -151,7 +151,7 @@ export function timelineRow(w, axis, { select: sel } = {}) {
     ? el('div', { class: `wine-row selectable${sel.checked ? ' selected' : ''}`, role: 'checkbox', 'aria-checked': String(!!sel.checked), tabindex: '0', dataset: { id: w.id } })
     : el('a', { class: 'wine-row', href: `#/wijn/${w.id}` });
   const thumb = el('div', { class: 'thumb' });
-  if (w.label_image_url) thumb.append(el('img', { src: photoUrl(w.label_image_url), alt: '', loading: 'lazy' }));
+  if (w.label_image_url) thumb.append(thumbImg(w.label_image_url));
   else thumb.append(el('span', { class: 'placeholder', text: TYPE_ICONS[w.type] || '🍇' }), el('span', { class: `type-stripe type-${w.type}` }));
   if (sel) thumb.append(selectMark(row, sel));
   const drink = timelineSpan(w.drink_from || w.peak_from, w.drink_until || w.peak_until, axis);

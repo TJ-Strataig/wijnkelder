@@ -45,7 +45,7 @@ test('scherm: periode en tempo wisselen, na openen verdwijnt de fles uit het pla
   const store = new Map();
   globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
   await mock.module('../../web/js/util.js', { namedExports: { ...util, el, clear } });
-  await mock.module('../../web/js/api.js', { namedExports: { photoUrl: (u) => u, api: { get: async () => ({ consumedPerMonth: [] }) } } });
+  await mock.module('../../web/js/api.js', { namedExports: { session: {}, photoUrl: (u) => u, api: { get: async () => ({ consumedPerMonth: [] }) } } });
   await mock.module('../../web/js/data.js', { namedExports: { loadWines: async () => stock, invalidateWines() {} } });
   await mock.module('../../web/js/views/wine.js', { namedExports: { openBottle: async (id, reload) => { stock = stock.filter((w) => w.id !== id); await reload(); } } });
   const { render } = await import('../../web/js/views/plan.js');

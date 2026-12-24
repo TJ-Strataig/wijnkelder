@@ -19,11 +19,12 @@ Dit document beschrijft hoe de app is beveiligd en welke keuzes daarbij zijn gem
 
 ## Sessies
 - Na een geslaagde passkey-login krijgt de browser een willekeurig sessietoken (256 bits). In de database staat alleen de **hash**; een databaselek levert dus geen bruikbare tokens op.
-- Sessies verlopen na 30 dagen inactiviteit en na maximaal 90 dagen. Uitloggen (ook "overal uitloggen") maakt tokens direct ongeldig.
+- Sessies verlopen na 30 dagen inactiviteit en na maximaal 90 dagen. Uitloggen (ook "overal uitloggen") maakt tokens direct ongeldig. Bij "overal uitloggen" vervallen standaard ook de koppelingen met Claude en Wijnnotities van dat lid (uit te vinken); passkeys blijven bestaan en controleer je zelf in *Mijn passkeys*.
+- **Een sessie alleen geeft geen blijvende toegang.** Een passkey toevoegen, een app of Claude koppelen, Claude schrijfrechten geven, iemand uitnodigen en een link voor een aangevraagd lid maken vragen elk een verse bevestiging met een passkey van het lid zelf (`POST /api/auth/confirm/options`, daarna `confirm` in het verzoek; eenmalig, 5 minuten geldig).
 - Het token wordt als `Authorization: Bearer` meegestuurd. Omdat webapp (GitHub Pages) en API (Cloudflare Workers) op verschillende domeinen draaien, zijn cookies onbetrouwbaar (Safari blokkeert third-party cookies). Bearer-tokens zijn daarnaast **immuun voor CSRF**. Het token staat in `localStorage`; het risico daarvan (XSS) wordt beperkt door de maatregelen hieronder.
 
 ## Bescherming tegen XSS en injectie
-- **Strikte Content Security Policy** in `web/index.html`: alleen eigen scripts en stijlen, geen inline scripts, geen externe bibliotheken of fonts, `object-src 'none'`, `base-uri 'none'`.
+- **Strikte Content Security Policy** in `web/index.html`: alleen eigen scripts en stijlen, gegevensverkeer alleen met het eigen API-adres (geen jokerteken op `workers.dev`), geen inline scripts, geen externe bibliotheken of fonts, `object-src 'none'`, `base-uri 'none'`.
 - De frontend gebruikt **nooit `innerHTML`**; alle tekst wordt via `textContent` gezet. De hulpfunctie `el()` gooit een fout als iemand het toch probeert.
 - Alle invoer wordt op de server gevalideerd (lengte, type, toegestane waarden) met **geparametriseerde SQL** (geen string-concatenatie).
 - Beveiligingsheaders op elk API-antwoord (`nosniff`, `frame DENY`, `no-referrer`, HSTS, `no-store`).
@@ -42,8 +43,9 @@ Dit document beschrijft hoe de app is beveiligd en welke keuzes daarbij zijn gem
 
 ## Foto's
 - Etiketfoto's staan in een **privé** R2-bucket, nooit publiek. Alleen de foto's van een gedeelde wijn zijn via de deellink te zien.
-- Ze worden geserveerd via **ondertekende links** (HMAC-SHA256 met `SESSION_SECRET`) die na een uur verlopen. Zonder geldige handtekening is een foto niet op te vragen, ook niet als iemand de sleutel raadt.
-- Foto's worden in de browser verkleind vóór upload (max 1600 px), wat privacy-vriendelijker en goedkoper is.
+- Ze worden geserveerd via **ondertekende links** (HMAC-SHA256 met `SESSION_SECRET`) die na 6 tot 12 uur verlopen. Binnen een blok van 6 uur is de link van een foto gelijk, zodat de browser zijn kopie kan hergebruiken. Zonder geldige handtekening is een foto niet op te vragen, ook niet als iemand de sleutel raadt.
+- Foto's worden in de browser verkleind vóór upload (max 1600 px), wat privacy-vriendelijker en goedkoper is. Voor lijsten staat er een kleine versie (max 640 px, `thumbs/…`) naast, met dezelfde toegangsregels; die wordt altijd samen met het origineel verwijderd.
+- Wie een gesprek wist, een wachtrij-item verwijdert of de wachtrij opruimt, verwijdert ook de foto's daarvan, tenzij een wijn, wachtrij-item of ander gesprek ze nog gebruikt.
 
 ## AI en externe diensten
 - Alleen de server praat met het AI-model en de zoek-API; sleutels komen nooit in de browser of in de repository.
@@ -156,7 +158,7 @@ Opnieuw gecontroleerd en in orde bevonden: router/autorisatie, WebAuthn-flow, SQ
 - **Proefnotitieomgeving aanvragen**: alleen een ingelogd lid van een eigen wijnkelder maakt een aanvraagcode (256 bits, alleen als hash bewaard, 1 uur geldig, eenmalig, max. 10 per dag). De code staat achter de `#` en levert de Wijnproefnotities-server alleen id en naam op, geen toegang tot de wijnkelder. Vastleggen welk account bij de wijnkelder hoort kan alleen met de koppelsleutel van de hoofdbeheerder (`POST /api/link/admin/notes-requests`), en alleen als het lid zelf een aanvraag heeft gedaan en er geen actieve koppeling is. Ook daarna is toestemming met de eigen passkey nodig om te koppelen.
 - De koppel-API geeft geen aankoopprijzen, geschatte waarde, eigen wijnnotities of beheerfuncties. Flessen naar de historie verplaatsen gebeurt alles-of-niets en wordt in het activiteitenlog vastgelegd met `via: Wijnnotities`.
 - Nieuwe proefnotities kunnen niet meer via de wijnkelder-API worden aangemaakt (`POST /api/wines/:id/tastings` geeft 410; een meegestuurde `tasting` bij bijboeken of afboeken geeft 400 zonder wijzigingen).
-- Proefnotities komen alleen binnen via `POST /api/link/tastings/sync` met de koppelsleutel. Elke notitie wordt opgeslagen onder het lid van die sleutel; de route kan alleen notities met `source = 'wijnnotities'` van dat lid toevoegen, wijzigen of verwijderen, en een oude wijnkeldernotitie alleen overnemen als die van hetzelfde lid is. Andermans notities en in de wijnkelder gemaakte notities van anderen blijven onaangeroerd. Alle velden worden ingekort tot vaste lengtes, alleen bekende velden worden bewaard (`details` is een vaste lijst), maximaal 2.000 notities en 4 MB per verzoek. De tekst wordt in de app alleen als tekst getoond (geen HTML). Privé-notities stuurt Wijnnotities niet mee.
+- Proefnotities komen alleen binnen via `POST /api/link/tastings/sync` met de koppelsleutel. Elke notitie wordt opgeslagen onder het lid van die sleutel; de route kan alleen notities met `source = 'wijnnotities'` van dat lid toevoegen, wijzigen of verwijderen, en een oude wijnkeldernotitie alleen overnemen als die van hetzelfde lid is. Andermans notities en in de wijnkelder gemaakte notities van anderen blijven onaangeroerd. Alle velden worden ingekort tot vaste lengtes, alleen bekende velden worden bewaard (`details` is een vaste lijst), maximaal 2.000 notities en 4 MB per verzoek. Een lege lijst wordt geweigerd (409) zolang er notities staan, tenzij `confirm_empty: true` meekomt. De tekst wordt in de app alleen als tekst getoond (geen HTML). Privé-notities stuurt Wijnnotities niet mee.
 
 ## AI-sleutel
 

@@ -14,7 +14,7 @@ const bottles = [
 const activity = [{ at: '2026-12-09 10:00:00', user_name: 'Tije', action: 'bottle.removed', details: { name: 'Musar' } }, { at: '2026-12-08 10:00:00', user_name: null, action: 'wine.created', details: {} }];
 let wines = async () => [{ id: 'w1', label_image_url: '/foto/w1' }];
 await mock.module('../../web/js/util.js', { namedExports: { ...util, el, clear, select: (_options, attrs) => el('select', attrs) } });
-await mock.module('../../web/js/api.js', { namedExports: { photoUrl: (url) => url, api: { get: async (path) => (path === '/api/tastings' ? { tastings } : { bottles, activity }) } } });
+await mock.module('../../web/js/api.js', { namedExports: { session: {}, photoUrl: (url) => url, api: { get: async (path) => (path === '/api/tastings' ? { tastings } : { bottles, activity }) } } });
 await mock.module('../../web/js/data.js', { namedExports: { loadWines: () => wines(), invalidateWines() {} } });
 await mock.module('../../web/js/lightbox.js', { namedExports: { zoomable: (img) => img } });
 const { render } = await import('../../web/js/views/history.js');

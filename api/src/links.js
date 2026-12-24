@@ -15,7 +15,7 @@ import {
 } from './util.js';
 import { attachTastingsToBottles } from './tastingSync.js';
 import { gdb } from './tenant.js';
-import { makeInvite, isOwner } from './auth.js';
+import { makeInvite, isOwner, requirePasskey } from './auth.js';
 
 const CLIENTS = { wijnnotities: { name: 'Wijnnotities', redirectEnv: 'WIJNNOTITIES_REDIRECT' } };
 // Namen in het overzicht; 'claude' is geen OAuth-client (geen authorize/token-stroom), alleen een zelf aangemaakte sleutel.
@@ -42,7 +42,7 @@ async function sha256B64url(text) {
 // ---- stap 1: ingelogd lid geeft toestemming (vanuit de wijnkelder-webapp) ----------------------------------
 
 export async function authorize(req, env, { user }) {
-  const body = await readJson(req, 5000);
+  const body = await readJson(req, 20_000);
   const c = client(env, body.client);
   if (body.redirect_uri !== c.redirect) throw new HttpError(400, 'Ongeldig terugkeeradres.');
   if (typeof body.state !== 'string' || !B64URL(16, 200).test(body.state)) throw new HttpError(400, 'Ongeldige koppelaanvraag (state).');
@@ -50,6 +50,7 @@ export async function authorize(req, env, { user }) {
     throw new HttpError(400, 'Ongeldige koppelaanvraag (PKCE).');
   }
   await rateLimit(env, `link-authorize:${user.id}`, 20, 3600);
+  await requirePasskey(env, user, body.confirm);
   const code = randomToken(32);
   await gdb(env).prepare('DELETE FROM app_link_codes WHERE expires_at < ?').bind(nowIso()).run();
   await gdb(env).prepare(
@@ -211,11 +212,12 @@ const MAX_CLAUDE_LINKS = 3;
 
 export async function createClaudeLink(req, env, { user }) {
   await rateLimit(env, `claude-link:${user.id}`, 10, 3600);
-  const body = await readJson(req, 1000);
+  const body = await readJson(req, 20_000);
   const write = body.write === true;
   const active = (await gdb(env).prepare('SELECT COUNT(*) AS n FROM app_links WHERE user_id = ? AND client IN (?, ?) AND revoked_at IS NULL AND expires_at > ?')
     .bind(user.id, ...CLAUDE_CLIENTS, nowIso()).first()).n;
   if (active >= MAX_CLAUDE_LINKS) throw new HttpError(409, `Je hebt al ${MAX_CLAUDE_LINKS} Claude-koppelingen. Trek er eerst een in.`);
+  await requirePasskey(env, user, body.confirm);
   const token = CLAUDE_PREFIX + randomToken(32);
   const id = uuid();
   const expiresAt = plusIso(CLAUDE_TTL_MS);
@@ -228,8 +230,9 @@ export async function createClaudeLink(req, env, { user }) {
 // Rechten van een bestaande Claude-sleutel wijzigen (alleen lezen ↔ lezen en wijzigen); de sleutel zelf blijft gelijk.
 // Alleen het lid zelf, ingelogd met een passkey-sessie, en alleen voor een actieve sleutel.
 export async function setClaudeWrite(req, env, { user, params }) {
-  const body = await readJson(req, 1000);
+  const body = await readJson(req, 20_000);
   if (typeof body.write !== 'boolean') throw new HttpError(400, 'write moet true of false zijn.');
+  if (body.write) await requirePasskey(env, user, body.confirm); // meer rechten geven vraagt een bevestiging, minder niet
   const client = body.write ? CLAUDE_RW_CLIENT : CLAUDE_CLIENT;
   const res = await gdb(env).prepare('UPDATE app_links SET client = ? WHERE id = ? AND user_id = ? AND client IN (?, ?) AND revoked_at IS NULL AND expires_at > ?')
     .bind(client, params.id, user.id, ...CLAUDE_CLIENTS, nowIso()).run();

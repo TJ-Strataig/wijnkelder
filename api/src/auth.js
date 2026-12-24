@@ -192,8 +192,20 @@ export async function loginVerify(req, env) {
   await rateLimit(env, `login:${clientIp(req)}`, 30, 600);
   const body = await readJson(req, 50_000);
   const ch = await consumeChallenge(env, body.challengeId, 'login');
+  const cred = await verifyPasskey(env, body.response, ch.challenge);
+  const user = await gdb(env).prepare(
+    'SELECT u.id, u.name, u.role, u.household_id, COALESCE(h.disabled, 0) AS household_disabled FROM users u LEFT JOIN households h ON h.id = u.household_id WHERE u.id = ?'
+  ).bind(cred.user_id).first();
+  if (user.household_disabled) throw new HttpError(403, 'Deze wijnkelder is uitgeschakeld.');
+  const token = await createSession(env, req, user.id);
+  await logActivity(tenantEnv(env, user.household_id), user.id, 'user.login', 'user', user.id);
+  return json({ token, user: { id: user.id, name: user.name, role: user.role } });
+}
+
+// Controleert het antwoord van een passkey op een challenge en geeft de bijbehorende rij uit credentials.
+async function verifyPasskey(env, response, expectedChallenge) {
   const { rpID, origin } = rp(env);
-  const credId = body.response?.id;
+  const credId = response?.id;
   if (typeof credId !== 'string') throw new HttpError(400, 'Ongeldig antwoord.');
 
   const cred = await gdb(env).prepare(
@@ -204,8 +216,8 @@ export async function loginVerify(req, env) {
   let verification;
   try {
     verification = await verifyAuthenticationResponse({
-      response: body.response,
-      expectedChallenge: ch.challenge,
+      response,
+      expectedChallenge,
       expectedOrigin: origin,
       expectedRPID: rpID,
       requireUserVerification: true,
@@ -223,18 +235,38 @@ export async function loginVerify(req, env) {
 
   await gdb(env).prepare('UPDATE credentials SET counter = ?, last_used_at = ? WHERE id = ?')
     .bind(verification.authenticationInfo.newCounter, nowIso(), cred.id).run();
-  const user = await gdb(env).prepare(
-    'SELECT u.id, u.name, u.role, u.household_id, COALESCE(h.disabled, 0) AS household_disabled FROM users u LEFT JOIN households h ON h.id = u.household_id WHERE u.id = ?'
-  ).bind(cred.user_id).first();
-  if (user.household_disabled) throw new HttpError(403, 'Deze wijnkelder is uitgeschakeld.');
-  const token = await createSession(env, req, user.id);
-  await logActivity(tenantEnv(env, user.household_id), user.id, 'user.login', 'user', user.id);
-  return json({ token, user: { id: user.id, name: user.name, role: user.role } });
+  return cred;
+}
+
+// ---- verse bevestiging met de eigen passkey -----------------------------------------------------------------
+// Een sessie alleen is niet genoeg voor stappen die blijvende toegang geven (nieuwe passkey, koppeling, uitnodiging):
+// anders kan wie een sessie steelt, zichzelf toegang geven die na uitloggen blijft werken.
+
+export async function confirmOptions(req, env, { user }) {
+  await rateLimit(env, `confirm:${user.id}`, 30, 600);
+  const { rpID } = rp(env);
+  const own = (await gdb(env).prepare('SELECT id, transports FROM credentials WHERE user_id = ?').bind(user.id).all()).results;
+  const options = await generateAuthenticationOptions({ rpID, userVerification: 'required', allowCredentials: own.map(credentialRowToDescriptor), timeout: 120_000 });
+  const challengeId = await storeChallenge(env, 'confirm', options.challenge, { userId: user.id });
+  return json({ challengeId, options });
+}
+
+// `confirm` = { challengeId, response } uit het verzoek; eenmalig en alleen van een passkey van dit lid zelf.
+export async function requirePasskey(env, user, confirm) {
+  if (!confirm || typeof confirm !== 'object') throw new HttpError(403, 'Bevestig dit met je passkey. Lukt dat niet, vernieuw dan eerst de app.');
+  const ch = await consumeChallenge(env, confirm.challengeId, 'confirm');
+  if (ch.user_id !== user.id) throw new HttpError(403, 'Deze bevestiging hoort niet bij dit account.');
+  let cred;
+  try { cred = await verifyPasskey(env, confirm.response, ch.challenge); } catch (e) {
+    throw e.status === 401 ? new HttpError(403, 'Bevestigen met je passkey is mislukt.') : e; // geen 401: de sessie zelf is nog geldig
+  }
+  if (cred.user_id !== user.id) throw new HttpError(403, 'Bevestig met een passkey van je eigen account.');
 }
 
 // ---- extra passkey toevoegen voor een ingelogde gebruiker -------------------
 
 export async function addPasskeyOptions(req, env, { user }) {
+  await requirePasskey(env, user, (await readJson(req, 20_000)).confirm);
   const { rpID, rpName } = rp(env);
   const existing = (await gdb(env).prepare('SELECT id, transports FROM credentials WHERE user_id = ?').bind(user.id).all()).results;
   const options = await generateRegistrationOptions({
@@ -301,8 +333,18 @@ export async function logout(req, env, { user }) {
   return json({ ok: true });
 }
 
+// Met `links: true` vervallen ook de koppelingen (Claude, Wijnnotities) en nog niet ingewisselde koppelcodes.
 export async function logoutEverywhere(req, env, { user }) {
-  await gdb(env).prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id).run();
+  const links = (await readJson(req, 1000)).links === true;
+  const statements = [gdb(env).prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id)];
+  if (links) {
+    statements.push(
+      gdb(env).prepare('UPDATE app_links SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').bind(nowIso(), user.id),
+      gdb(env).prepare("DELETE FROM app_link_codes WHERE user_id = ? AND client = 'wijnnotities'").bind(user.id),
+    );
+  }
+  await gdb(env).batch(statements);
+  if (links) await logActivity(env, user.id, 'link.revoked', 'app_link', null, { app: 'alle koppelingen' });
   return json({ ok: true });
 }
 
@@ -377,9 +419,11 @@ export async function makeInvite(env, actor, { name, role, ownCellar, externalRe
 }
 
 export async function createInvite(req, env, { user }) {
-  const body = await readJson(req, 10_000);
+  requireOwner(user);
+  const body = await readJson(req, 20_000);
   const name = str(body.name, { max: 60, required: true, name: 'Naam' });
   const role = oneOf(body.role, ['admin', 'member'], { name: 'Rol' }) || 'member';
+  await requirePasskey(env, user, body.confirm);
   return json(await makeInvite(env, user, { name, role, ownCellar: body.own_cellar === true }), 201);
 }
 

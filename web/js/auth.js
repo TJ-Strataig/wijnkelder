@@ -88,21 +88,33 @@ export async function registerPasskey({ invite, bootstrap, name }) {
   return result.user;
 }
 
-export async function loginWithPasskey() {
-  const { challengeId, options } = await api.post('/api/auth/login/options');
+async function askPasskey({ challengeId, options }) {
   let cred;
   try {
     cred = await navigator.credentials.get({ publicKey: toRequestOptions(options) });
   } catch (e) {
     throw friendlyError(e);
   }
-  const result = await api.post('/api/auth/login/verify', { challengeId, response: credentialToJSON(cred) });
+  return { challengeId, response: credentialToJSON(cred) };
+}
+
+export async function loginWithPasskey() {
+  const result = await api.post('/api/auth/login/verify', await askPasskey(await api.post('/api/auth/login/options')));
   session.set(result);
   return result.user;
 }
 
-export async function addPasskey(label) {
-  const { challengeId, options } = await api.post('/api/auth/passkeys/options');
+// Verse bevestiging voor stappen die blijvende toegang geven; het resultaat gaat als `confirm` mee met dat verzoek.
+export async function confirmPasskey() {
+  return askPasskey(await api.post('/api/auth/confirm/options'));
+}
+
+// In twee stappen, elk na een eigen tik: Safari staat na één tik geen twee passkeyvensters toe.
+export async function startAddPasskey() {
+  return api.post('/api/auth/passkeys/options', { confirm: await confirmPasskey() });
+}
+
+export async function finishAddPasskey({ challengeId, options }, label) {
   let cred;
   try {
     cred = await navigator.credentials.create({ publicKey: toCreationOptions(options) });
@@ -112,9 +124,15 @@ export async function addPasskey(label) {
   return api.post('/api/auth/passkeys/verify', { challengeId, response: credentialToJSON(cred), label: label || deviceLabel() });
 }
 
-export async function logout(everywhere = false) {
+export async function logout() {
   try {
-    await api.post(everywhere ? '/api/auth/logout-everywhere' : '/api/auth/logout');
+    await api.post('/api/auth/logout');
   } catch { /* lokaal altijd uitloggen */ }
+  session.clear();
+}
+
+// Mislukt dit, dan ziet de gebruiker de fout: de andere apparaten zijn dan nog ingelogd.
+export async function logoutEverywhere({ links }) {
+  await api.post('/api/auth/logout-everywhere', { links });
   session.clear();
 }

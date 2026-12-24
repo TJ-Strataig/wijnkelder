@@ -78,6 +78,7 @@ route('POST',   '/api/links/notes-request', links.createNotesRequest);
 route('POST',   '/api/links/claude', links.createClaudeLink);
 route('POST',   '/api/links/:id/claude-write', links.setClaudeWrite);
 route('DELETE', '/api/links/:id', links.revokeLink);
+route('POST',   '/api/auth/confirm/options', auth.confirmOptions);
 route('GET',    '/api/auth/passkeys', auth.listMyPasskeys);
 route('POST',   '/api/auth/passkeys/options', auth.addPasskeyOptions);
 route('POST',   '/api/auth/passkeys/verify', auth.addPasskeyVerify);
@@ -128,6 +129,7 @@ route('GET',    '/api/export.json', exportData.exportAll);
 route('GET',    '/api/export.csv', exportData.exportCsv);
 route('POST',   '/api/photos', wines.uploadPhoto);
 route('DELETE', '/api/photos/:key+', wines.deletePhoto);
+route('POST',   '/api/thumbs/:key+', wines.uploadThumb);
 
 route('POST',   '/api/ai/recognize', ai.recognize);
 route('POST',   '/api/ai/enrich', ai.enrich);

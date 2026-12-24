@@ -1,7 +1,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import * as webauthn from '@simplewebauthn/server';
-import { makeEnv, seedUser, call } from './harness.mjs';
+import { makeEnv, seedUser, call, confirmFor } from './harness.mjs';
 import { sha256Hex } from '../src/util.js';
 
 const registrations = new Map();
@@ -60,7 +60,7 @@ test('bootstrap: fout wachtwoord geweigerd; na eerste gebruiker definitief dicht
 test('uitnodiging: eenmalig, verloopt, verkeerde token faalt, rol komt uit uitnodiging', async () => {
   const env = makeEnv();
   const admin = await seedUser(env);
-  const inv = await call(worker, env, '/api/admin/invites', { method: 'POST', token: admin.token, body: { name: 'Angela', role: 'member' } });
+  const inv = await call(worker, env, '/api/admin/invites', { method: 'POST', token: admin.token, body: { name: 'Angela', role: 'member', confirm: await confirmFor(worker, env, admin) } });
   assert.equal(inv.status, 201);
   const tok = inv.json.token;
   const row = await env.DB.prepare('SELECT token_hash FROM invites').first();
@@ -78,8 +78,8 @@ test('uitnodiging: eenmalig, verloopt, verkeerde token faalt, rol komt uit uitno
   assert.equal(v2.status, 400, 'Uitnodiging mag niet twee keer werken');
   assert.equal(verify.mock.callCount(), 2);
   assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first()).n, 2);
-  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM credentials').first()).n, 1);
-  const inv2 = await call(worker, env, '/api/admin/invites', { method: 'POST', token: admin.token, body: { name: 'Laat', role: 'member' } });
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM credentials').first()).n, 2, 'de testpasskey van de beheerder en die van Angela');
+  const inv2 = await call(worker, env, '/api/admin/invites', { method: 'POST', token: admin.token, body: { name: 'Laat', role: 'member', confirm: await confirmFor(worker, env, admin) } });
   await env.DB.prepare("UPDATE invites SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").bind(inv2.json.id).run();
   assert.equal((await call(worker, env, '/api/auth/register/options', { method: 'POST', body: { invite: inv2.json.token } })).status, 400);
 });

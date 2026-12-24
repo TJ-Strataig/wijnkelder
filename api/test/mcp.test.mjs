@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/index.js';
-import { makeEnv, seedUser, call } from './harness.mjs';
+import { makeEnv, seedUser, call, confirmFor } from './harness.mjs';
 
 // Claude-connector (MCP): alleen met een eigen Claude-sleutel, alleen lezen, nergens anders bruikbaar.
 const WEB = 'https://tj-strataig.github.io';
@@ -13,7 +13,7 @@ async function setup() {
 }
 
 async function newClaudeKey(env, user, { write = false } = {}) {
-  const r = await call(worker, env, '/api/links/claude', { method: 'POST', token: user.token, body: { write } });
+  const r = await call(worker, env, '/api/links/claude', { method: 'POST', token: user.token, body: { write, confirm: await confirmFor(worker, env, user) } });
   assert.equal(r.status, 201, JSON.stringify(r.json));
   return r.json;
 }
@@ -388,12 +388,13 @@ test('mcp: bestaande sleutel omzetten naar lezen en wijzigen (en terug), alleen 
 
   // niet zonder login, niet door een ander lid, niet met de Claude-sleutel zelf, niet zonder geldige waarde
   assert.equal((await call(worker, env, path, { method: 'POST', body: { write: true } })).status, 401);
-  assert.equal((await call(worker, env, path, { method: 'POST', token: angela.token, body: { write: true } })).status, 404);
+  assert.equal((await call(worker, env, path, { method: 'POST', token: angela.token, body: { write: true, confirm: await confirmFor(worker, env, angela) } })).status, 404);
   assert.equal((await call(worker, env, path, { method: 'POST', token: key.token, body: { write: true } })).status, 401);
   assert.equal((await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: 'ja' } })).status, 400);
   assert.ok(!(await names()).includes('wijn_bewerken'));
 
-  let r = await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: true } });
+  assert.equal((await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: true } })).status, 403, 'meer rechten vraagt een passkey');
+  let r = await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: true, confirm: await confirmFor(worker, env, tije) } });
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.app, 'Claude (connector, lezen en wijzigen)');
   assert.ok((await names()).includes('wijn_bewerken'), 'zelfde sleutel ziet nu de schrijftools');
@@ -407,10 +408,10 @@ test('mcp: bestaande sleutel omzetten naar lezen en wijzigen (en terug), alleen 
 
   // een Wijnnotities-koppeling of ingetrokken sleutel kan niet worden omgezet
   env.DB.raw.prepare("INSERT INTO app_links (id, user_id, client, token_hash, expires_at) VALUES ('wn', ?, 'wijnnotities', 'h', '2999-01-01T00:00:00.000Z')").run(tije.id);
-  assert.equal((await call(worker, env, '/api/links/wn/claude-write', { method: 'POST', token: tije.token, body: { write: true } })).status, 404);
+  assert.equal((await call(worker, env, '/api/links/wn/claude-write', { method: 'POST', token: tije.token, body: { write: true, confirm: await confirmFor(worker, env, tije) } })).status, 404);
   assert.equal(env.DB.raw.prepare("SELECT client FROM app_links WHERE id = 'wn'").get().client, 'wijnnotities');
   await call(worker, env, `/api/links/${key.id}`, { method: 'DELETE', token: tije.token });
-  assert.equal((await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: true } })).status, 404);
+  assert.equal((await call(worker, env, path, { method: 'POST', token: tije.token, body: { write: true, confirm: await confirmFor(worker, env, tije) } })).status, 404);
 });
 
 test('mcp: wijnen_toevoegen voegt veel wijnen tegelijk toe in één transactie, boekt dubbele bij en blijft onder de querylimiet', async () => {

@@ -10,8 +10,8 @@ test('late navigation renders are detached, disposed and cannot redirect the cur
   globalThis.localStorage = { getItem: () => null };
   globalThis.window = { addEventListener: (event, fn) => { listeners[event] = fn; }, matchMedia: () => ({ matches: false }), scrollTo() {} };
   await mock.module('../../web/js/util.js', { namedExports: { el, clear, toast() {}, modal() {}, fmtDateTime() {} } });
-  await mock.module('../../web/js/api.js', { namedExports: { api: {}, session: { token: 'test', user: { name: 'Test', role: 'admin' } } } });
-  await mock.module('../../web/js/auth.js', { namedExports: { logout() {} } });
+  await mock.module('../../web/js/api.js', { namedExports: { api: {}, photoUrl: (u) => u, session: { token: 'test', user: { name: 'Test', role: 'admin' } } } });
+  await mock.module('../../web/js/auth.js', { namedExports: { logout() {}, confirmPasskey() {} } });
   await mock.module('../../web/js/data.js', { namedExports: { invalidateWines() {} } });
   let finishSlow, slowDisposed = 0, currentDisposed = 0;
   const slow = new Promise((resolve) => { finishSlow = resolve; });

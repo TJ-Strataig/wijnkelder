@@ -71,5 +71,6 @@ export const api = {
   patch: (p, b) => request('PATCH', p, b),
   del: (p) => request('DELETE', p),
   upload: (blob) => request('POST', '/api/photos', blob, { contentType: blob.type || 'image/jpeg' }),
+  uploadThumb: (key, blob) => request('POST', `/api/thumbs/${encodeURIComponent(key)}`, blob, { contentType: 'image/jpeg' }),
   download: (p) => request('GET', p, undefined, { raw: true }),
 };

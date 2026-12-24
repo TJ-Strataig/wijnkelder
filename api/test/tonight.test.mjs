@@ -22,7 +22,7 @@ await mock.module('../../web/js/util.js', { namedExports: {
   shrinkImage: async () => ({ dataUrl: 'data:image/jpeg;base64,fixture' }),
 } });
 await mock.module('../../web/js/api.js', { namedExports: {
-  photoUrl: (path) => path,
+  session: {}, photoUrl: (path) => path,
   api: { post: async (path, payload) => { calls.push({ path, payload }); return response(path, payload); } },
 } });
 await mock.module('../../web/js/data.js', { namedExports: { loadWines: () => load() } });

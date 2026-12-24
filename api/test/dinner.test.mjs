@@ -48,7 +48,7 @@ test('scherm: gangen invullen, advies met tekort en lege gang tonen', async () =
   const posts = [], toasts = [];
   await mock.module('../../web/js/util.js', { namedExports: { ...util, el, clear, input: (a) => el('input', a), field: (l, n) => el('label', {}, l, n), toast: (m) => toasts.push(m) } });
   await mock.module('../../web/js/data.js', { namedExports: { loadWines: async () => [], invalidateWines() {} } });
-  await mock.module('../../web/js/api.js', { namedExports: { photoUrl: (u) => u, api: { post: async (_p, b) => { posts.push(b); return { summary: 'Menu', guests: 8, bottles: 2, courses: [
+  await mock.module('../../web/js/api.js', { namedExports: { session: {}, photoUrl: (u) => u, api: { post: async (_p, b) => { posts.push(b); return { summary: 'Menu', guests: 8, bottles: 2, courses: [
     { name: 'Voorgerecht', dish: 'vis', wine: { id: 'w', name: 'Chablis', type: 'wit', bottles: 1 }, bottles: 1, short: 1, reason: 'Fris' }, { name: 'Dessert', dish: 'taart', wine: null, reason: 'Liever zoet' }] }; } } } });
   const { dinnerView } = await import('../../web/js/views/dinner.js');
   const body = el('div'); dinnerView(body);

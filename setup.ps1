@@ -214,7 +214,11 @@ Pop-Location
 $cfg = Get-Content web/config.js -Raw
 $cfg = [regex]::Replace($cfg, "export const API_BASE = '[^']*';", "export const API_BASE = '$WorkerUrl';")
 Set-Content web/config.js $cfg -NoNewline -Encoding UTF8
-Ok "web/config.js: API_BASE=$WorkerUrl"
+# Alleen dit adres mag de app benaderen (Content-Security-Policy).
+$html = [IO.File]::ReadAllText((Resolve-Path web/index.html))
+$html = [regex]::Replace($html, 'https://[A-Za-z0-9.*-]+\.workers\.dev', $WorkerUrl)
+[IO.File]::WriteAllText((Resolve-Path web/index.html), $html)
+Ok "web/config.js en web/index.html: API_BASE=$WorkerUrl"
 
 # -----------------------------------------------------------------------------
 ""; Bold "8/8 Webapp publiceren naar GitHub Pages"

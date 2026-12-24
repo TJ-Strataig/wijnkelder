@@ -78,6 +78,7 @@ test('back-up: een afwijkende rij laat de herstelproef falen, en de proef ruimt 
 });
 
 test('back-up: alleen handmatig vanaf main, met wachtwoord; verwijderen alleen binnen de proef', () => {
+  assert.ok(backupContext({ ...ENV, GITHUB_EVENT_NAME: 'schedule' }));
   for (const change of [{ GITHUB_REF: 'refs/heads/x' }, { GITHUB_EVENT_NAME: 'push' }, { BACKUP_PASSWORD: 'kort' }, { GITHUB_REPOSITORY: 'x/y' }]) assert.throws(() => backupContext({ ...ENV, ...change }));
   for (const name of [SOURCE.bucket, SOURCE.backups, SOURCE.database]) {
     assert.throws(() => assertTrialName(name));

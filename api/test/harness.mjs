@@ -1,6 +1,7 @@
 // Testharnas: draait de Worker lokaal met een in-memory SQLite (node:sqlite) als D1 en een Map als R2.
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 
 export function makeDb() {
   const db = new DatabaseSync(':memory:');
@@ -37,7 +38,7 @@ export function makeR2() {
   return {
     put: async (k, body, opts) => { store.set(k, { body, ...opts }); },
     get: async (k) => (store.has(k) ? { body: store.get(k).body, httpMetadata: store.get(k).httpMetadata, customMetadata: store.get(k).customMetadata } : null),
-    delete: async (k) => { store.delete(k); },
+    delete: async (k) => { for (const key of [k].flat()) store.delete(key); },
     store,
   };
 }
@@ -118,4 +119,32 @@ export async function makeHouseholds() {
     dbs, get calls() { return calls; },
   };
   return ns;
+}
+
+// Een echte (software-)passkey: publieke sleutel in de database, geldige WebAuthn-antwoorden uit `answer`.
+const b64u = (bytes) => Buffer.from(bytes).toString('base64url');
+export async function seedPasskey(env, user) {
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const { x, y } = publicKey.export({ format: 'jwk' });
+  // COSE-sleutel: {1: 2, 3: -7, -1: 1, -2: x, -3: y}
+  const cose = Buffer.concat([Buffer.from([0xa5, 1, 2, 3, 0x26, 0x20, 1, 0x21, 0x58, 32]), Buffer.from(x, 'base64url'), Buffer.from([0x22, 0x58, 32]), Buffer.from(y, 'base64url')]);
+  const id = b64u(randomBytes(16));
+  env.DB.raw.prepare('INSERT INTO credentials (id, user_id, public_key, counter, transports, label) VALUES (?, ?, ?, 0, ?, ?)').run(id, user.id, b64u(cose), '[]', 'Test');
+  return {
+    id,
+    answer({ challengeId, options }, { origin = env.ORIGIN } = {}) {
+      const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: options.challenge, origin, crossOrigin: false }));
+      const authenticatorData = Buffer.concat([createHash('sha256').update(env.RP_ID).digest(), Buffer.from([0x05, 0, 0, 0, 0])]);
+      const signature = sign('sha256', Buffer.concat([authenticatorData, createHash('sha256').update(clientDataJSON).digest()]), privateKey);
+      return { challengeId, response: { id, rawId: id, type: 'public-key', clientExtensionResults: {}, response: { clientDataJSON: b64u(clientDataJSON), authenticatorData: b64u(authenticatorData), signature: b64u(signature) } } };
+    },
+  };
+}
+
+// Verse passkey-bevestiging (`confirm`) voor stappen die blijvende toegang geven.
+export async function confirmFor(worker, env, user) {
+  user.passkey ||= await seedPasskey(env, user);
+  const r = await call(worker, env, '/api/auth/confirm/options', { method: 'POST', token: user.token, body: {} });
+  if (r.status !== 200) throw new Error(`confirm/options: ${r.status} ${r.text}`);
+  return user.passkey.answer(r.json);
 }

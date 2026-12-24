@@ -15,7 +15,7 @@ await mock.module('../../web/js/util.js', { namedExports: {
   toast: (message, type) => { assert.notEqual(type, 'error', message); },
 } });
 await mock.module('../../web/js/api.js', { namedExports: {
-  photoUrl: (url) => url,
+  session: {}, photoUrl: (url) => url,
   api: {
     get: async () => ({ counts: { recognized: 0, pending: 0, failed: 0 } }),
     uploadPhoto: async () => ({ key: 'labels/test.jpg' }),
