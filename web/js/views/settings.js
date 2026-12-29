@@ -191,7 +191,7 @@ async function personalView(main, { navigate }) {
       ai.append(el('p', { class: 'small muted', text: canEdit
         ? 'Het model en de effort hieronder gelden alleen voor jou als hoofdbeheerder. Alle andere gebruikers werken met Sonnet 5.6 en kunnen bij de AI-check ook Opus 5.6 kiezen, met effort laag of gemiddeld.'
         : 'De app gebruikt voor jou Sonnet 5.6. Bij de AI-check kun je ook Opus 5.6 kiezen, met effort laag of gemiddeld.' }));
-      if (canEdit) ai.append(el('p', { class: 'small muted', text: 'Deze sleutel geldt ook voor de eigen wijnkelders van genodigden (zij zien hem nooit). Het dagbudget bij AI-kosten geldt voor iedereen samen.' }));
+      if (canEdit) ai.append(el('p', { class: 'small muted', text: 'Deze sleutel geldt ook voor de eigen wijnkelders van genodigden (zij zien hem nooit). De kosten begrens je met het dagbudget en het bedrag per persoon bij AI-kosten.' }));
     } else {
       ai.append(el('p', {}, el('span', { class: 'badge warn', text: 'Niet ingesteld' }), ' Zonder AI-sleutel werken etiketherkenning, prijsindicaties en de AI-sommelier niet.'));
     }
@@ -290,14 +290,15 @@ async function personalView(main, { navigate }) {
       el('div', {}, el('strong', { text: COST_LABELS[i.action] || i.action }), el('div', { class: 'small muted', text: `${modelName(i.model)} · ${i.times} keer${i.times ? `, gemiddeld ${dollars(i.usd / i.times)}` : ''}` })),
       el('span', { style: { whiteSpace: 'nowrap' }, text: dollars(i.usd) }))));
   }
-  function drawCosts({ days, own, all }) {
+  function drawCosts({ days, own, own_budget: ownBudget, all }) {
     clear(costs);
     costs.append(el('h2', { style: { marginTop: 0 }, text: all ? 'AI-kosten' : 'Mijn AI-kosten' }));
     if (all) {
       const budget = input({ type: 'number', min: all.budget_min, max: all.budget_max, step: '0.5', inputmode: 'decimal', value: String(all.budget) });
+      const person = input({ type: 'number', min: all.person_min, max: all.budget_max, step: '0.1', inputmode: 'decimal', value: String(all.person) });
       const save = el('button', { class: 'btn sm', type: 'button', text: 'Budget opslaan', onClick: async () => {
         save.disabled = true;
-        try { drawCosts(await api.put('/api/ai/budget', { usd: Number(budget.value) })); toast('Dagbudget opgeslagen', 'ok'); }
+        try { drawCosts(await api.put('/api/ai/budget', { usd: Number(budget.value), person: Number(person.value) })); toast('Budget opgeslagen', 'ok'); }
         catch (e) { toast(e.message, 'error'); save.disabled = false; }
       } });
       costs.append(
@@ -307,10 +308,11 @@ async function personalView(main, { navigate }) {
           el('summary', {}, el('strong', { text: u.name }), ` · ${dollars(u.total)}`,
             el('div', { class: 'small muted', text: [u.household, u.disabled ? 'geblokkeerd' : null, `vandaag ${dollars(u.today)}`].filter(Boolean).join(' · ') })),
           costItems(u.items))),
-        el('div', { class: 'form-grid' }, field('Dagbudget in dollars', budget, { hint: 'Voor alle gebruikers samen. Is het op, dan start er tot middernacht geen nieuwe AI-actie; een lopende actie wordt nog afgemaakt.' })),
+        el('div', { class: 'form-grid' }, field('Dagbudget in dollars, iedereen samen', budget, { hint: 'Is het op, dan start er tot middernacht geen nieuwe AI-actie; een lopende actie wordt nog afgemaakt.' }),
+          field('Dagbedrag in dollars per persoon', person, { hint: 'Zo kan niemand het hele budget opmaken. Geldt voor iedereen behalve jou.' })),
         el('div', { class: 'row' }, save));
     } else {
-      costs.append(el('p', {}, el('strong', { text: `Vandaag ${dollars(own.today)}` }), ` · laatste ${days} dagen ${dollars(own.total)}`), costItems(own.items));
+      costs.append(el('p', {}, el('strong', { text: `Vandaag ${dollars(own.today)}` }), `${ownBudget ? ` van ${dollars(ownBudget)}` : ''} · laatste ${days} dagen ${dollars(own.total)}`), costItems(own.items));
     }
     costs.append(el('p', { class: 'small muted', text: `Berekend uit het verbruik dat Anthropic bij elk antwoord meldt, tegen de prijzen van 23 december 2026.${all ? ' De Claude Console is leidend.' : ' Alleen jij en de hoofdbeheerder zien deze bedragen.'} Wijnproefnotities telt hier niet mee.` }));
   }

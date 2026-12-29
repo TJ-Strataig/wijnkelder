@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/index.js';
-import { costOf, recordCost, DEFAULT_BUDGET } from '../src/aiCost.js';
+import { costOf, recordCost, DEFAULT_BUDGET, DEFAULT_PERSON } from '../src/aiCost.js';
 import { makeEnv, makeHouseholds, seedUser, call } from './harness.mjs';
 
 const realFetch = globalThis.fetch;
@@ -48,6 +48,25 @@ test('dagbudget op: geen nieuwe AI-actie, tot de hoofdbeheerder het verhoogt; gi
   assert.equal((await enrich(env, owner)).status, 200);
 });
 
+test('dagbedrag per persoon: stopt alleen die persoon, niet de hoofdbeheerder; instelbaar', async (t) => {
+  const { env, owner } = await setup(t);
+  const angela = await seedUser(env, { name: 'Angela', role: 'member' }), bram = await seedUser(env, { name: 'Bram', role: 'member' });
+  const sent = mock(text('{"name":"Barolo"}', { input_tokens: 10, output_tokens: 10 }));
+  const spend = (u, usd) => recordCost({ ...env, AI_USER_ID: u.id }, { action: 'check', model: 'claude-sonnet-5-6', usage: { output_tokens: usd * 1e5 } });
+  const save = (body) => call(worker, env, '/api/ai/budget', { method: 'PUT', token: owner.token, body });
+  await spend(angela, DEFAULT_PERSON); await spend(owner, 1.5);
+  const r = await enrich(env, angela);
+  assert.equal(r.status, 429); assert.match(r.json.error, /Je AI-budget van \$ 1,00 voor vandaag is op/);
+  assert.equal(sent.length, 0);
+  assert.equal((await costs(env, angela)).own_budget, 1);
+  for (const u of [bram, owner]) assert.equal((await enrich(env, u)).status, 200);
+  assert.equal((await save({ usd: 4, person: 1.5 })).json.all.person, 1.5);
+  assert.equal((await enrich(env, angela)).status, 200);
+  assert.equal((await save({ usd: 5 })).json.all.person, 1.5, 'zonder bedrag per persoon blijft het staan');
+  for (const person of [0, 6, 'veel']) assert.equal((await save({ usd: 5, person })).status, 400, String(person));
+  assert.equal((await save({ usd: 1 })).json.all.person, 1, 'nooit meer dan het gezamenlijke budget');
+});
+
 test('ieder ziet alleen de eigen kosten; de hoofdbeheerder ziet alle gebruikers, ook van eigen wijnkelders', async (t) => {
   const { env, owner } = await setup(t);
   env.HOUSEHOLDS = await makeHouseholds();
@@ -61,7 +80,7 @@ test('ieder ziet alleen de eigen kosten; de hoofdbeheerder ziet alle gebruikers,
 
   for (const [u, total] of [[angela, 0.004], [guest, 0.002]]) {
     const c = await costs(env, u);
-    assert.deepEqual(Object.keys(c).sort(), ['days', 'own'], 'geen budget en geen andere gebruikers');
+    assert.deepEqual(Object.keys(c).sort(), ['days', 'own', 'own_budget'], 'geen gezamenlijk budget en geen andere gebruikers');
     assert.equal(c.own.total, total); assert.equal(c.own.items.length, 1);
     assert.equal((await call(worker, env, '/api/ai/budget', { method: 'PUT', token: u.token, body: { usd: 50 } })).status, 403);
   }

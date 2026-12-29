@@ -210,13 +210,13 @@ export async function rateLimit(env, key, limit, windowSeconds) {
 }
 
 // ---- AI-gebruik ----------------------------------------------------------------------------
-// Het dagbudget in dollars (aiCost.js) begrenst de kosten van alle wijnkelders samen. Daarnaast geldt voor iedereen dezelfde
+// Het dagbudget in dollars (aiCost.js) begrenst de kosten, per persoon en van alle wijnkelders samen. Daarnaast geldt voor iedereen dezelfde
 // uurlimiet per persoon: die stopt een op hol geslagen scherm of een reeks gelijktijdige verzoeken, waarvan de kosten pas
 // na afloop in het budget meetellen. 'ai' = één AI-actie, 'chat' = één chatbericht.
 const AI_HOURLY = { ai: 60, chat: 120 };
 
 export async function aiLimit(env, user, kind = 'ai') {
-  await (await import('./aiCost.js')).checkBudget(env);
+  await (await import('./aiCost.js')).checkBudget(env, user);
   await rateLimit(env, `${kind}:${user.id}`, AI_HOURLY[kind], 3600);
 }
 

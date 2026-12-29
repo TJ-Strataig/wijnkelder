@@ -310,7 +310,7 @@ test('AI: één sleutel van de hoofdbeheerder voor iedereen, onzichtbaar voor an
     await env.DB.prepare('INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 3000000)').bind(spent, Math.floor(Date.now() / 1000)).run();
     r = await review(marieke.token, w.id);
     assert.equal(r.status, 429);
-    assert.match(r.json.error, /AI-budget van vandaag is op/);
+    assert.match(r.json.error, /Je AI-budget van \$ 1,00 voor vandaag is op/);
     await env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(spent).run();
     assert.equal(seen.length, 2, 'geen AI-aanroep boven de limiet of het budget');
 
