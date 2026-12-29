@@ -181,10 +181,8 @@ async function personalView(main, { navigate }) {
       const pv = providers[data.active.provider];
       const model = pv?.models.find((m) => m.id === data.active.model);
       ai.append(el('p', {}, el('span', { class: 'badge ok', text: 'Actief' }), ` ${pv?.label || data.active.provider} · `, el('code', { text: data.active.model }), data.active.effort ? ` · effort ${effortName(data.active.effort)}` : '', model ? el('span', { class: 'muted small', text: ` — ${model.label.split(' — ')[1] || ''}` }) : null));
-      if (data.quota) {
+      if (data.managed) {
         ai.append(el('p', { class: 'small muted', text: 'De AI wordt voor je verzorgd door de beheerder.' }));
-        const row = (q, label) => `${label}: vandaag ${q.day} van ${q.day_limit}, deze week ${q.week} van ${q.week_limit}`;
-        ai.append(el('p', { class: 'small', text: row(data.quota.ai, 'AI-acties') }), el('p', { class: 'small', text: row(data.quota.chat, 'Chatberichten met de Sommelier') }));
       } else {
         ai.append(el('p', { class: 'small muted', text: data.active.source === 'settings'
           ? `Sleutel ${data.active.key_hint || ''} · ingesteld door ${data.active.updated_by || 'beheerder'} op ${fmtDateTime(data.active.updated_at)}`
@@ -193,7 +191,7 @@ async function personalView(main, { navigate }) {
       ai.append(el('p', { class: 'small muted', text: canEdit
         ? 'Het model en de effort hieronder gelden alleen voor jou als hoofdbeheerder. Alle andere gebruikers werken met Sonnet 5.6 en kunnen bij de AI-check ook Opus 5.6 kiezen, met effort laag of gemiddeld.'
         : 'De app gebruikt voor jou Sonnet 5.6. Bij de AI-check kun je ook Opus 5.6 kiezen, met effort laag of gemiddeld.' }));
-      if (canEdit) ai.append(el('p', { class: 'small muted', text: 'Deze sleutel geldt ook voor de eigen wijnkelders van genodigden (zij zien hem nooit), met een limiet van 60 AI-acties en 120 chatberichten per dag, 180 en 300 per week.' }));
+      if (canEdit) ai.append(el('p', { class: 'small muted', text: 'Deze sleutel geldt ook voor de eigen wijnkelders van genodigden (zij zien hem nooit). Het dagbudget bij AI-kosten geldt voor iedereen samen.' }));
     } else {
       ai.append(el('p', {}, el('span', { class: 'badge warn', text: 'Niet ingesteld' }), ' Zonder AI-sleutel werken etiketherkenning, prijsindicaties en de AI-sommelier niet.'));
     }

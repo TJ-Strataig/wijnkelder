@@ -1,6 +1,6 @@
 // AI-functies: etiket herkennen vanaf een foto, prijsindicatie en spijs-wijn advies uit de eigen kelder.
 // Werkt met Anthropic (Claude) én met elke OpenAI-compatibele API; de beheerder kiest aanbieder, sleutel en model in de app.
-import { HttpError, json, readJson, str, num, strArray, oneOf, rateLimit, WINE_TYPES, logActivity, nowIso, getSetting, setSetting, encryptSecret, decryptSecret, safeHttpsUrl, hasAiConfidence, getOwnPhoto, aiLimit, aiUsage } from './util.js';
+import { HttpError, json, readJson, str, num, strArray, oneOf, rateLimit, WINE_TYPES, logActivity, nowIso, getSetting, setSetting, encryptSecret, decryptSecret, safeHttpsUrl, hasAiConfidence, getOwnPhoto, aiLimit } from './util.js';
 import { householdOf, gdb } from './tenant.js';
 import { isOwner } from './auth.js';
 import { drinkStatus, DRINK_STATUS_LABELS } from './drinkStatus.js';
@@ -413,7 +413,7 @@ export async function getAiSettings(req, env, { user } = {}) {
   const models = active ? modelsFor(active.provider, !owner) : [];
   return json({
     providers, active, models, env_fallback: !household && !!env.AI_API_KEY, can_edit: owner,
-    ...(household && user ? { quota: await aiUsage(env, user.id) } : {}),
+    managed: household, // eigen wijnkelder: de hoofdbeheerder verzorgt de AI
   });
 }
 

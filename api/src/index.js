@@ -302,9 +302,9 @@ export default {
       env.DB.prepare('DELETE FROM challenges WHERE expires_at < ?').bind(now),
       env.DB.prepare('DELETE FROM app_link_codes WHERE expires_at < ?').bind(now),
       env.DB.prepare('DELETE FROM invites WHERE used_at IS NULL AND expires_at < ?').bind(now),
-      // Tellers: gewone limieten een dag, weeklimieten (q:) 9 dagen, AI-kosten (k:) wat het overzicht nodig heeft.
-      env.DB.prepare("DELETE FROM rate_limits WHERE window_start < CASE WHEN key LIKE 'k:%' THEN ? WHEN key LIKE 'q:%' THEN ? ELSE ? END")
-        .bind(...[aiCost.COST_KEEP_DAYS, 9, 1].map((days) => Math.floor(Date.now() / 1000) - days * 86400)),
+      // Tellers: gewone limieten een dag, AI-kosten (k:) wat het overzicht nodig heeft.
+      env.DB.prepare("DELETE FROM rate_limits WHERE window_start < CASE WHEN key LIKE 'k:%' THEN ? ELSE ? END")
+        .bind(...[aiCost.COST_KEEP_DAYS, 1].map((days) => Math.floor(Date.now() / 1000) - days * 86400)),
     ]);
   },
 };
