@@ -130,5 +130,6 @@ Samenvoegen naar `main` start `.github/workflows/deploy.yml` als er iets wijzigt
 - `api/src/drinkStatus.js` en de drinkstatus in `web/js/util.js` moeten dezelfde uitkomst geven.
 - Nieuwe API-routes zijn in de demo dicht. Hoort een scherm in de demo, voeg de leesroute dan toe aan `READS` in `api/src/demo.js`.
 - Teksten die genodigden zien, noemen het oorspronkelijke huishouden niet. Een test bewaakt dat.
+- D1 en Durable Objects weigeren een `LIKE`-patroon van meer dan 50 bytes. Een patroon met een gebruikers-id zit daar snel aan; vergelijk dan met `substr`. De testdatabase bootst deze grens na.
 - AI verandert nooit zelf gegevens; de gebruiker bevestigt eerst. Prijzen per model staan in `api/src/aiCost.js`.
 - Bewaar `api/wrangler.toml` als UTF-8 zonder BOM.
