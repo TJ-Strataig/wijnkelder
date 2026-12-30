@@ -4,6 +4,8 @@ Een responsive webapp (installeerbaar op telefoon en tablet) voor het bijhouden 
 Inloggen gaat met **passkeys** (Face ID / Touch ID / Windows Hello), leden worden alleen door de beheerder toegevoegd, en
 alle leden zien en beheren dezelfde collectie.
 
+**Verder werken aan de code, met Claude Code, Codex of zelf?** Lees eerst [AGENTS.md](AGENTS.md) (werkwijze, architectuur, database, uitrol) en [docs/besluiten.md](docs/besluiten.md) (keuzes en open punten).
+
 ## Wat kan de app?
 
 **Collectie**
@@ -47,9 +49,9 @@ alle leden zien en beheren dezelfde collectie.
 
 ### Ontwerp, routes en mobiele werking
 
-De app heeft één ontwerp, Galerij (foto's voorop), in licht en donker; de class `design-gallery` staat vast op `<body>` in `web/index.html`; locaties krijgen minder nadruk en op de wijnpagina is *Fles openen* de eerste knop (op de telefoon staat hij vast in het menu, zodat hij altijd in beeld is). De kleuren (bordeaux en goud) komen uit het app-logo in `web/icons/`; in de kop en op het inlogscherm staat het logo zonder vlak (`logo-goud.svg` op donker, `logo-bordeaux.svg` op licht). Alle schermen hebben een donkere kop met tabbladen en doorlopende secties in plaats van losse kaarten; *Gedronken* en *Proefnotities* tonen per regel de flesfoto (`web/js/thumb.js`) en de score. Op desktop staat de volledige hoofdnavigatie bovenaan: Kelder, Toevoegen, Sommelier, Gedronken, Inzichten, Voorraad, Instellingen en Meer. Op telefoon en iPad heeft de onderbalk vier vaste onderdelen; de overige staan onder Meer. Via **Meer** zijn ook Herkomst, Wijnhuizen, Selecties, Avondplanning, Blindproeven en Rekken & vakken bereikbaar. Oude routes zoals `#/spijs` en `#/statistieken` verwijzen door naar Vanavond en Inzichten.
+De app heeft één ontwerp, Galerij (foto's voorop), in licht en donker; de class `design-gallery` staat vast op `<body>` in `web/index.html`; locaties krijgen minder nadruk en op de wijnpagina is *Fles openen* de eerste knop (op de telefoon staat hij vast in het menu, zodat hij altijd in beeld is). De kleuren (bordeaux en goud) komen uit het app-logo in `web/icons/`; in de kop en op het inlogscherm staat het logo zonder vlak (`logo-goud.svg` op donker, `logo-bordeaux.svg` op licht). Alle schermen hebben een donkere kop met tabbladen en doorlopende secties in plaats van losse kaarten; *Gedronken* en *Proefnotities* tonen per regel de flesfoto (`web/js/thumb.js`) en de score. Het menu heeft op elk scherm dezelfde vijf onderdelen: Kelder, Toevoegen, Sommelier, Historie en Meer (`NAV` in `web/js/app.js`). De overige schermen, zoals Herkomst, Wijnhuizen en Rekken & vakken, bereik je via **Meer**. Oude routes zoals `#/spijs` en `#/statistieken` verwijzen door naar Vanavond en Inzichten.
 
-De belangrijkste routes zijn `#/kelder`, `#/toevoegen`, `#/bulk`, `#/wijn/:id`, `#/vanavond`, `#/sommelier`, `#/nieuws`, `#/rekken`, `#/herkomst`, `#/wijnhuizen`, `#/historie`, `#/inzichten`, `#/voorraad` en `#/instellingen`. De moderne kelder biedt daarnaast een lijstweergave die op kleine schermen prettig scrollt.
+De belangrijkste routes zijn `#/kelder`, `#/toevoegen`, `#/bulk`, `#/wijn/:id`, `#/vanavond`, `#/sommelier`, `#/nieuws`, `#/rekken`, `#/herkomst`, `#/wijnhuizen`, `#/historie`, `#/inzichten`, `#/voorraad` en `#/instellingen`. De kelder biedt daarnaast een lijstweergave die op kleine schermen prettig scrollt.
 
 **Zoeken & filteren** op naam, producent, land, streek, type (rood / wit / rosé / mousserend / port / dessert / versterkt / oranje), jaargang (van–tot), druivenras, bewaarwijn, drinkvenster-status, gekregen, favoriet, locatie, prijs — en sorteren op laatst gewijzigd, **datum van toevoegen** (nieuwste of oudste eerst), naam, producent, jaargang, beoordeling, aantal, "drinken vóór", prijs of AI-zekerheid. Het Wijnoverzicht heeft daarvoor de kolom *Toegevoegd*. De datum van toevoegen is wanneer de wijn in de app is aangemaakt; flessen die je later bij een bestaande wijn toevoegt veranderen die datum niet.
 
@@ -167,13 +169,14 @@ Lege of ongeldige AI-prijsantwoorden overschrijven geen bestaande prijsschatting
 ## Architectuur
 
 ```
-GitHub Pages  ──(https)──▶  Cloudflare Worker (API)  ──▶  D1 (SQLite database)
- web/  (statische PWA)        api/                     ──▶  R2 (privé fotobucket)
+Cloudflare (webapp) ──(https)──▶  Cloudflare Worker (API)  ──▶  D1 (SQLite database, oorspronkelijk huishouden)
+ web/  (statische PWA)              api/                    ──▶  Durable Objects (eigen database per genodigd huishouden)
+                                                        ──▶  R2 (privé fotobucket)
                                                         ──▶  Anthropic Claude of OpenAI (etiket, prijs, spijs-wijn) — instelbaar in de app
                                                         ──▶  Brave Search (optioneel, voor prijsindicaties)
 ```
 
-- **web/** — pure HTML/CSS/JavaScript zonder build-stap of externe bibliotheken. Wordt door GitHub Actions naar GitHub Pages gepubliceerd.
+- **web/** — pure HTML/CSS/JavaScript zonder build-stap of externe bibliotheken. GitHub Actions publiceert hem naar Cloudflare (`https://wijnkelder.wijnproefnotities.app`) en naar het oude adres op GitHub Pages, dat blijft staan voor leden die nog moeten overstappen.
 - **api/** — Cloudflare Worker (gratis tier ruim voldoende voor een huishouden) met passkey-authenticatie via `@simplewebauthn/server`.
 
 ## Nieuwe installatie met het script
@@ -373,7 +376,7 @@ Interactief lokaal inloggen vereist een aparte lokale testconfiguratie: testdata
 
 ## Mappenstructuur
 ```
-web/                  webapp (GitHub Pages)
+web/                  webapp (Cloudflare, en het oude adres op GitHub Pages)
   index.html          app-schil met strikte Content Security Policy
   config.js           API-adres
   css/app.css         wijnthema (bordeaux, crème, goud) + donker thema
