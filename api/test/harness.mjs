@@ -3,8 +3,20 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 
+// Cloudflare (D1 en Durable Objects) weigert een LIKE-patroon van meer dan 50 bytes; gewone SQLite staat 50.000 toe.
+// Zonder deze nabootsing slaagt een test op een opdracht die in productie mislukt.
+function limitLike(db) {
+  db.function('like', { deterministic: true }, (pattern, value) => {
+    if (pattern === null || value === null) return null;
+    if (Buffer.byteLength(String(pattern)) > 50) throw new Error('D1_ERROR: LIKE or GLOB pattern too complex: SQLITE_ERROR');
+    const source = String(pattern).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.');
+    return new RegExp(`^${source}$`, 'is').test(String(value)) ? 1 : 0;
+  });
+}
+
 export function makeDb() {
   const db = new DatabaseSync(':memory:');
+  limitLike(db);
   db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
   const wrap = (sql) => {
     let bound = [];
@@ -102,6 +114,7 @@ export async function makeHouseholds() {
     get(id) {
       if (!objects.has(id)) {
         const db = new DatabaseSync(':memory:');
+        limitLike(db);
         db.exec('PRAGMA foreign_keys = ON');
         dbs.set(id, db);
         const storage = {

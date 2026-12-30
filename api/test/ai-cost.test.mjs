@@ -48,6 +48,17 @@ test('dagbudget op: geen nieuwe AI-actie, tot de hoofdbeheerder het verhoogt; gi
   assert.equal((await enrich(env, owner)).status, 200);
 });
 
+test('ook na de eerste AI-actie van de dag werkt de volgende, voor lid en hoofdbeheerder', async (t) => {
+  const { env, owner } = await setup(t);
+  const angela = await seedUser(env, { name: 'Angela', role: 'member' });
+  mock(text('{"name":"Müller-Thurgau"}', { input_tokens: 1000, output_tokens: 100 }));
+  const image = 'data:image/jpeg;base64,AAAA';
+  for (const u of [angela, angela, owner, owner]) {
+    const r = await call(worker, env, '/api/ai/recognize', { method: 'POST', token: u.token, body: { image, back_image: image } });
+    assert.equal(r.status, 200, r.text);
+  }
+});
+
 test('dagbedrag per persoon: stopt alleen die persoon, niet de hoofdbeheerder; instelbaar', async (t) => {
   const { env, owner } = await setup(t);
   const angela = await seedUser(env, { name: 'Angela', role: 'member' }), bram = await seedUser(env, { name: 'Bram', role: 'member' });

@@ -46,11 +46,12 @@ export async function recordCost(env, { action, model, usage, again = false }) {
   } catch (e) { console.error('AI-kosten niet vastgelegd', e); } // het antwoord is al betaald: geef het gewoon door
 }
 
-// Uitgaven van vandaag in dollars: van iedereen samen en van één gebruiker.
+// Uitgaven van vandaag in dollars: van iedereen samen en van één gebruiker. De gebruiker wordt met substr vergeleken: D1 weigert
+// een LIKE-patroon van meer dan 50 tekens, en dag plus gebruikers-id is langer.
 async function spentToday(env, userId) {
   const day = `${PREFIX}b:${dayOf(new Date())}:`;
-  const r = await gdb(env).prepare('SELECT COALESCE(SUM(count), 0) AS total, COALESCE(SUM(CASE WHEN key LIKE ? THEN count END), 0) AS own FROM rate_limits WHERE key LIKE ?')
-    .bind(`${day}${userId}:%`, `${day}%`).first();
+  const r = await gdb(env).prepare('SELECT COALESCE(SUM(count), 0) AS total, COALESCE(SUM(CASE WHEN substr(key, 1, length(?1)) = ?1 THEN count END), 0) AS own FROM rate_limits WHERE key LIKE ?2')
+    .bind(`${day}${userId}:`, `${day}%`).first();
   return { total: r.total / 1e6, own: r.own / 1e6 };
 }
 async function budgetOf(env) {
