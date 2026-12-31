@@ -80,7 +80,7 @@ De PWA-shell kan zonder netwerk openen, maar API-data, uploads, scans, passkeys 
 
 ## Back-ups en herstel
 
-*Instellingen → Download JSON* is een collectie-export, **geen volledige herstelback-up**. Voor herstel zijn ook de volledige D1-database, private R2-objecten, installatieconfiguratie en veilig bewaarde Worker-geheimen nodig. De oorspronkelijke `SESSION_SECRET` is nodig voor het ontsleutelen van opgeslagen AI-instellingen. Bewaar back-ups en geheimen buiten GitHub en behandel ze als gevoelige gegevens.
+Selecteer bij *Instellingen → Gegevens exporteren* minimaal één onderdeel. De app blokkeert een lege selectie voor CSV en JSON. *Download JSON* is een collectie-export, **geen volledige herstelback-up**. Voor herstel zijn ook de volledige D1-database, private R2-objecten, installatieconfiguratie en veilig bewaarde Worker-geheimen nodig. De oorspronkelijke `SESSION_SECRET` is nodig voor het ontsleutelen van opgeslagen AI-instellingen. Bewaar back-ups en geheimen buiten GitHub en behandel ze als gevoelige gegevens.
 
 Controleer bewaartermijnen en herstelmogelijkheden apart en oefen herstel uitsluitend in een geisoleerde omgeving. Op 17 september 2026 zijn Cloudflare-toegang, de aanwezigheid van beide Actions repository-secrets en de verwachte live tabel-/kolom-/indexstructuur bevestigd. Inmiddels is ook publicatie en verwijdering van een geisoleerde tijdelijke Worker met de Actions-secrets bevestigd (run `35319619418`). Dit bewijst geen volledige productierelease, D1/R2-schrijfhandelingen of Pages-publicatie. De koppeling tussen de live Worker-versie en een Git-commit is nog niet bewezen.
 

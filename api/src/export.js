@@ -1,4 +1,4 @@
-import { json, SECURITY_HEADERS } from './util.js';
+import { HttpError, json, SECURITY_HEADERS } from './util.js';
 import { nowIso } from './util.js';
 
 function parseJsonField(value, fallback) {
@@ -13,7 +13,11 @@ const COLLECTIONS = ['wines', 'bottles', 'tasting_notes', 'wishlist', 'producers
 function params(req) {
   const u = new URL(req.url);
   const include = u.searchParams.get('include');
-  let selected = include ? include.split(',').map((x) => x.trim()).filter((x) => COLLECTIONS.includes(x)) : COLLECTIONS;
+  // Alleen oude clients zonder parameter mogen de standaardselectie gebruiken.
+  let selected = include === null ? COLLECTIONS : include.split(',').map((x) => x.trim());
+  if (selected.some((name) => !COLLECTIONS.includes(name))) {
+    throw new HttpError(400, 'Kies geldige onderdelen voor de export.');
+  }
   if (selected.includes('selections')) selected = [...selected, 'selection_wines'];
   if (selected.includes('blind_tastings')) selected = [...selected, 'blind_tasting_wines', 'blind_tasting_entries'];
   if (selected.includes('cellar_locations')) selected = [...selected, 'racks', 'slots'];
