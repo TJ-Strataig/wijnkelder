@@ -41,3 +41,18 @@ test('CSV behoudt downloadformaat en bevat recordtypes', async () => {
   assert.match(r.text, /record_type;id;name/);
   assert.match(r.text, /cellar_locations;loc-1;Kelder/);
 });
+
+test('expliciet lege of onbekende exportkeuze geeft geen bestand, ook niet voor beheer', async () => {
+  const env = makeEnv();
+  for (const role of ['admin', 'member']) {
+    const { token } = await seedUser(env, { role });
+    for (const format of ['csv', 'json']) {
+      const path = '/api/export.' + format;
+      for (const include of ['', '%20', 'wines,onbekend', ',']) {
+        assert.equal((await call(worker, env, path + '?include=' + include, { token })).status, 400);
+      }
+      assert.equal((await call(worker, env, path + '?include=wines', { token })).status, 200);
+      assert.equal((await call(worker, env, path, { token })).status, 200);
+    }
+  }
+});

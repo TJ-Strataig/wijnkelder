@@ -359,7 +359,7 @@ async function personalView(main, { navigate }) {
 
   // Export
   const ex = el('div', { class: 'card' });
-  ex.append(el('h2', { style: { marginTop: 0 }, text: 'Gegevens exporteren' }), el('p', { class: 'small muted', text: 'Jullie data is van jullie. Kies onderdelen of maak een volledige kopie. Persoonsgegevens worden standaard weggelaten; alleen beheerders kunnen gebruikersgegevens exporteren.' }));
+  ex.append(el('h2', { style: { marginTop: 0 }, text: 'Gegevens exporteren' }), el('p', { class: 'small muted', text: 'Jullie data is van jullie. Kies minimaal één onderdeel. Een export is geen volledige back-up. Persoonsgegevens worden standaard weggelaten; alleen beheerders kunnen gebruikersgegevens exporteren.' }));
   const exportKinds = [
     ['wines', 'Wijnen'], ['bottles', 'Flessen'], ['tasting_notes', 'Proefnotities'], ['wishlist', 'Wensenlijst'],
     ['cellar_locations', 'Rekken en vakken'], ['occupancy', 'Bezetting'],
@@ -369,15 +369,28 @@ async function personalView(main, { navigate }) {
   ex.append(el('div', { class: 'row', style: { gap: '0.5rem', flexWrap: 'wrap' } }, ...checks.map((c) => c.wrap)));
   ex.append(el('div', { class: 'row', style: { gap: '0.5rem', flexWrap: 'wrap' } },
     field('Filter locatie', locationId)));
-  const exportUrl = (format) => {
-    const selected = checks.filter((c) => c.input.checked).map((c) => c.input.value);
-    const q = new URLSearchParams({ include: selected.join(',') });
-    if (locationId.value) q.set('location_id', locationId.value);
-    return `/api/export.${format}?${q}`;
-  };
-  ex.append(el('div', { class: 'row' },
-    el('button', { class: 'btn secondary sm', type: 'button', text: 'Download CSV', onClick: async () => { const r = await api.download(exportUrl('csv')); download('wijnkelder.csv', await r.blob()); } }),
-    el('button', { class: 'btn secondary sm', type: 'button', text: 'Download JSON', onClick: async () => { const r = await api.download(exportUrl('json')); download(`wijnkelder-backup-${new Date().toISOString().slice(0, 10)}.json`, await r.blob()); } })));
+  const selected = () => checks.filter((c) => c.input.checked).map((c) => c.input.value);
+  const buttons = ['csv', 'json'].map((format) => el('button', {
+    class: 'btn secondary sm', type: 'button', text: 'Download ' + format.toUpperCase(),
+    onClick: async () => {
+      const parts = selected();
+      if (!parts.length) return;
+      const q = new URLSearchParams({ include: parts.join(',') });
+      if (locationId.value) q.set('location_id', locationId.value);
+      try {
+        const r = await api.download(`/api/export.${format}?${q}`);
+        const name = format === 'csv' ? 'wijnkelder.csv' : `wijnkelder-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        download(name, await r.blob());
+      } catch (e) { toast(e.message, 'error'); }
+    },
+  }));
+  function refreshExport() {
+    const empty = !selected().length;
+    for (const button of buttons) button.disabled = empty;
+  }
+  for (const c of checks) c.input.addEventListener('change', refreshExport);
+  refreshExport();
+  ex.append(el('div', { class: 'row' }, ...buttons));
   main.append(ex);
 
   // Sessie
