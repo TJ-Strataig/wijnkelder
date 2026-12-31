@@ -470,3 +470,39 @@ test('alleen een complete stroom van 2001 notities mag de vorige lijst vervangen
   assert.equal(ok.json.removed, 1);
   assert.equal((await send(lines)).json.skipped, true);
 });
+
+test('eigen kelder verwerkt 2001 notities en 250 fleskoppelingen en draait een mislukte lijst volledig terug', async () => {
+  const { makeHouseholds } = await import('./harness.mjs');
+  const { tenantEnv } = await import('../src/tenant.js');
+  const { linkSyncTastings } = await import('../src/tastingSync.js');
+  const households = await makeHouseholds();
+  const id = crypto.randomUUID();
+  const env = tenantEnv(makeEnv({ HOUSEHOLDS: households }), id);
+  const user = { id: crypto.randomUUID() };
+  await env.DB.prepare("INSERT INTO users (id,name,role) VALUES (?, 'Test', 'admin')").bind(user.id).run();
+  const db = households.dbs.get(id);
+  for (let i = 0; i < 250; i++) {
+    db.prepare("INSERT INTO wines (id,name,type) VALUES (?, 'Test', 'rood')").run('w'+i);
+    db.prepare("INSERT INTO bottles (id,wine_id,status,removed_at,added_by) VALUES (?,?,'consumed','2026-12-01',?)")
+      .run('b'+i, 'w'+i, user.id);
+  }
+  const send = revision => {
+    const lines = [{ revision, count: 2001 }];
+    for (let offset = 0; offset < 2001; offset += 100) {
+      lines.push({ offset, notes: Array.from({ length: Math.min(100, 2001 - offset) }, (_, i) =>
+        wnNote('n'+(offset+i), 'w'+((offset+i)%250), { updated_at: revision })) });
+    }
+    const request = req('/api/link/tastings/sync', { method: 'POST', headers: { 'Content-Type': 'application/x-ndjson' },
+      body: lines.map(line => JSON.stringify(line)+'\n').join('') });
+    return linkSyncTastings(request, env, { user }).then(r => r.json());
+  };
+  assert.equal((await send(1)).added, 2001);
+  const totals = () => db.prepare('SELECT COUNT(*) AS n, COUNT(bottle_id) AS linked, MAX(external_updated_at) AS version FROM tasting_notes').get();
+  assert.deepEqual({ ...totals() }, { n: 2001, linked: 250, version: 1 });
+  db.exec("CREATE TRIGGER stop BEFORE UPDATE ON tasting_notes WHEN OLD.external_id='n2000' BEGIN SELECT RAISE(FAIL,'Testfout'); END");
+  await assert.rejects(send(2), /Testfout/);
+  assert.equal(totals().version, 1);
+  db.exec('DROP TRIGGER stop');
+  assert.equal((await send(2)).updated, 2001);
+  assert.equal(totals().version, 2);
+});

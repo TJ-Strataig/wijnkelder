@@ -194,6 +194,7 @@ async function applySnapshot(env, user, body, revision) {
   const stmts = [claim];
   const keep = new Set();
   const added = [];
+  const changes = [], transfers = [], inserts = [];
   let updated = 0, unchanged = 0, missingWine = 0;
   for (const n of incoming.values()) {
     if (!wineNames.has(n.cellar_wine_id)) { missingWine++; continue; }
@@ -206,25 +207,40 @@ async function applySnapshot(env, user, body, revision) {
     keep.add(n.id);
     if (cur) {
       if (cur.external_updated_at === t.external_updated_at && cur.wine_id === t.wine_id) { unchanged++; continue; }
-      const resetBottle = cur.wine_id !== t.wine_id || cur.tasted_at !== t.tasted_at ? ', bottle_id = NULL' : '';
-      stmts.push(env.DB.prepare(`UPDATE tasting_notes SET ${CONTENT_COLS.map((c) => `${c} = ?`).join(', ')}${resetBottle} WHERE id = ? AND ${guard}`)
-        .bind(...CONTENT_COLS.map((c) => t[c]), cur.id, key, value));
+      changes.push({ ...t, id: cur.id, reset: cur.wine_id !== t.wine_id || cur.tasted_at !== t.tasted_at });
       updated++;
       continue;
     }
-    // Een oude wijnkeldernotitie die naar Wijnnotities is overgezet: die rij overnemen in plaats van een tweede te maken.
-    if (takeable.has(n.cellar_tasting_id)) {
-      takeable.delete(n.cellar_tasting_id); // één keer
-      stmts.push(env.DB.prepare(`UPDATE tasting_notes SET ${CONTENT_COLS.map((c) => `${c} = ?`).join(', ')}, source = ?, external_id = ? WHERE id = ? AND source IS NULL AND ${guard}`)
-        .bind(...CONTENT_COLS.map((c) => t[c]), SOURCE, t.external_id, n.cellar_tasting_id, key, value));
+    // Een overgezette oude notitie maar één keer overnemen.
+    if (takeable.delete(n.cellar_tasting_id)) {
+      transfers.push({ ...t, id: n.cellar_tasting_id });
       updated++;
       continue;
     }
-    const id = uuid();
-    const cols = ['id', 'user_id', 'source', 'external_id', ...CONTENT_COLS, ...(t.created_at ? ['created_at'] : [])];
-    const vals = [id, user.id, SOURCE, t.external_id, ...CONTENT_COLS.map((c) => t[c]), ...(t.created_at ? [t.created_at] : [])];
-    stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO tasting_notes (${cols.join(', ')}) SELECT ${cols.map(() => '?').join(', ')} WHERE ${guard}`).bind(...vals, key, value));
+    inserts.push({ ...t, id: uuid() });
     added.push({ wine_id: t.wine_id, name: wineNames.get(t.wine_id), rating: t.rating });
+  }
+  // Eigen kelders accepteren maximaal 200 opdrachten per transactie. Bij 4000
+  // notities zijn dit hoogstens 127 schrijfopdrachten plus de claim en 45 wisopdrachten.
+  const field = c => `json_extract(item.value, '$.${c}')`;
+  const content = CONTENT_COLS.map(c => `${c} = ${field(c)}`).join(', ');
+  for (const part of chunks(changes, 32)) {
+    stmts.push(env.DB.prepare(`UPDATE tasting_notes SET ${content},
+      bottle_id = CASE WHEN ${field('reset')} THEN NULL ELSE bottle_id END
+      FROM json_each(?) AS item WHERE tasting_notes.id = ${field('id')} AND ${guard}`)
+      .bind(JSON.stringify(part), key, value));
+  }
+  for (const part of chunks(transfers, 32)) {
+    stmts.push(env.DB.prepare(`UPDATE tasting_notes SET ${content}, source = ?, external_id = ${field('external_id')}
+      FROM json_each(?) AS item WHERE tasting_notes.id = ${field('id')} AND source IS NULL AND ${guard}`)
+      .bind(SOURCE, JSON.stringify(part), key, value));
+  }
+  for (const part of chunks(inserts, 32)) {
+    stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO tasting_notes
+      (id, user_id, source, external_id, ${CONTENT_COLS.join(', ')}, created_at)
+      SELECT ${field('id')}, ?, ?, ${field('external_id')}, ${CONTENT_COLS.map(field).join(', ')},
+        COALESCE(${field('created_at')}, datetime('now')) FROM json_each(?) AS item WHERE ${guard}`)
+      .bind(user.id, SOURCE, JSON.stringify(part), key, value));
   }
   // In Wijnnotities verwijderd, privé gemaakt of niet meer bij een kelderwijn: weg uit de wijnkelder.
   const gone = existing.filter((r) => !keep.has(r.external_id)).map((r) => r.id);
@@ -273,7 +289,7 @@ export async function attachTastingsToBottles(env, wineId = null) {
       (taken.get(t.bottle_id) || taken.set(t.bottle_id, new Set()).get(t.bottle_id)).add(t.user_id);
     }
   }
-  const stmts = [];
+  const matches = [];
   for (const t of open) {
     const day = dayNumber(t.tasted_at);
     if (!Number.isFinite(day)) continue;
@@ -288,10 +304,18 @@ export async function attachTastingsToBottles(env, wineId = null) {
     }
     if (!best) continue;
     (taken.get(best.b.id) || taken.set(best.b.id, new Set()).get(best.b.id)).add(t.user_id);
-    stmts.push(env.DB.prepare('UPDATE tasting_notes SET bottle_id = ? WHERE id = ? AND bottle_id IS NULL AND wine_id = ? AND tasted_at = ?').bind(best.b.id, t.id, t.wine_id, t.tasted_at));
+    matches.push({ ...t, bottle_id: best.b.id });
   }
-  if (stmts.length) await env.DB.batch(stmts);
-  return stmts.length;
+  // Deze afgeleide koppelingen zijn onafhankelijk van de vervanging van de lijst.
+  // Ook bij veel openstaande notities van verschillende leden blijft elke batch begrensd.
+  for (const group of chunks(matches, 200 * 100)) {
+    await env.DB.batch(chunks(group, 100).map(part => env.DB.prepare(`
+      UPDATE tasting_notes SET bottle_id = json_extract(item.value, '$.bottle_id')
+      FROM json_each(?) AS item WHERE tasting_notes.id = json_extract(item.value, '$.id')
+        AND bottle_id IS NULL AND wine_id = json_extract(item.value, '$.wine_id')
+        AND tasted_at = json_extract(item.value, '$.tasted_at')`).bind(JSON.stringify(part))));
+  }
+  return matches.length;
 }
 
 /** Fles terug in de kelder: notities uit Wijnnotities loskoppelen, zodat ze later bij de juiste fles komen. */
