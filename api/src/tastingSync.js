@@ -31,7 +31,7 @@ const validDate = (v) => typeof v === 'string' && DATE_RE.test(v) && !Number.isN
 const msToSql = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
 
 // D1 (gratis abonnement): maximaal 50 losse queries per aanroep, waarbij een batch als één telt, en maximaal 100
-// parameters per query. Daarom: lijsten in stukken van 90 opvragen en alle wijzigingen in één batch.
+// parameters per query. Daarom: lijsten met json_each in één parameter opvragen en alle wijzigingen in één batch.
 function chunks(arr, size = 90) {
   const out = [];
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
@@ -82,11 +82,55 @@ export function tastingFromNote(n) {
 
 const CONTENT_COLS = ['wine_id', 'tasted_at', 'rating', 'appearance', 'nose', 'palate', 'finish', 'notes', 'occasion', 'paired_with', 'would_buy_again', 'details', 'external_updated_at'];
 
+// Grote lijsten komen in één stroom met genummerde regels. Bewaar geen tussenstand
+// in de database. Bij afbreken, dubbele regels of een onjuist totaal blijft alles staan.
+async function readSnapshot(req) {
+  const invalid = () => new HttpError(400, 'Onvolledige lijst proefnotities.');
+  if (!req.body) throw invalid();
+  const reader = req.body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const tastings = [], ids = new Set();
+  let bytes = 0, pending = '', revision, count;
+  function accept(line) {
+    const row = JSON.parse(line);
+    if (!revision) {
+      ({ revision, count } = row);
+      if (!Number.isSafeInteger(revision) || revision < 1 || !Number.isInteger(count) || count < 1) throw invalid();
+      if (count > 4000) throw new HttpError(413, 'Maximaal 4000 notities per lijst.');
+      return;
+    }
+    if (row.offset !== tastings.length || !Array.isArray(row.notes) || !row.notes.length || row.notes.length > 100) throw invalid();
+    for (const note of row.notes) {
+      if (tastings.length >= count || typeof note?.id !== 'string' || !ID_RE.test(note.id) || ids.has(note.id)
+          || typeof note.cellar_wine_id !== 'string' || !WINE_ID_RE.test(note.cellar_wine_id)) throw invalid();
+      ids.add(note.id);
+      tastings.push(note);
+    }
+  }
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 8_000_000) throw new HttpError(413, 'Lijst proefnotities te groot.');
+      const lines = (pending + decoder.decode(value, { stream: true })).split('\n');
+      pending = lines.pop();
+      for (const line of lines) accept(line);
+    }
+    if (pending || decoder.decode() || tastings.length !== count) throw invalid();
+    return { revision, tastings };
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error instanceof HttpError ? error : invalid();
+  }
+}
+
 /** POST /api/link/tastings/sync — de volledige lijst notities van dit lid bij kelderwijnen. */
 export async function linkSyncTastings(req, env, { user }) {
-  const body = await readJson(req, MAX_BODY);
+  const streamed = req.headers.get('Content-Type') === 'application/x-ndjson';
+  const body = streamed ? await readSnapshot(req) : await readJson(req, MAX_BODY);
   if (!Array.isArray(body.tastings)) throw new HttpError(400, 'Verwacht een lijst proefnotities.');
-  if (body.tastings.length > MAX_NOTES) throw new HttpError(413, `Maximaal ${MAX_NOTES} proefnotities per keer.`);
+  if (!streamed && body.tastings.length > MAX_NOTES) throw new HttpError(413, `Maximaal ${MAX_NOTES} proefnotities per keer.`);
 
   const revision = body.revision;
   if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) {
@@ -116,8 +160,8 @@ async function applySnapshot(env, user, body, revision) {
   }
 
   const wineNames = new Map();
-  for (const part of chunks([...new Set([...incoming.values()].map((n) => n.cellar_wine_id))])) {
-    const rows = (await env.DB.prepare(`SELECT id, name FROM wines WHERE id IN (${part.map(() => '?').join(', ')})`).bind(...part).all()).results;
+  for (const part of chunks([...new Set([...incoming.values()].map((n) => n.cellar_wine_id))], 1000)) {
+    const rows = (await env.DB.prepare(`SELECT id, name FROM wines WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(part)).all()).results;
     for (const r of rows) wineNames.set(r.id, r.name);
   }
   const existing = (await env.DB.prepare(
@@ -133,10 +177,10 @@ async function applySnapshot(env, user, body, revision) {
     .filter((n) => !byExt.has(n.id) && typeof n.cellar_tasting_id === 'string' && ID_RE.test(n.cellar_tasting_id))
     .map((n) => n.cellar_tasting_id))];
   const takeable = new Map();
-  for (const part of chunks(oldIds)) {
+  for (const part of chunks(oldIds, 1000)) {
     const rows = (await env.DB.prepare(
-      `SELECT id, rating FROM tasting_notes WHERE user_id = ? AND source IS NULL AND id IN (${part.map(() => '?').join(', ')})`
-    ).bind(user.id, ...part).all()).results;
+      `SELECT id, rating FROM tasting_notes WHERE user_id = ? AND source IS NULL AND id IN (SELECT value FROM json_each(?))`
+    ).bind(user.id, JSON.stringify(part)).all()).results;
     for (const r of rows) takeable.set(r.id, r.rating);
   }
 
@@ -219,13 +263,13 @@ export async function attachTastingsToBottles(env, wineId = null) {
   const wineIds = [...new Set(open.map((t) => t.wine_id))];
   const bottles = new Map();
   const taken = new Map(); // bottle_id → Set(user_id)
-  for (const part of chunks(wineIds)) {
-    const marks = part.map(() => '?').join(', ');
-    for (const b of (await env.DB.prepare(`SELECT id, wine_id, removed_at FROM bottles WHERE status = 'consumed' AND removed_at IS NOT NULL AND wine_id IN (${marks})`).bind(...part).all()).results) {
+  for (const part of chunks(wineIds, 1000)) {
+    const keys = JSON.stringify(part);
+    for (const b of (await env.DB.prepare(`SELECT id, wine_id, removed_at FROM bottles WHERE status = 'consumed' AND removed_at IS NOT NULL AND wine_id IN (SELECT value FROM json_each(?))`).bind(keys).all()).results) {
       if (!DATE_RE.test(String(b.removed_at).slice(0, 10))) continue;
       (bottles.get(b.wine_id) || bottles.set(b.wine_id, []).get(b.wine_id)).push(b);
     }
-    for (const t of (await env.DB.prepare(`SELECT bottle_id, user_id FROM tasting_notes WHERE bottle_id IS NOT NULL AND wine_id IN (${marks})`).bind(...part).all()).results) {
+    for (const t of (await env.DB.prepare(`SELECT bottle_id, user_id FROM tasting_notes WHERE bottle_id IS NOT NULL AND wine_id IN (SELECT value FROM json_each(?))`).bind(keys).all()).results) {
       (taken.get(t.bottle_id) || taken.set(t.bottle_id, new Set()).get(t.bottle_id)).add(t.user_id);
     }
   }

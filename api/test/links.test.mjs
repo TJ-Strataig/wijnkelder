@@ -443,3 +443,30 @@ test('alleen de nieuwste lijst geldt, ook als een oudere batch later schrijft', 
   assert.equal((await send(3, ['b'])).json.skipped, true);
   assert.deepEqual(rows(), []);
 });
+
+test('alleen een complete stroom van 2001 notities mag de vorige lijst vervangen', async () => {
+  const env = setupEnv();
+  const user = await seedUser(env);
+  const { token } = await link(env, user);
+  const { wine } = await seedWine(env, user, { name: 'Test', type: 'rood', quantity: 1 });
+  await sync(env, token, [wnNote('origineel', wine.id)]);
+  const send = lines => linkCall(env, '/api/link/tastings/sync', token, {
+    method: 'POST', headers: { 'content-type': 'application/x-ndjson' },
+    body: lines.map(row => JSON.stringify(row) + '\n').join(''),
+  });
+  const lines = [{ revision: 4, count: 2001 }];
+  for (let offset = 0; offset < 2001; offset += 100) {
+    const notes = Array.from({ length: Math.min(100, 2001 - offset) }, (_, i) =>
+      ({ id: 'n' + (offset + i), cellar_wine_id: wine.id, updated_at: 4 }));
+    lines.push({ offset, notes });
+  }
+  for (const bad of [lines.slice(0, -1), [lines[0], lines[2]], [...lines, lines[1]]]) {
+    assert.equal((await send(bad)).status, 400);
+    assert.equal(env.DB.raw.prepare('SELECT external_id FROM tasting_notes').get().external_id, 'origineel');
+  }
+  const ok = await send(lines);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.added, 2001);
+  assert.equal(ok.json.removed, 1);
+  assert.equal((await send(lines)).json.skipped, true);
+});
