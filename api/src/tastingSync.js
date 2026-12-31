@@ -88,6 +88,26 @@ export async function linkSyncTastings(req, env, { user }) {
   if (!Array.isArray(body.tastings)) throw new HttpError(400, 'Verwacht een lijst proefnotities.');
   if (body.tastings.length > MAX_NOTES) throw new HttpError(413, `Maximaal ${MAX_NOTES} proefnotities per keer.`);
 
+  const revision = body.revision;
+  if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) {
+    throw new HttpError(400, 'Ongeldig volgnummer voor de proefnotities.');
+  }
+  // Na een gelijktijdige wijziging de verschillen opnieuw bepalen, ook voor verwijderingen.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const response = await applySnapshot(env, user, body, revision ?? 0);
+    if (response) return response;
+  }
+  throw new HttpError(409, 'De proefnotities zijn intussen gewijzigd. Probeer het opnieuw.');
+}
+
+async function applySnapshot(env, user, body, revision) {
+  const key = 'proefnotities:' + user.id;
+  const previous = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(key).first();
+  // De vorige app mag blijven schrijven tot de eerste genummerde lijst binnen is.
+  const last = previous ? JSON.parse(previous.value).revision : 0;
+  if (last && revision <= last) {
+    return json({ skipped: true, received: 0, added: 0, updated: 0, removed: 0 });
+  }
   const incoming = new Map();
   let invalid = 0;
   for (const n of body.tastings) {
@@ -101,7 +121,7 @@ export async function linkSyncTastings(req, env, { user }) {
     for (const r of rows) wineNames.set(r.id, r.name);
   }
   const existing = (await env.DB.prepare(
-    'SELECT id, external_id, external_updated_at, wine_id FROM tasting_notes WHERE user_id = ? AND source = ?'
+    'SELECT id, external_id, external_updated_at, wine_id, rating FROM tasting_notes WHERE user_id = ? AND source = ?'
   ).bind(user.id, SOURCE).all()).results;
   // Een lege lijst (of een met alleen onleesbare notities) zou alles wissen. Dat mag alleen als Wijnnotities uitdrukkelijk zegt dat er geen notities meer zijn.
   if (!incoming.size && existing.length && (invalid || body.confirm_empty !== true)) {
@@ -112,15 +132,22 @@ export async function linkSyncTastings(req, env, { user }) {
   const oldIds = [...new Set([...incoming.values()]
     .filter((n) => !byExt.has(n.id) && typeof n.cellar_tasting_id === 'string' && ID_RE.test(n.cellar_tasting_id))
     .map((n) => n.cellar_tasting_id))];
-  const takeable = new Set();
+  const takeable = new Map();
   for (const part of chunks(oldIds)) {
     const rows = (await env.DB.prepare(
-      `SELECT id FROM tasting_notes WHERE user_id = ? AND source IS NULL AND id IN (${part.map(() => '?').join(', ')})`
+      `SELECT id, rating FROM tasting_notes WHERE user_id = ? AND source IS NULL AND id IN (${part.map(() => '?').join(', ')})`
     ).bind(user.id, ...part).all()).results;
-    for (const r of rows) takeable.add(r.id);
+    for (const r of rows) takeable.set(r.id, r.rating);
   }
 
-  const stmts = [];
+  // Eén transactie. Alleen de schrijver die nog dezelfde uitgangssituatie heeft,
+  // mag de lijst vervangen. Het unieke kenmerk beschermt ook dubbele afleveringen.
+  const value = JSON.stringify({ revision, write: uuid() });
+  const claim = env.DB.prepare(`INSERT INTO settings (key, value) VALUES (?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')
+    WHERE settings.value = ?`).bind(key, value, previous?.value ?? null);
+  const guard = 'EXISTS (SELECT 1 FROM settings WHERE key = ? AND value = ?)';
+  const stmts = [claim];
   const keep = new Set();
   const added = [];
   let updated = 0, unchanged = 0, missingWine = 0;
@@ -128,33 +155,38 @@ export async function linkSyncTastings(req, env, { user }) {
     if (!wineNames.has(n.cellar_wine_id)) { missingWine++; continue; }
     const t = tastingFromNote(n);
     const cur = byExt.get(n.id);
+    // Een oude score (bijvoorbeeld 86) verschijnt als 4,5 sterren. Alleen een
+    // andere sterwaardering mag de preciezere score in de kelder vervangen.
+    const original = cur ? cur.rating : takeable.get(n.cellar_tasting_id);
+    if (original != null && t.rating === Math.max(1, Math.round(original / 10)) * 10) t.rating = original;
     keep.add(n.id);
     if (cur) {
       if (cur.external_updated_at === t.external_updated_at && cur.wine_id === t.wine_id) { unchanged++; continue; }
       const resetBottle = cur.wine_id !== t.wine_id ? ', bottle_id = NULL' : '';
-      stmts.push(env.DB.prepare(`UPDATE tasting_notes SET ${CONTENT_COLS.map((c) => `${c} = ?`).join(', ')}${resetBottle} WHERE id = ?`)
-        .bind(...CONTENT_COLS.map((c) => t[c]), cur.id));
+      stmts.push(env.DB.prepare(`UPDATE tasting_notes SET ${CONTENT_COLS.map((c) => `${c} = ?`).join(', ')}${resetBottle} WHERE id = ? AND ${guard}`)
+        .bind(...CONTENT_COLS.map((c) => t[c]), cur.id, key, value));
       updated++;
       continue;
     }
     // Een oude wijnkeldernotitie die naar Wijnnotities is overgezet: die rij overnemen in plaats van een tweede te maken.
     if (takeable.has(n.cellar_tasting_id)) {
       takeable.delete(n.cellar_tasting_id); // één keer
-      stmts.push(env.DB.prepare(`UPDATE tasting_notes SET ${CONTENT_COLS.map((c) => `${c} = ?`).join(', ')}, source = ?, external_id = ? WHERE id = ? AND source IS NULL`)
-        .bind(...CONTENT_COLS.map((c) => t[c]), SOURCE, t.external_id, n.cellar_tasting_id));
+      stmts.push(env.DB.prepare(`UPDATE tasting_notes SET ${CONTENT_COLS.map((c) => `${c} = ?`).join(', ')}, source = ?, external_id = ? WHERE id = ? AND source IS NULL AND ${guard}`)
+        .bind(...CONTENT_COLS.map((c) => t[c]), SOURCE, t.external_id, n.cellar_tasting_id, key, value));
       updated++;
       continue;
     }
     const id = uuid();
     const cols = ['id', 'user_id', 'source', 'external_id', ...CONTENT_COLS, ...(t.created_at ? ['created_at'] : [])];
     const vals = [id, user.id, SOURCE, t.external_id, ...CONTENT_COLS.map((c) => t[c]), ...(t.created_at ? [t.created_at] : [])];
-    stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO tasting_notes (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).bind(...vals));
+    stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO tasting_notes (${cols.join(', ')}) SELECT ${cols.map(() => '?').join(', ')} WHERE ${guard}`).bind(...vals, key, value));
     added.push({ wine_id: t.wine_id, name: wineNames.get(t.wine_id), rating: t.rating });
   }
   // In Wijnnotities verwijderd, privé gemaakt of niet meer bij een kelderwijn: weg uit de wijnkelder.
   const gone = existing.filter((r) => !keep.has(r.external_id)).map((r) => r.id);
-  for (const part of chunks(gone)) stmts.push(env.DB.prepare(`DELETE FROM tasting_notes WHERE id IN (${part.map(() => '?').join(', ')})`).bind(...part));
-  if (stmts.length) await env.DB.batch(stmts);
+  for (const part of chunks(gone)) stmts.push(env.DB.prepare(`DELETE FROM tasting_notes WHERE id IN (${part.map(() => '?').join(', ')}) AND ${guard}`).bind(...part, key, value));
+  const [result] = await env.DB.batch(stmts);
+  if (!result.meta.changes) return null;
 
   const linked = await attachTastingsToBottles(env);
   if (added.length && added.length <= 5) {

@@ -321,7 +321,7 @@ test('proefnotities uit Wijnnotities: overgezette oude notitie wordt overgenomen
   await sync(env, token, [wnNote('x1', w.wine.id, { cellar_tasting_id: 'oud-ang' }), wnNote('n-oud', w.wine.id, { cellar_tasting_id: 'oud-1', rating: 4 })]);
   assert.equal(env.DB.raw.prepare('SELECT COUNT(*) AS n FROM tasting_notes').get().n, 3);
   const taken = env.DB.raw.prepare('SELECT source, external_id, rating FROM tasting_notes WHERE id = ?').get('oud-1');
-  assert.deepEqual({ ...taken }, { source: 'wijnnotities', external_id: 'n-oud', rating: 80 });
+  assert.deepEqual({ ...taken }, { source: 'wijnnotities', external_id: 'n-oud', rating: 84 });
   assert.equal(env.DB.raw.prepare('SELECT source FROM tasting_notes WHERE id = ?').get('oud-ang').source, null);
   // De export naar Wijnnotities bevat geen notities die uit Wijnnotities komen (anders kwamen ze dubbel terug).
   const r = await linkCall(env, '/api/link/tastings', token);
@@ -381,4 +381,42 @@ test('proefnotities uit Wijnnotities: ook een grote eerste ronde blijft onder 50
   // Eén fles per wijn en per persoon één notitie per fles: 150 van de 300 notities krijgen een fles.
   assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM tasting_notes WHERE source = 'wijnnotities' AND bottle_id IS NOT NULL").get().n, 150);
   console.log(`databasevragen: ${queries}`);
+});
+
+test('overzetten behoudt 86 punten bij 4,5 sterren tot de gebruiker de waardering wijzigt', async () => {
+  const env = setupEnv();
+  const user = await seedUser(env);
+  const { token } = await link(env, user);
+  const { wine } = await seedWine(env, user, { name: 'Test', type: 'rood', quantity: 1 });
+  env.DB.raw.prepare("INSERT INTO tasting_notes (id, wine_id, user_id, tasted_at, rating) VALUES ('oud', ?, ?, '2026-01-01', 86)").run(wine.id, user.id);
+  for (const [updated_at, rating, expected] of [[1, 4.5, 86], [2, 4.5, 86], [3, 5, 100], [4, null, null]]) {
+    const result = await sync(env, token, [wnNote('kopie', wine.id, { cellar_tasting_id: 'oud', rating, updated_at })]);
+    assert.equal(result.status, 200);
+    assert.equal(env.DB.raw.prepare("SELECT rating FROM tasting_notes WHERE id = 'oud'").get().rating, expected);
+  }
+});
+
+test('alleen de nieuwste lijst geldt, ook als een oudere batch later schrijft', async () => {
+  const env = setupEnv();
+  const user = await seedUser(env);
+  const { token } = await link(env, user);
+  const { wine } = await seedWine(env, user, { name: 'Test', type: 'rood', quantity: 1 });
+  const send = (revision, ids) => linkCall(env, '/api/link/tastings/sync', token, { method: 'POST',
+    body: { revision, confirm_empty: true, tastings: ids.map(id => wnNote(id, wine.id, { updated_at: revision, rating: revision })) } });
+  assert.equal((await send(1, ['a', 'b'])).status, 200);
+  const batch = env.DB.batch;
+  env.DB.batch = async (rows) => {
+    env.DB.batch = batch;
+    assert.equal((await send(3, ['a', 'b'])).status, 200);
+    return batch(rows);
+  };
+  assert.equal((await send(2, ['a', 'c'])).json.skipped, true);
+  assert.equal((await send(3, [])).json.skipped, true);
+  assert.equal((await send(undefined, [])).json.skipped, true);
+  assert.equal((await send(-1, [])).status, 400);
+  const rows = () => env.DB.raw.prepare('SELECT external_id, rating FROM tasting_notes ORDER BY external_id').all().map(r => [r.external_id, r.rating]);
+  assert.deepEqual(rows(), [['a', 60], ['b', 60]]);
+  assert.equal((await send(4, [])).json.removed, 2);
+  assert.equal((await send(3, ['b'])).json.skipped, true);
+  assert.deepEqual(rows(), []);
 });
