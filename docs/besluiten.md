@@ -16,11 +16,14 @@ Voor Claude Code en Codex. Kort houden: één regel per punt, met datum en pull 
 - **Nieuw adres** (24-12-2026, #70): `wijnkelder.wijnproefnotities.app`; het oude adres blijft bestaan voor wie nog moet overstappen.
 - **Limieten van de connector** (22-12-2026, #37): niet verhogen zolang de database op het gratis plan van Cloudflare staat (5 miljoen gelezen rijen per dag).
 
+## Stand van de database
+
+- Laatste migratie die Tije heeft uitgevoerd: `0018_deellinks.sql` (bevestigd 31-12-2026). Werk deze regel bij zodra Tije een nieuwe bevestigt.
+
 ## Geparkeerd
 
 - **#64**, kurk met het aantal gedronken flessen: Tije is er nog niet tevreden over (23-12-2026). Niet samenvoegen of verder bouwen tot Tije erom vraagt; vraag dan eerst wat er niet beviel.
 
 ## Open punten
 
-- Migratie `0018_deellinks.sql`: nog niet bevestigd dat die is uitgevoerd. Tot dan geeft *Delen* een melding.
 - De AI-testset heeft nog nooit met de echte AI gedraaid (stand 30-12-2026); daarvoor is het secret `AI_TEST_KEY` nodig.
