@@ -49,6 +49,8 @@ alle leden van hetzelfde huishouden zien en beheren dezelfde collectie.
 
 ### Ontwerp, routes en mobiele werking
 
+Je herkent Wijnkelder op het beginscherm aan de fles onder het keldergewelf.
+
 De app heeft één ontwerp, Galerij (foto's voorop), in licht en donker; de class `design-gallery` staat vast op `<body>` in `web/index.html`; locaties krijgen minder nadruk en op de wijnpagina is *Fles openen* de eerste knop (op de telefoon staat hij vast in het menu, zodat hij altijd in beeld is). De kleuren (bordeaux en goud) komen uit het app-logo in `web/icons/`; in de kop en op het inlogscherm staat het logo zonder vlak (`logo-goud.svg` op donker, `logo-bordeaux.svg` op licht). Alle schermen hebben een donkere kop met tabbladen en doorlopende secties in plaats van losse kaarten; *Gedronken* en *Proefnotities* tonen per regel de flesfoto (`web/js/thumb.js`) en de score. Het menu heeft op elk scherm dezelfde vijf onderdelen: Kelder, Toevoegen, Sommelier, Historie en Meer (`NAV` in `web/js/app.js`). De overige schermen, zoals Herkomst, Wijnhuizen en Rekken & vakken, bereik je via **Meer**. Oude routes zoals `#/spijs` en `#/statistieken` verwijzen door naar Vanavond en Inzichten.
 
 De belangrijkste routes zijn `#/kelder`, `#/toevoegen`, `#/bulk`, `#/wijn/:id`, `#/vanavond`, `#/sommelier`, `#/nieuws`, `#/rekken`, `#/herkomst`, `#/wijnhuizen`, `#/historie`, `#/inzichten`, `#/voorraad` en `#/instellingen`. De kelder biedt daarnaast een lijstweergave die op kleine schermen prettig scrollt.
