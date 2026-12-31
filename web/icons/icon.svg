@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="inkt" gradientUnits="userSpaceOnUse" x1="62" y1="35" x2="165" y2="215">
+      <stop stop-color="#ffe6ad"/>
+      <stop offset=".43" stop-color="#fff3cf"/>
+      <stop offset="1" stop-color="#e5af62"/>
+    </linearGradient>
+    <linearGradient id="wijn" x2="0" y2="1">
+      <stop stop-color="#ff716a"/>
+      <stop offset="1" stop-color="#ce1944"/>
+    </linearGradient>
+    <radialGradient id="achtergrond" cx=".2" cy="0" r="1.15">
+      <stop stop-color="#651626"/>
+      <stop offset=".62" stop-color="#350e1b"/>
+      <stop offset="1" stop-color="#190811"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#achtergrond)" d="M0 0H256V256H0Z"/>
+  <g fill="url(#inkt)" transform="translate(0 5)">
+  <!-- Gewelf -->
+  <path d="M44 145V115A84 84 0 0 1 212 115V145L201 146V115A73 73 0 0 0 55 115V146Z"/>
+  <!-- Fles -->
+  <path d="M116 71Q116 68 119 68H137Q140 68 140 71V81H116ZM118 86H138V110C138 124 158 123 158 146V204Q158 210 152 210H104Q98 210 98 204V146C98 123 118 124 118 110Z"/>
+  <path fill="url(#wijn)" d="M98 150H158V188H98Z"/>
+  <path d="M128 155Q130 166 140 169Q130 172 128 183Q126 172 116 169Q126 166 128 155Z"/>
+  <!-- Wijngaard -->
+  <path d="M65 124Q77 128 89 139V151Q78 141 65 137ZM44 155Q68 155 89 169V182Q68 169 44 168ZM44 180Q70 180 89 197V210Q68 195 44 194Z
+  M191 124Q179 128 167 139V151Q178 141 191 137ZM212 155Q188 155 167 169V182Q188 169 212 168ZM212 180Q186 180 167 197V210Q188 195 212 194Z"/>
+  </g>
+</svg>
