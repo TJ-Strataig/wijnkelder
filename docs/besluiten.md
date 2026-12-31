@@ -22,7 +22,7 @@ Voor Claude Code en Codex. Kort houden: één regel per punt, met datum en pull 
 
 ## Geparkeerd
 
-- **#64**, kurk met het aantal gedronken flessen: Tije is er nog niet tevreden over (23-12-2026). Niet samenvoegen of verder bouwen tot Tije erom vraagt; vraag dan eerst wat er niet beviel.
+- **#64**, kurk met het aantal gedronken flessen: op verzoek van Tije gesloten zonder samenvoegen (31-12-2026). Beide ontwerpen bevielen niet. De branch `claude/project-thread-y391ud` blijft bewaard. Vraagt Tije er weer om, vraag dan eerst wat er niet beviel.
 
 ## Open punten
 
