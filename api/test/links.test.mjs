@@ -273,6 +273,29 @@ test('proefnotities uit Wijnnotities: toevoegen, bijwerken, overslaan, verwijder
   assert.equal((await call(worker, env, `/api/wines/${muga.wine.id}/tastings/${n3}`, { method: 'DELETE', token: tije.token })).status, 200);
 });
 
+test('gewijzigde proefdatum zoekt opnieuw een fles per proever', async () => {
+  const env = setupEnv();
+  const user = await seedUser(env);
+  const a = (await link(env, user)).token;
+  const b = (await link(env, await seedUser(env, { role: 'member' }))).token;
+  const { wine } = await seedWine(env, user, { name: 'Test', type: 'rood', quantity: 2 });
+  const db = env.DB.raw;
+  const bottles = db.prepare('SELECT id FROM bottles WHERE wine_id = ?').all(wine.id);
+  for (const [i, date] of ['2026-12-01', '2026-12-20'].entries()) {
+    db.prepare("UPDATE bottles SET status='consumed',removed_at=? WHERE id=?").run(date, bottles[i].id);
+  }
+  const send = async (token, id, date, version) => {
+    const res = await sync(env, token, [wnNote(id, wine.id, { tasted_on: date, updated_at: version })]);
+    assert.equal(res.status, 200);
+    return db.prepare('SELECT bottle_id FROM tasting_notes WHERE external_id=?').get(id).bottle_id;
+  };
+  assert.equal(await send(a, 'a', '2026-12-01', 1), bottles[0].id);
+  assert.equal(await send(b, 'b', '2026-12-20', 1), bottles[1].id);
+  assert.equal(await send(a, 'a', '2026-12-20', 2), bottles[1].id);
+  assert.equal(await send(a, 'a', '2026-12-10', 3), null);
+  assert.equal(await send(b, 'b', '2026-12-20', 1), bottles[1].id);
+});
+
 test('proefnotities uit Wijnnotities: bij de gedronken fles in de historie, samen gedronken = één fles', async () => {
   const env = setupEnv();
   const tije = await seedUser(env, { name: 'Tije' });

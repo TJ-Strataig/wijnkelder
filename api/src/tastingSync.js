@@ -121,7 +121,7 @@ async function applySnapshot(env, user, body, revision) {
     for (const r of rows) wineNames.set(r.id, r.name);
   }
   const existing = (await env.DB.prepare(
-    'SELECT id, external_id, external_updated_at, wine_id, rating FROM tasting_notes WHERE user_id = ? AND source = ?'
+    'SELECT id, external_id, external_updated_at, wine_id, rating, tasted_at FROM tasting_notes WHERE user_id = ? AND source = ?'
   ).bind(user.id, SOURCE).all()).results;
   // Een lege lijst (of een met alleen onleesbare notities) zou alles wissen. Dat mag alleen als Wijnnotities uitdrukkelijk zegt dat er geen notities meer zijn.
   if (!incoming.size && existing.length && (invalid || body.confirm_empty !== true)) {
@@ -162,7 +162,7 @@ async function applySnapshot(env, user, body, revision) {
     keep.add(n.id);
     if (cur) {
       if (cur.external_updated_at === t.external_updated_at && cur.wine_id === t.wine_id) { unchanged++; continue; }
-      const resetBottle = cur.wine_id !== t.wine_id ? ', bottle_id = NULL' : '';
+      const resetBottle = cur.wine_id !== t.wine_id || cur.tasted_at !== t.tasted_at ? ', bottle_id = NULL' : '';
       stmts.push(env.DB.prepare(`UPDATE tasting_notes SET ${CONTENT_COLS.map((c) => `${c} = ?`).join(', ')}${resetBottle} WHERE id = ? AND ${guard}`)
         .bind(...CONTENT_COLS.map((c) => t[c]), cur.id, key, value));
       updated++;
@@ -244,7 +244,7 @@ export async function attachTastingsToBottles(env, wineId = null) {
     }
     if (!best) continue;
     (taken.get(best.b.id) || taken.set(best.b.id, new Set()).get(best.b.id)).add(t.user_id);
-    stmts.push(env.DB.prepare('UPDATE tasting_notes SET bottle_id = ? WHERE id = ? AND bottle_id IS NULL').bind(best.b.id, t.id));
+    stmts.push(env.DB.prepare('UPDATE tasting_notes SET bottle_id = ? WHERE id = ? AND bottle_id IS NULL AND wine_id = ? AND tasted_at = ?').bind(best.b.id, t.id, t.wine_id, t.tasted_at));
   }
   if (stmts.length) await env.DB.batch(stmts);
   return stmts.length;
