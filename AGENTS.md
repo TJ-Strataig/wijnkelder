@@ -18,6 +18,7 @@ Tije werkt met beide assistenten aan dezelfde code. Ze zien elkaars gesprekken e
 1. Haal de nieuwste `main` op en maak daar een nieuwe branch van: `claude/<onderwerp>` of `codex/<onderwerp>`.
 2. Bekijk de open pull requests, ook hun bestanden. Raakt er een dezelfde bestanden of gebruikt die al een migratienummer, meld dat dan aan Tije.
 3. Lees `docs/besluiten.md`. Draai een besluit niet terug zonder dat Tije erom vraagt.
+4. **Grotere opdracht? Maak hem vooraf zichtbaar.** Raakt het werk meerdere schermen of onderdelen, de database of beide repositories, open dan direct na de eerste kleine commit een concept-pull request. Zet erin: het doel, welke onderdelen je gaat wijzigen en welk migratienummer je gebruikt. Bouw daarna pas verder. Een kleine wijziging mag meteen als gewone pull request.
 
 **Tijdens het werk**
 - Eén onderwerp per branch en per pull request. Werk niet op een branch van de andere assistent, tenzij Tije vraagt om dat werk over te nemen.
@@ -28,6 +29,14 @@ Tije werkt met beide assistenten aan dezelfde code. Ze zien elkaars gesprekken e
 **Afronden**
 - Open een pull request en vul het sjabloon in. Schrijf erbij wat je *niet* hebt getest.
 - **Samenvoegen naar `main` zet de app live. Dat gebeurt alleen na uitdrukkelijk akkoord van Tije voor die pull request.** Een opdracht om iets te bouwen is geen akkoord om samen te voegen.
+
+**De andere assistent kijkt na bij database, beveiliging en de koppeling**
+- Dit geldt voor een pull request die een van deze dingen wijzigt: het databaseschema, een migratie of bestaande gegevens; inloggen, rechten, sessies, sleutels, privacy of openbare pagina's; de koppeling tussen de twee apps. Andere pull requests hoeven niet te worden nagekeken. Twijfel je, laat het dan nakijken.
+- De bouwer vult *Nakijken* in het sjabloon in en vraagt Tije om de andere assistent het nummer van de pull request te geven. De assistenten kunnen elkaar niet zelf oproepen.
+- De nakijker leest de hele wijziging, draait de controles en wijzigt niets op de branch. Het oordeel komt als reactie op de pull request en begint met *Nagekeken door Claude Code* of *Nagekeken door Codex*, met de beoordeelde commit, wat is gecontroleerd en wat moet veranderen. Beide assistenten werken onder het GitHub-account van Tije, dus een formele goedkeuring in GitHub kan niet.
+- Een gevonden beveiligingslek dat al live staat, meld je alleen aan Tije en niet in de reactie.
+- De bouwer verwerkt de punten of legt uit waarom niet. Verandert daarna de code, dan kijkt de nakijker die wijziging ook na.
+- Vraag Tije pas daarna om akkoord. Nakijken vervangt dat akkoord niet. Alleen Tije kan besluiten het nakijken over te slaan.
 
 **Documentatie hoort bij de wijziging, in dezelfde pull request**
 - Gedrag, scherm, instelling of limiet gewijzigd: pas de paragraaf in `README.md` aan. Verwijder wat niet meer klopt; zet er geen nieuwe versie naast.
