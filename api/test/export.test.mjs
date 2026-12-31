@@ -56,3 +56,29 @@ test('expliciet lege of onbekende exportkeuze geeft geen bestand, ook niet voor 
     }
   }
 });
+
+test('locatiefilter en actuele bezetting in CSV en JSON, ook na terugplaatsen', async () => {
+  const env = makeEnv();
+  const { id, token } = await seedUser(env, { role: 'admin' });
+  const db = env.DB.raw;
+  const result = await call(worker, env, '/api/wines', { method: 'POST', token, body: { name: 'Test', type: 'rood', quantity: 2 } });
+  const bottles = db.prepare('SELECT id FROM bottles WHERE wine_id=?').all(result.json.wine.id);
+  for (const [i, key] of ['A','B'].entries()) {
+    db.prepare('INSERT INTO cellar_locations (id,name,created_by) VALUES (?,?,?)').run(key,key,id);
+    db.prepare('INSERT INTO racks (id,location_id,name) VALUES (?,?,?)').run(key,key,key);
+    db.prepare('INSERT INTO slots (id,rack_id,name) VALUES (?,?,?)').run(key,key,key);
+    db.prepare("UPDATE bottles SET slot_id=?,status='consumed' WHERE id=?").run(key,bottles[i].id);
+  }
+  for (const count of [0,1]) {
+    if (count) db.prepare("UPDATE bottles SET status='in_cellar' WHERE slot_id='A'").run();
+    for (const filter of ['location_id','rack_id','slot_id']) {
+      const read = format => call(worker, env, '/api/export.' + format + '?include=cellar_locations,occupancy&' + filter + '=A', { token });
+      const { json } = await read('json');
+      for (const k of ['cellar_locations','racks','slots']) assert.deepEqual(json[k].map(x => x.id), ['A']);
+      assert.deepEqual(json.occupancy.map(x => [x.slot_id,x.bottle_count]), [['A', count]]);
+      const { text } = await read('csv');
+      assert.ok(text.includes('occupancy;A;A;A;A;A;A;' + count));
+      assert.doesNotMatch(text, /^(racks|slots|occupancy|cellar_locations);B;/m);
+    }
+  }
+});

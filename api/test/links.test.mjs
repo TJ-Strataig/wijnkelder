@@ -273,6 +273,29 @@ test('proefnotities uit Wijnnotities: toevoegen, bijwerken, overslaan, verwijder
   assert.equal((await call(worker, env, `/api/wines/${muga.wine.id}/tastings/${n3}`, { method: 'DELETE', token: tije.token })).status, 200);
 });
 
+test('gewijzigde proefdatum zoekt opnieuw een fles per proever', async () => {
+  const env = setupEnv();
+  const user = await seedUser(env);
+  const a = (await link(env, user)).token;
+  const b = (await link(env, await seedUser(env, { role: 'member' }))).token;
+  const { wine } = await seedWine(env, user, { name: 'Test', type: 'rood', quantity: 2 });
+  const db = env.DB.raw;
+  const bottles = db.prepare('SELECT id FROM bottles WHERE wine_id = ?').all(wine.id);
+  for (const [i, date] of ['2026-12-01', '2026-12-20'].entries()) {
+    db.prepare("UPDATE bottles SET status='consumed',removed_at=? WHERE id=?").run(date, bottles[i].id);
+  }
+  const send = async (token, id, date, version) => {
+    const res = await sync(env, token, [wnNote(id, wine.id, { tasted_on: date, updated_at: version })]);
+    assert.equal(res.status, 200);
+    return db.prepare('SELECT bottle_id FROM tasting_notes WHERE external_id=?').get(id).bottle_id;
+  };
+  assert.equal(await send(a, 'a', '2026-12-01', 1), bottles[0].id);
+  assert.equal(await send(b, 'b', '2026-12-20', 1), bottles[1].id);
+  assert.equal(await send(a, 'a', '2026-12-20', 2), bottles[1].id);
+  assert.equal(await send(a, 'a', '2026-12-10', 3), null);
+  assert.equal(await send(b, 'b', '2026-12-20', 1), bottles[1].id);
+});
+
 test('proefnotities uit Wijnnotities: bij de gedronken fles in de historie, samen gedronken = één fles', async () => {
   const env = setupEnv();
   const tije = await seedUser(env, { name: 'Tije' });
@@ -419,4 +442,67 @@ test('alleen de nieuwste lijst geldt, ook als een oudere batch later schrijft', 
   assert.equal((await send(4, [])).json.removed, 2);
   assert.equal((await send(3, ['b'])).json.skipped, true);
   assert.deepEqual(rows(), []);
+});
+
+test('alleen een complete stroom van 2001 notities mag de vorige lijst vervangen', async () => {
+  const env = setupEnv();
+  const user = await seedUser(env);
+  const { token } = await link(env, user);
+  const { wine } = await seedWine(env, user, { name: 'Test', type: 'rood', quantity: 1 });
+  await sync(env, token, [wnNote('origineel', wine.id)]);
+  const send = lines => linkCall(env, '/api/link/tastings/sync', token, {
+    method: 'POST', headers: { 'content-type': 'application/x-ndjson' },
+    body: lines.map(row => JSON.stringify(row) + '\n').join(''),
+  });
+  const lines = [{ revision: 4, count: 2001 }];
+  for (let offset = 0; offset < 2001; offset += 100) {
+    const notes = Array.from({ length: Math.min(100, 2001 - offset) }, (_, i) =>
+      ({ id: 'n' + (offset + i), cellar_wine_id: wine.id, updated_at: 4 }));
+    lines.push({ offset, notes });
+  }
+  for (const bad of [lines.slice(0, -1), [lines[0], lines[2]], [...lines, lines[1]]]) {
+    assert.equal((await send(bad)).status, 400);
+    assert.equal(env.DB.raw.prepare('SELECT external_id FROM tasting_notes').get().external_id, 'origineel');
+  }
+  const ok = await send(lines);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.added, 2001);
+  assert.equal(ok.json.removed, 1);
+  assert.equal((await send(lines)).json.skipped, true);
+});
+
+test('eigen kelder verwerkt 2001 notities en 250 fleskoppelingen en draait een mislukte lijst volledig terug', async () => {
+  const { makeHouseholds } = await import('./harness.mjs');
+  const { tenantEnv } = await import('../src/tenant.js');
+  const { linkSyncTastings } = await import('../src/tastingSync.js');
+  const households = await makeHouseholds();
+  const id = crypto.randomUUID();
+  const env = tenantEnv(makeEnv({ HOUSEHOLDS: households }), id);
+  const user = { id: crypto.randomUUID() };
+  await env.DB.prepare("INSERT INTO users (id,name,role) VALUES (?, 'Test', 'admin')").bind(user.id).run();
+  const db = households.dbs.get(id);
+  for (let i = 0; i < 250; i++) {
+    db.prepare("INSERT INTO wines (id,name,type) VALUES (?, 'Test', 'rood')").run('w'+i);
+    db.prepare("INSERT INTO bottles (id,wine_id,status,removed_at,added_by) VALUES (?,?,'consumed','2026-12-01',?)")
+      .run('b'+i, 'w'+i, user.id);
+  }
+  const send = revision => {
+    const lines = [{ revision, count: 2001 }];
+    for (let offset = 0; offset < 2001; offset += 100) {
+      lines.push({ offset, notes: Array.from({ length: Math.min(100, 2001 - offset) }, (_, i) =>
+        wnNote('n'+(offset+i), 'w'+((offset+i)%250), { updated_at: revision })) });
+    }
+    const request = req('/api/link/tastings/sync', { method: 'POST', headers: { 'Content-Type': 'application/x-ndjson' },
+      body: lines.map(line => JSON.stringify(line)+'\n').join('') });
+    return linkSyncTastings(request, env, { user }).then(r => r.json());
+  };
+  assert.equal((await send(1)).added, 2001);
+  const totals = () => db.prepare('SELECT COUNT(*) AS n, COUNT(bottle_id) AS linked, MAX(external_updated_at) AS version FROM tasting_notes').get();
+  assert.deepEqual({ ...totals() }, { n: 2001, linked: 250, version: 1 });
+  db.exec("CREATE TRIGGER stop BEFORE UPDATE ON tasting_notes WHEN OLD.external_id='n2000' BEGIN SELECT RAISE(FAIL,'Testfout'); END");
+  await assert.rejects(send(2), /Testfout/);
+  assert.equal(totals().version, 1);
+  db.exec('DROP TRIGGER stop');
+  assert.equal((await send(2)).updated, 2001);
+  assert.equal(totals().version, 2);
 });

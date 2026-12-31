@@ -79,14 +79,25 @@ async function collect(req, env, user) {
   if (has('blind_tastings')) data.blind_tastings = redact(await all(env.DB, 'SELECT * FROM blind_tastings' + (p.blindTastingId ? ' WHERE id = ?' : ''), p.blindTastingId ? [p.blindTastingId] : []), isAdmin);
   if (has('blind_tasting_wines')) data.blind_tasting_wines = await all(env.DB, 'SELECT * FROM blind_tasting_wines' + (p.blindTastingId ? ' WHERE tasting_id = ?' : ''), p.blindTastingId ? [p.blindTastingId] : []);
   if (has('blind_tasting_entries')) data.blind_tasting_entries = redact(await all(env.DB, 'SELECT * FROM blind_tasting_entries' + (p.blindTastingId ? ' WHERE tasting_id = ?' : ''), p.blindTastingId ? [p.blindTastingId] : []), user.role === 'admin');
-  if (has('cellar_locations')) data.cellar_locations = redact(await all(env.DB, 'SELECT * FROM cellar_locations' + (p.locationId ? ' WHERE id = ?' : ''), p.locationId ? [p.locationId] : []), isAdmin);
-  if (has('racks')) data.racks = await all(env.DB, 'SELECT * FROM racks' + (p.rackId ? ' WHERE id = ?' : ''), p.rackId ? [p.rackId] : []);
-  if (has('slots')) data.slots = await all(env.DB, 'SELECT * FROM slots' + (p.slotId ? ' WHERE id = ?' : ''), p.slotId ? [p.slotId] : []);
+  // Eén filter voor de volledige hiërarchie, ook als maar één onderdeel wordt geëxporteerd.
+  const filters = [], values = [];
+  for (const [column, value] of [['l.id', p.locationId], ['r.id', p.rackId], ['s.id', p.slotId]]) {
+    if (value) { filters.push(column + ' = ?'); values.push(value); }
+  }
+  const places = ` FROM cellar_locations l
+    LEFT JOIN racks r ON r.location_id = l.id LEFT JOIN slots s ON s.rack_id = r.id`;
+  const where = filters.length ? ' WHERE ' + filters.join(' AND ') : '';
+  const rowsFor = alias => all(env.DB, `SELECT DISTINCT ${alias}.*${places}${where}
+    ${where ? 'AND' : 'WHERE'} ${alias}.id IS NOT NULL`, values);
+  if (has('cellar_locations')) data.cellar_locations = redact(await rowsFor('l'), isAdmin);
+  if (has('racks')) data.racks = await rowsFor('r');
+  if (has('slots')) data.slots = await rowsFor('s');
   if (has('occupancy')) data.occupancy = await all(env.DB, `SELECT l.id AS location_id, l.name AS location_name,
     r.id AS rack_id, r.name AS rack_name, s.id AS slot_id, s.name AS slot_name,
-    COUNT(b.id) AS bottle_count FROM cellar_locations l
-    LEFT JOIN racks r ON r.location_id = l.id LEFT JOIN slots s ON s.rack_id = r.id
-    LEFT JOIN bottles b ON b.slot_id = s.id GROUP BY l.id, r.id, s.id ORDER BY l.name, r.name, s.name`);
+    COUNT(b.id) AS bottle_count${places}
+    LEFT JOIN bottles b ON b.slot_id = s.id AND b.status = 'in_cellar'${where}
+    ${where ? 'AND' : 'WHERE'} s.id IS NOT NULL
+    GROUP BY l.id, r.id, s.id ORDER BY l.name, r.name, s.name`, values);
   return data;
 }
 
